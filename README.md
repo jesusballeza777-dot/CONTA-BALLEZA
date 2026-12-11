@@ -22,8 +22,8 @@ notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. S
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03` y `make demo-f03a` (o `python manage.py test despacho libro`,
-   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03` y `python manage.py demo_f03a`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a` y `make demo-f04` (o `python manage.py test despacho libro`,
+   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a` y `python manage.py demo_f04`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
 Usuarios de la demostración (contraseña `demo1234`): `francisco` (socio), `contador` (ambas empresas),
@@ -70,7 +70,16 @@ http://127.0.0.1:8000/e/SNO2001019X1/2027-01/cartera/clientes/ (o Clientes → �
 crédito 160.00, anticipo 800.00) y «Exportar estado de cuenta». Como `aux_norte`, en «Por validar» de enero la nota NC-03 muestra
 el saldo de V-004 antes y después, y NC-09 no se puede validar porque excede el saldo; en el estado de cuenta puede marcar un
 documento «en disputa» y subir una relación CSV `uuid,folio,saldo` en «Comparar por UUID». Los cobros y pagos de la demostración
-entran con su layout; la pantalla de bancos llega con F04.
+entran con su layout.
+
+**Bancos (F04):** corre `make demo-f04` y `DESPACHO_HOY=2027-01-08 make run`. Como `aux_norte` abre
+http://127.0.0.1:8000/e/SNO2001019X1/2026-12/bancos/: la cuenta BBVA muestra el saldo del banco, lo que está en tránsito, el saldo
+en libros y la diferencia. MB-05 está «Por validar» (se valida en la bandeja, una por una) y MB-06 espera la aclaración ACL-0001.
+MB-01 enseña el renglón literal del banco, su póliza y las dos versiones del layout: la v2 cambió el folio con una rectificación
+de 0 pólizas que aprobó `contador` (V-002 volvió a 12,000.00 y V-001 quedó en 400.00). «Plantilla del layout» baja el CSV
+prellenado de lo que falta identificar. Como `francisco`, en http://127.0.0.1:8000/e/MIC180522AB3/2026-12/bancos/ la conciliación
+de BBVA es 16,334.00 − 4,640.00 (cheque CH-0012 en tránsito) = 11,694.00, revisada por el contador, y «Caja chica» está en
+3,000.00. En enero (`/e/MIC180522AB3/2027-01/bandeja/`) `aux_cumbres` tiene por validar el IVA del cheque que el banco ya cobró.
 
 **Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
 `DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los
@@ -82,4 +91,4 @@ Las demostraciones se niegan a reiniciar una base que tenga empresas con RFC que
 días. Si se cargó un rango equivocado, el contador lo anula en Facturas → «Metadatos recibidos» con un motivo; la carga
 queda a la vista como anulada y la cobertura se recalcula.
 
-Terceros incluidos: `despacho/static/despacho/htmx.min.js` (htmx 2.0.4, licencia 0BSD, ver `htmx.LICENSE.txt`). Dependencias de Python en `requirements.txt` (Django, psycopg, openpyxl, defusedxml).
+Terceros incluidos: `despacho/static/despacho/htmx.min.js` (htmx 2.0.4, licencia 0BSD, ver `htmx.LICENSE.txt`). Dependencias de Python en `requirements.txt` (Django, psycopg, openpyxl, defusedxml, pypdf).

@@ -9,8 +9,9 @@
 | Auditoría F00–F02 | ✅ Aprobada con correcciones (11/12/2026) | `make test`: 234 pruebas en verde (188 anteriores + 46 de regresión de la auditoría) · las cuatro demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 |
 | F03 · Propuestas y clasificación | ✅ Terminada (11/12/2026) | `make test`: 267 pruebas en verde (234 anteriores + 33 nuevas) · `make demo-f03`: 39 de 39 comprobaciones · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | F03A · Cartera: cuentas por cobrar y por pagar | ✅ Terminada (11/12/2026) | `make test`: 300 pruebas en verde (267 anteriores + 33 nuevas) · `make demo-f03a`: 55 de 55 comprobaciones · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
-| F04 · Bancos, layout, rectificación y conciliación | ⏳ Siguiente | — |
-| F04FX … F12 | Pendientes | — |
+| F04 · Bancos, layout, rectificación y conciliación | ✅ Terminada (11/12/2026) | `make test`: 348 pruebas en verde (300 anteriores + 48 nuevas) · `make demo-f04`: 45 de 45 comprobaciones · `make demo-f03a`: 55 de 55 · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
+| F04FX · Dólares | ⏳ Siguiente | — |
+| F05 … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -507,3 +508,98 @@ o `libro/tests/test_auditoria.py` (27).
 - `aplicacion.mov_id` enlaza cada parcialidad con su movimiento; `layout.confirmar_layout` es hoy la única fuente de identificación.
 - El anticipo (`ANT_C`) se busca por `uuid_cfdi`; su depósito todavía no está conciliado con el banco.
 - RQ-19 es estricto: cualquier póliza de bancos que toque una subcuenta de tercero debe traer su aplicación o su alta.
+
+## F04 · Qué quedó construido
+- **F04.1 · Adaptador con mapeo versionado (M07, A05).** `0008_bancos.sql` crea `cuenta_bancaria`, `mapeo_bancario`, `corte_bancario`,
+  `movimiento_bancario`, `corte_movimiento`, `partida_transito`, `aclaracion_bancaria`, `rectificacion`, `conciliacion`, `fondo_caja`,
+  `vale_caja`, `arqueo_caja`, `prestamo` y `prestamo_pago`. `libro/bancos.py` lee CSV, Excel y PDF con un mapeo por banco que vive en
+  tabla (versión, fuente, vigencia) y el contrato de tres hojas (Cortes, Movimientos, Aplicaciones) del anexo
+  `layout_bancario_contrato.csv`. El original se guarda con su huella; cada movimiento conserva archivo, renglón y texto literal
+  (DEC-32): la base no deja editarlo ni borrarlo.
+- **F04.2 · Cotejo (V-38).** `saldo inicial + abonos − cargos = saldo final` y saldo corrido renglón por renglón; si no cuadra,
+  `BAN-SALDO` y no entra nada. Deduplicación por `mov_id` del banco o por huella + ordinal: dos pagos idénticos el mismo día son
+  dos movimientos y un corte repetido o traslapado produce 0 efectos (F4). Un corte sin movimientos sólo entra con respaldo
+  (`BAN-CORTE`). El estado definitivo se compara contra los cortes diarios y enseña las diferencias (`BK-DIF`).
+- **F04.3 · Layout confirmado y C11 (RQ-29, M23).** El layout es una versión (`layout_version` + `layout_aplicacion`) con naturaleza,
+  tercero, evidencia y renglones por documento o por cuenta; entra por pantalla o por archivo (plantilla CSV prellenada por
+  cuenta y periodo). Sin layout confirmado no hay propuesta. `contabilizar()` rechaza con **C11** toda póliza cuyo renglón de banco
+  no coincida con el layout vigente —documento, importe y cuenta— y `periodos.cerrar_periodo` vuelve a comprobarlo al cerrar. Un
+  empate de importes no se resuelve por antigüedad: se confirma con evidencia o se abre una aclaración (`aclaracion_bancaria`,
+  con plazo en días hábiles); el contador puede mandarla a «por identificar» (205-99) con motivo.
+- **Una propuesta por hecho bancario.** Cada movimiento identificado deja una sola propuesta viva en «Por validar» (cobro, pago,
+  comisión, traspaso, tarjeta, impuestos, nómina ya calculada, préstamo, caja, anticipo); la ficha muestra el renglón literal del
+  banco, el layout y su evidencia. Se valida una por una, igual que los CFDI. El cobro y el pago llaman a
+  `cartera.propuesta_de_aplicacion()` (IVA proporcional, DEC-41); el depósito de un anticipo se enlaza con su CFDI.
+- **F04.4 · Rectificación (DEC-31, RQ-30, A36).** Confirmar una versión nueva de un movimiento ya contabilizado abre una
+  `rectificacion` que sólo aprueba el contador (R01). Si no cambia cuenta, tercero, sucursal ni IVA es un evento
+  `RECTIFICA_APLICACION`: `contabilidad.rectificar_aplicacion()` devuelve el saldo al documento anterior y lo aplica al nuevo con
+  **0 pólizas**. Si cambia algo de eso, es una póliza de reclasificación que pasa por `contabilizar()` enlazada a la rectificación.
+  La póliza de un movimiento que el banco ya refleja no se revierte con contrapartida (C11): se corrige con otra versión del layout.
+- **F04.5 · Conciliación y tránsito (M27, B-24).** `saldo del banco − cheques y cargos en tránsito + depósitos en tránsito = saldo
+  en libros`, por cuenta y periodo; cada renglón se concilia con la línea de su cuenta en la póliza que lleva su mismo ID, nunca
+  por importe parecido. Las partidas en tránsito (cheques, depósitos) tienen clave propia y se ligan al movimiento cuando el banco
+  las refleja. El cheque sigue DEC-25: al emitirse el IVA va a tránsito y, al cobrarse, nace la propuesta `IVA_CHEQUE`. El
+  traspaso entre cuentas propias es una póliza con dos piernas y una clave común; puede quedar una pierna en tránsito. El
+  contador marca la conciliación como revisada sólo con diferencia 0.00 (`CON-DIF`).
+- **F04.6 · Caja chica, tarjeta y préstamos (DEC-34, M28, M29).** `libro/caja.py`: fondo fijo con fondeo, consumo (vales con su
+  cuenta e IVA) y reposición como tres hechos separados; la reposición debe ser igual a lo consumido (`CAJ-REPOSICION`) y el arqueo
+  compara efectivo + vales contra el fondo. La tarjeta es una cuenta de pasivo con su propio estado y su pago desde el banco. Un
+  préstamo exige contrato registrado (`PRE-CONTRATO`) antes de identificarse y, si es en efectivo por más de $600,000 (parámetro
+  con fuente y vigencia), avisa del plazo de la informativa.
+- **F04.7 · PDF.** `pypdf` lee el estado en PDF con texto; la prueba de saldo lo protege: un renglón que falte rompe el saldo corrido
+  y el archivo se rechaza entero (`BAN-SALDO`).
+- **Pantallas (B-18, B-21, B-24).** `/e/<RFC>/<AAAA-MM>/bancos/`: tablero por cuenta (saldo del banco, en tránsito, libros,
+  diferencia, conciliación), movimientos con filtro por estado, ficha del movimiento (original literal, pólizas, versiones del
+  layout, candidatos con marcas que ayudan y no eligen), rectificación con saldo antes y después, conciliación, caja chica y alta
+  de préstamos. «Bancos» ya está encendido en el menú.
+- **Permisos nuevos:** `importar_banco`, `identificar_banco` y `operar_caja` (auxiliar, contador); `aprobar_rectificacion`,
+  `revisar_conciliacion` y `mantener_bancos` (contador). El socio y el fiscalista consultan. La base niega al rol web escribir
+  las tablas de bancos y modificar un movimiento o una versión de layout confirmada.
+
+## F04 · Cifras de aceptación obtenidas (MX-01 completo y diciembre V4)
+| Cifra | Esperado | Obtenido |
+|---|---|---|
+| MX-01 · banco en libros | 37,584.00 | ✓ |
+| MX-01 · V-001 · V-002 · G-001 | 12,000.00 · 400.00 · 2,900.00 | ✓ |
+| MX-01 · movimientos · saldos de la balanza | 47,416.00 · 56,900.00 | ✓ |
+| Cobro a V-001 con layout que dice V-002 | C11 | ✓ (al validar y al cerrar) |
+| Rectificación con layout v2 | 0 pólizas; banco, ventas y 105 sin cambio; V-002 → 12,000.00 y V-001 → 400.00 | ✓ (37,584.00 · 20,689.66 · 12,400.00) |
+| BBVA diciembre V4 | 16,334.00 − 4,640.00 en tránsito = 11,694.00 | ✓ (diferencia 0.00; CH-0012 en tránsito) |
+| Caja de diciembre V4 | 3,000.00 | ✓ |
+| Diciembre V4 completo por los servicios reales | 30 pólizas; Banorte 57,660.00; tarjeta 0.00 | ✓ (movimientos 179,077.04 · saldos 134,180.00) |
+| F4 · dos pagos iguales · corte repetido | se conservan · 0 efectos | ✓ |
+| F5 · rectificación de un folio publicado | sin duplicar depósito ni venta | ✓ |
+| F6 · V-073 por 11,600.01 con cobro de 11,600.00 | el centavo queda a la vista; no se cancela solo | ✓ |
+| Enero · el banco refleja CH-0012 | partida ligada y propuesta `IVA_CHEQUE` por 640.00 | ✓ |
+
+## F04 · Pruebas nuevas (48)
+- `libro/tests/test_bancos.py` (18): MX-01 completo, C11 al validar y al cerrar, rectificación v2 con 0 pólizas, cotejo, deduplicación
+  (F4), F5, F6, empates y aclaraciones, permisos y barreras de la base.
+- `libro/tests/test_bancos_dicv4.py` (8): Diciembre V4 por los servicios reales (`libro/escenario_v4.py`): tres estados (BBVA,
+  Banorte, tarjeta), caja, cheque en tránsito, traspasos, conciliación 11,694.00 y controles.
+- `libro/tests/test_bancos_mas.py` (11): Excel de tres hojas, empate → aclaración → 205-99 → identificación → reclasificación,
+  plantilla de ida y vuelta, PDF correcto y PDF con un renglón de menos, estado definitivo, traspaso con una pierna en tránsito,
+  caja DEC-34, préstamo y alerta de 600,000, contrapartida (C11 si el banco ya lo refleja), privilegios del rol web.
+- `libro/tests/test_bancos_pantallas.py` (11): pantallas, permisos (403), aislamiento (404), importar, identificar → validar →
+  rectificar, aclaración, cheque y liga, plantilla y layout por archivo, caja y revisión de la conciliación.
+- Prueba anterior ajustada a propósito: el menú ya no espera «Bancos» apagado.
+
+## F04 · Lo que quedó fuera y por qué
+- **Anticipos a proveedores** (120 / `ANT_P`): el pago se identifica contra la factura o por cuenta; el documento de anticipo a
+  proveedor sigue pendiente.
+- **PDF escaneado (OCR)**: sólo se lee PDF con texto. Un escaneado se rechaza con `BAN-FORMATO`; la captura asistida es de otra fase.
+- **Cálculo de nómina y ejecución de pagos**: fuera de alcance (regla 10). La nómina se identifica con el desglose ya calculado.
+- **Intereses de préstamos**: se registra el contrato, la disposición, los pagos y la alerta; el devengo de intereses no.
+- **Lista completa de cierre**: el cierre comprueba RQ-29 (C11); el resto de la lista es de F07.
+- **Volver a publicar la póliza de un movimiento después de revertirla**: no existe a propósito. Lo que el banco ya refleja se
+  corrige con otra versión del layout (rectificación); sólo un cheque o depósito todavía en tránsito admite contrapartida.
+- **Cheque desde la pantalla**: la forma paga una factura; el servicio `emitir_cheque` admite varias.
+- **Dólares**: la cuenta bancaria ya trae su moneda y rechaza renglones en otra (`BAN-MONEDA`), pero tipo de cambio, liquidación,
+  valuación y banco en USD son F04FX.
+- **Quién opera en la demostración**: Francisco es socio y sólo consulta; importa, identifica y valida `aux_norte`, y la rectificación
+  y la conciliación las aprueba `contador`.
+
+## Notas para F04FX
+- `cuenta_bancaria.moneda` existe y el adaptador rechaza renglones en otra moneda (`BAN-MONEDA`); el contrato del layout ya trae
+  `moneda_doc` y `equivalencia`, que hoy no se usan.
+- La valuación de cierre debe pasar por `contabilizar()` y ser idempotente; el permiso es del contador.
