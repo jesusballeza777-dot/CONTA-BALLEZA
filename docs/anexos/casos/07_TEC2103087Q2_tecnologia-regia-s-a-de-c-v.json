@@ -1,0 +1,552 @@
+{
+ "rfc": "TEC2103087Q2",
+ "nombre": "Tecnología Regia, S.A. de C.V.",
+ "polizas": [
+  {
+   "folio": "AP-00",
+   "tipo": "apertura",
+   "fecha": "2026-12-31",
+   "concepto": "Apertura: banco MXN y banco USD 5,000 a 17.00",
+   "usuario": "Contador",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "200000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-02-001",
+     "d": "85000.00",
+     "h": "0.00",
+     "orig": 5000,
+     "mon": "USD",
+     "tc": "17.00",
+     "tcf": "cierre anterior"
+    },
+    {
+     "c": "301-01-000",
+     "d": "0.00",
+     "h": "285000.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-01",
+   "tipo": "diario",
+   "fecha": "2027-01-06",
+   "concepto": "V-301 Northwind USD 11,600 a 17.20 (PPD)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "105-02-001",
+     "d": "199520.00",
+     "h": "0.00",
+     "orig": 11600,
+     "mon": "USD",
+     "tc": "17.20",
+     "tcf": "FIX publicado"
+    },
+    {
+     "c": "401-01-000",
+     "d": "0.00",
+     "h": "172000.00",
+     "orig": 10000,
+     "mon": "USD",
+     "tc": "17.20",
+     "tcf": "FIX publicado"
+    },
+    {
+     "c": "209-01-000",
+     "d": "0.00",
+     "h": "27520.00",
+     "orig": 1600,
+     "mon": "USD",
+     "tc": "17.20",
+     "tcf": "FIX publicado"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "E-01",
+   "tipo": "egreso",
+   "fecha": "2027-01-12",
+   "concepto": "Licencia anual USD 1,392 a 17.30 pagada con banco USD",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "173-01-000",
+     "d": "20760.00",
+     "h": "0.00",
+     "orig": 1200,
+     "mon": "USD",
+     "tc": "17.30",
+     "tcf": "banco"
+    },
+    {
+     "c": "118-01-000",
+     "d": "3321.60",
+     "h": "0.00",
+     "orig": 192,
+     "mon": "USD",
+     "tc": "17.30",
+     "tcf": "banco"
+    },
+    {
+     "c": "102-02-001",
+     "d": "0.00",
+     "h": "24081.60",
+     "orig": 1392,
+     "mon": "USD",
+     "tc": "17.30",
+     "tcf": "banco"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "E-02",
+   "tipo": "egreso",
+   "fecha": "2027-01-14",
+   "concepto": "Laptop: activo 20,000 + IVA 3,200 (banco MXN)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "156-01-000",
+     "d": "20000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "3200.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "20000.00",
+     "fl": "inv"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "3200.00",
+     "fl": "op"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-02",
+   "tipo": "diario",
+   "fecha": "2027-01-15",
+   "concepto": "C-301 servicio de nube USD 580 a 17.25 (PPD)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-08-000",
+     "d": "8625.00",
+     "h": "0.00",
+     "orig": 500,
+     "mon": "USD",
+     "tc": "17.25",
+     "tcf": "FIX publicado"
+    },
+    {
+     "c": "119-01-000",
+     "d": "1380.00",
+     "h": "0.00",
+     "orig": 80,
+     "mon": "USD",
+     "tc": "17.25",
+     "tcf": "FIX publicado"
+    },
+    {
+     "c": "201-02-001",
+     "d": "0.00",
+     "h": "10005.00",
+     "orig": 580,
+     "mon": "USD",
+     "tc": "17.25",
+     "tcf": "FIX publicado"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-03",
+   "tipo": "diario",
+   "fecha": "2027-01-18",
+   "concepto": "V-302 Borderline USD 2,320 a 17.40 (PPD)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "105-02-002",
+     "d": "40368.00",
+     "h": "0.00",
+     "orig": 2320,
+     "mon": "USD",
+     "tc": "17.40",
+     "tcf": "FIX publicado"
+    },
+    {
+     "c": "401-01-000",
+     "d": "0.00",
+     "h": "34800.00",
+     "orig": 2000,
+     "mon": "USD",
+     "tc": "17.40",
+     "tcf": "FIX publicado"
+    },
+    {
+     "c": "209-01-000",
+     "d": "0.00",
+     "h": "5568.00",
+     "orig": 320,
+     "mon": "USD",
+     "tc": "17.40",
+     "tcf": "FIX publicado"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "I-01",
+   "tipo": "ingreso",
+   "fecha": "2027-01-20",
+   "concepto": "Cobro parcial V-301: USD 5,800 a 17.50 en banco USD",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-02-001",
+     "d": "101500.00",
+     "h": "0.00",
+     "orig": 5800,
+     "mon": "USD",
+     "tc": "17.50",
+     "tcf": "banco"
+    },
+    {
+     "c": "209-01-000",
+     "d": "13760.00",
+     "h": "0.00"
+    },
+    {
+     "c": "105-02-001",
+     "d": "0.00",
+     "h": "99760.00",
+     "orig": 5800,
+     "mon": "USD",
+     "tc": "17.20",
+     "tcf": "valor en libros"
+    },
+    {
+     "c": "702-01-000",
+     "d": "0.00",
+     "h": "1740.00"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "13760.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-301",
+     "imp": 99760,
+     "imp_o": 5800,
+     "mov": "MB-U11"
+    }
+   ]
+  },
+  {
+   "folio": "I-02",
+   "tipo": "ingreso",
+   "fecha": "2027-01-25",
+   "concepto": "Cobro de V-302 en MXN: 40,832 (USD 2,320 a 17.60)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "40832.00",
+     "h": "0.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "5568.00",
+     "h": "0.00"
+    },
+    {
+     "c": "105-02-002",
+     "d": "0.00",
+     "h": "40368.00",
+     "orig": 2320,
+     "mon": "USD",
+     "tc": "17.40",
+     "tcf": "valor en libros"
+    },
+    {
+     "c": "702-01-000",
+     "d": "0.00",
+     "h": "464.00"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "5568.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-302",
+     "imp": 40368,
+     "imp_o": 2320,
+     "mov": "MB-M21"
+    }
+   ]
+  },
+  {
+   "folio": "D-04",
+   "tipo": "diario",
+   "fecha": "2027-01-31",
+   "concepto": "Amortización de licencia: 20,760 ÷ 12",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-08-000",
+     "d": "1730.00",
+     "h": "0.00"
+    },
+    {
+     "c": "173-01-000",
+     "d": "0.00",
+     "h": "1730.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-05",
+   "tipo": "diario",
+   "fecha": "2027-01-31",
+   "concepto": "Depreciación de laptop, mes 1 de 48",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-13-000",
+     "d": "416.67",
+     "h": "0.00"
+    },
+    {
+     "c": "171-07-000",
+     "d": "0.00",
+     "h": "416.67"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "VA-01",
+   "tipo": "valuacion",
+   "fecha": "2027-01-31",
+   "concepto": "Valuación V-301: USD 5,800 a 17.70",
+   "usuario": "Contador",
+   "lineas": [
+    {
+     "c": "105-02-001",
+     "d": "2900.00",
+     "h": "0.00"
+    },
+    {
+     "c": "702-01-000",
+     "d": "0.00",
+     "h": "2900.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "VA-02",
+   "tipo": "valuacion",
+   "fecha": "2027-01-31",
+   "concepto": "Valuación C-301: USD 580 a 17.70",
+   "usuario": "Contador",
+   "lineas": [
+    {
+     "c": "701-01-000",
+     "d": "261.00",
+     "h": "0.00"
+    },
+    {
+     "c": "201-02-001",
+     "d": "0.00",
+     "h": "261.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "VA-03",
+   "tipo": "valuacion",
+   "fecha": "2027-01-31",
+   "concepto": "Valuación banco USD: 9,408 a 17.70",
+   "usuario": "Contador",
+   "lineas": [
+    {
+     "c": "102-02-001",
+     "d": "4103.20",
+     "h": "0.00",
+     "fl": "fx"
+    },
+    {
+     "c": "702-01-000",
+     "d": "0.00",
+     "h": "4103.20"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "I-03",
+   "tipo": "ingreso",
+   "fecha": "2027-02-10",
+   "concepto": "Cobro del resto de V-301: USD 5,800 a 17.45",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-02-001",
+     "d": "101210.00",
+     "h": "0.00",
+     "orig": 5800,
+     "mon": "USD",
+     "tc": "17.45",
+     "tcf": "banco"
+    },
+    {
+     "c": "209-01-000",
+     "d": "13760.00",
+     "h": "0.00"
+    },
+    {
+     "c": "701-01-000",
+     "d": "1450.00",
+     "h": "0.00"
+    },
+    {
+     "c": "105-02-001",
+     "d": "0.00",
+     "h": "102660.00",
+     "orig": 5800,
+     "mon": "USD",
+     "tc": "17.70",
+     "tcf": "valor en libros"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "13760.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-301",
+     "imp": 102660,
+     "imp_o": 5800,
+     "mov": "MB-U12"
+    }
+   ]
+  },
+  {
+   "folio": "E-03",
+   "tipo": "egreso",
+   "fecha": "2027-02-15",
+   "concepto": "Pago de C-301: USD 580 a 17.60 desde banco MXN",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "201-02-001",
+     "d": "10266.00",
+     "h": "0.00",
+     "orig": 580,
+     "mon": "USD",
+     "tc": "17.70",
+     "tcf": "valor en libros"
+    },
+    {
+     "c": "118-01-000",
+     "d": "1380.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "10208.00",
+     "orig": 580,
+     "mon": "USD",
+     "tc": "17.60",
+     "tcf": "banco"
+    },
+    {
+     "c": "119-01-000",
+     "d": "0.00",
+     "h": "1380.00"
+    },
+    {
+     "c": "702-01-000",
+     "d": "0.00",
+     "h": "58.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "C-301",
+     "imp": 10266,
+     "imp_o": 580,
+     "mov": "MB-M31"
+    }
+   ]
+  }
+ ],
+ "documentos": [
+  {
+   "folio": "V-301",
+   "tipo": "CXC",
+   "tercero": "Northwind LLC",
+   "cuenta": "105-02-001",
+   "total": "199520.00",
+   "total_o": "11600.00",
+   "moneda": "USD",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2027-01-06"
+  },
+  {
+   "folio": "C-301",
+   "tipo": "CXP",
+   "tercero": "Cloud Inc.",
+   "cuenta": "201-02-001",
+   "total": "10005.00",
+   "total_o": "580.00",
+   "moneda": "USD",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2027-01-15"
+  },
+  {
+   "folio": "V-302",
+   "tipo": "CXC",
+   "tercero": "Borderline Inc.",
+   "cuenta": "105-02-002",
+   "total": "40368.00",
+   "total_o": "2320.00",
+   "moneda": "USD",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2027-01-18"
+  }
+ ],
+ "periodos_cerrados": [],
+ "rectificaciones": []
+}

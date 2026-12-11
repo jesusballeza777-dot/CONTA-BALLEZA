@@ -1,0 +1,12 @@
+%% A34 · Mapa global: de la empresa al entregable · Fase F00–F12
+%% Disparador: alta de un cliente. Actores: socio, auxiliar, contador, fiscalista, dueño. Cada etapa deja evidencia y puede corregirse.
+flowchart TB
+  subgraph U["Del documento al libro"]
+    direction LR
+    A["Alta de la<br/>empresa"] --> B["Factura<br/>(XML)"] --> C["Propuesta<br/>contable"] --> D["Revisión<br/>individual"] --> E["Mayor y<br/>balanza"] --> F["Layout<br/>bancario"]
+  end
+  subgraph V["Del libro al entregable"]
+    direction LR
+    G["Aplicación y<br/>conciliación"] --> H["Cartera"] --> I["Estados y<br/>fiscal"] --> J["Revisión del<br/>contador"] --> K["Cierre"] --> L["Entregables"]
+  end
+  U --> V

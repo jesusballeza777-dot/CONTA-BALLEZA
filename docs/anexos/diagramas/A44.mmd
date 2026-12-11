@@ -1,0 +1,10 @@
+%% A44 · Importación y cotejo de un corte bancario · Fase F04
+%% Disparador: llega un estado o un corte. Tablas: corte_bancario, movimiento_bancario, layout_version. Errores: renglón faltante (V-38), corte repetido, layout sin confirmar.
+flowchart LR
+  o["Estado original<br/>(PDF, Excel, CSV)"] --> p{"¿Saldo inicial +<br/>abonos − cargos<br/>= saldo final?"}
+  p -- No --> x["Rechazar corte:<br/>falta un renglón"]
+  p -- Sí --> d{"¿Renglón ya<br/>registrado?"}
+  d -- Sí --> s["0 efectos"]
+  d -- No --> l{"¿Layout<br/>confirmado?"}
+  l -- No --> a["Aclaración<br/>con plazo"]
+  l -- Sí --> pr["Una propuesta<br/>por movimiento"]

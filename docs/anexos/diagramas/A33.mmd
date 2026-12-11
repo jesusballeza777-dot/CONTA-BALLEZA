@@ -1,0 +1,8 @@
+%% A33 · Rutina de supervisión del contador · Fase F07
+%% Pantalla B-17. Día, semana y mes usan los mismos datos con distinto periodo de corte.
+flowchart LR
+  a["Abrir el día<br/>anterior"] --> b["Revisar<br/>cobertura"]
+  a --> c["Revisar<br/>hallazgos"]
+  b --> d["Asignar<br/>acción"]
+  c --> d
+  d --> e["Resolver y<br/>verificar"] --> f["Actualizar<br/>tablero"]

@@ -1,0 +1,13 @@
+%% A57 · Cierre y validación en competencia · Fase F07
+%% Dos sesiones sobre el mismo RFC y periodo. Regla RQ-40: se serializan con un bloqueo del periodo. Prueba: dos hilos; V-37.
+sequenceDiagram
+  participant A as Auxiliar · validar
+  participant P as Periodo (bloqueo)
+  participant C as Contador · cerrar
+  C->>P: bloquear periodo para cierre
+  A->>P: bloquear periodo para póliza
+  Note over A,P: espera
+  C->>P: congelar balanza v1 · estado «Cerrada»
+  C->>P: liberar
+  P-->>A: periodo cerrado
+  A-->>A: rechazo C03 · «Solicita reapertura»

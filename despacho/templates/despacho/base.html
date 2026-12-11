@@ -1,0 +1,17 @@
+{% load static %}<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block titulo %}Despacho{% endblock %} · Sistema contable</title><link rel="stylesheet" href="{% static 'despacho/app.css' %}"></head><body>
+{% if ctx %}
+<div class="bar"><span><b>{{ empresa.razon_social }}</b> · {{ empresa.rfc }} · SUCURSALES {% for s in sucursales %}{{ s.codigo }}{% if not forloop.last %}/{% endif %}{% endfor %} · PERIODO {{ ctx.periodo }} · LIBRO {{ periodo.estado|upper }} · {{ empresa.get_estado_display|upper }}</span><span>{{ ctx.rol|upper }} · {{ user.username }} · <a href="{% url 'portafolio' %}">Empresas</a> · <a href="#" onclick="document.getElementById('salir').submit();return false">Salir</a></span></div>
+<nav class="menu">
+<a href="{% url 'libro:inicio' empresa.rfc ctx.periodo %}" class="{% block m_inicio %}{% endblock %}">Inicio</a>
+<a href="{% url 'libro:originales' empresa.rfc ctx.periodo %}" class="{% block m_orig %}{% endblock %}">Originales</a>
+<span class="off" title="F01V–F07">Facturas · Pólizas · Bancos · Clientes · Proveedores · Cuentas · Auxiliares · Balanza · Reportes · Cierre</span>
+<a href="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" class="{% block m_buscar %}{% endblock %}">Buscar /</a>
+{% if puede_bitacora %}<a href="{% url 'libro:bitacora' empresa.rfc ctx.periodo %}" class="{% block m_bit %}{% endblock %}">Bitácora</a>{% endif %}
+</nav>
+{% elif user.is_authenticated %}
+<div class="bar"><span><b>DESPACHO</b> · PORTAFOLIO · {% now "d/m/Y" %}</span><span>{{ user.username|upper }}{% if user.perfil.es_socio %} · SOCIO{% endif %} · <a href="#" onclick="document.getElementById('salir').submit();return false">Salir</a></span></div>
+{% endif %}
+{% if user.is_authenticated %}<form id="salir" method="post" action="{% url 'salir' %}" style="display:none">{% csrf_token %}</form>{% endif %}
+<main>{% if messages %}<ul class="msgs">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
+{% block contenido %}{% endblock %}</main></body></html>

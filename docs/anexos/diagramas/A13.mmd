@@ -1,0 +1,8 @@
+%% A13 · Alta y autorización de empresa · Fase F00
+%% El RFC sale de la ruta y el permiso se comprueba en el servidor en cada acción. Tablas: empresa, asignacion.
+flowchart LR
+  a["Socio crea<br/>expediente"] --> b["Asigna<br/>usuarios"]
+  a --> c["Perfil validado<br/>por el contador"]
+  b --> d["Resolver RFC<br/>de la ruta"]
+  c --> d
+  d --> e["Comprobar<br/>permiso"] --> f["Abrir libro<br/>asignado"]

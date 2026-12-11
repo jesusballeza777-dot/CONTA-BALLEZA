@@ -1,0 +1,9 @@
+{% extends "despacho/base.html" %}{% block titulo %}Originales{% endblock %}{% block m_orig %}on{% endblock %}{% block contenido %}
+<div class="kick">M18 · Almacén de originales</div><h1>Originales</h1>
+<p>Cada archivo se guarda una vez, sin cambios, con su huella SHA-256. Subir el mismo archivo otra vez no crea nada nuevo.</p>
+{% if puede_subir %}<form method="post" enctype="multipart/form-data" class="inline box">{% csrf_token %}<input type="file" name="archivo" multiple required> <button class="p">Cargar</button></form>{% endif %}
+<form method="get" class="inline"><input type="search" name="q" value="{{ q }}" placeholder="Nombre o inicio de huella"> <button>Filtrar</button>
+<a class="btn" href="{% url 'libro:exportar_originales' empresa.rfc ctx.periodo %}{% if q %}?q={{ q|urlencode }}{% endif %}">Exportar CSV</a></form>
+<table><thead><tr><th>#</th><th>Nombre</th><th>Tipo</th><th class="r">Bytes</th><th>Huella</th><th>Recibió</th><th>Fecha</th></tr></thead>
+{% for f in filas %}<tr><td>{{ f.id }}</td><td>{{ f.nombre }}</td><td>{{ f.tipo }}</td><td class="r">{{ f.tamano }}</td><td class="mono">{{ f.huella|slice:":16" }}…</td><td>{{ f.recibido_por }}</td><td>{{ f.recibido_en|date:"d/m/Y H:i" }}</td></tr>
+{% empty %}<tr><td colspan="7">Sin originales{% if q %} con «{{ q }}»{% endif %}.</td></tr>{% endfor %}</table>{% endblock %}

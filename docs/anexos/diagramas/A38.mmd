@@ -1,0 +1,16 @@
+%% A38 · Jornada D+1 por rol · Fase F02–F07
+%% Disparador: inicio del día hábil. Entradas: CFDI del día anterior, estado bancario y layout. Salidas: pólizas validadas, cartera al día, informe del contador. Error típico: fuente ausente → estado «Sin datos», nunca cero.
+flowchart TB
+  subgraph CLI["Cliente · entrega e identifica"]
+    direction LR
+    c1["Entrega el estado<br/>bancario del día"] --> c2["Identifica movimientos<br/>en el layout (según convenio)"] --> c3["Confirma la<br/>versión"]
+  end
+  subgraph AUX["Auxiliar · prepara, valida y concilia"]
+    direction LR
+    a1["Descarga CFDI<br/>y metadatos"] --> a2["Carga el ZIP y<br/>revisa cobertura"] --> a3["Valida póliza<br/>por póliza"] --> a4["Aplica cobros<br/>y pagos"] --> a5["Concilia y pide<br/>aclaraciones"]
+  end
+  subgraph CON["Contador · supervisa y decide"]
+    direction LR
+    k1["Abre el informe<br/>D+1"] --> k2["Resuelve hallazgos<br/>y tratamientos"] --> k3["Aprueba reglas,<br/>ajustes y cierre"]
+  end
+  CLI --> AUX --> CON

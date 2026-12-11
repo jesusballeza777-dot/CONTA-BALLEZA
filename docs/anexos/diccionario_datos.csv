@@ -1,0 +1,104 @@
+tabla,campo,tipo,obligatorio,regla,fase
+empresa,rfc,texto(13),si,unico en el despacho,F00
+empresa,razon_social,texto,si,,F00
+empresa,moneda_registro,texto(3),si,MXN por omision (SUP-01),F00
+empresa,estado,catalogo,si,borrador|por_confirmar|activa|suspendida,F00
+perfil_vigencia,regimen,catalogo,si,vigencias sin traslape,F00
+perfil_vigencia,vigente_desde,fecha,si,,F00
+perfil_vigencia,vigente_hasta,fecha,no,,F00
+perfil_vigencia,estado_fiscal,catalogo,si,preliminar|confirmado (RQ-36),F00
+perfil_vigencia,umbral_avance,decimal,no,"ingresos de 12 meses / 50,000,000 (RQ-37)",F09
+periodo,anio_mes,texto(7),si,unico por empresa,F00
+periodo,estado,catalogo,si,abierto|en_cierre|cerrado,F00
+periodo,bloqueo,marca,no,serializa cierre y contabilizar (RQ-40),F07
+usuario,correo,texto,si,esquema del despacho,F00
+asignacion,usuario+rfc+rol,llave,si,con vigencia; roles: auxiliar|contador|fiscalista|socio,F00
+bitacora,evento,texto,si,,F00
+bitacora,hash_prev,texto,si,encadena con el registro anterior,F00
+bitacora,hash,texto,si,,F00
+fuente_archivo,hash,texto,si,original inmutable,F00
+fuente_archivo,tipo,catalogo,si,xml|zip|metadatos|pdf|csv|xlsx,F00
+fuente_archivo,recibido_por,texto,si,,F00
+cuenta,codigo,texto(10),si,mascara 3-2-3; unico,F01
+cuenta,nombre,texto,si,sin repetir bajo el mismo padre,F01
+cuenta,naturaleza,catalogo,si,deudora|acreedora; heredada,F01
+cuenta,afectable,booleano,si,solo el ultimo nivel,F01
+cuenta,agrupador_sat,texto,si,segun Anexo 24 vigente,F01
+cuenta,clase_flujo,catalogo,si,efectivo|operacion|inversion|financiamiento,F06
+mapa_rubro,cuenta+version,llave,si,rubro B-3 vigente y rubro B-3 2028 (DEC-36),F06
+tercero,rfc,texto(13),si,el generico no se fusiona,F01
+tercero,nombre,texto,si,,F01
+tercero,tipo_diot,catalogo,cond,,F10
+tercero_rol,rol+subcuenta,llave,si,cliente|proveedor|socio,F01
+documento_fiscal,uuid,uuid,si,"UNIQUE(uuid, rol)",F01V
+documento_fiscal,rol,catalogo,si,emitido|recibido,F01V
+documento_fiscal,tipo,catalogo,si,I|E|P|T,F02
+documento_fiscal,metodo_pago,catalogo,cond,PUE|PPD,F02
+documento_fiscal,total,"numeric(18,2)",si,,F01V
+documento_fiscal,moneda,texto(3),si,,F01V
+documento_fiscal,estado_sat,catalogo,si,vigente|cancelado,F02
+documento_relacion,uuid+uuid_rel+tipo,llave,si,"REP, nota, sustitucion, cancelacion",F02
+cobertura_dia,fecha+sentido,llave,si,esperados|encontrados|faltantes|cancelados|duplicados,F02
+propuesta,hash,texto,si,huella de lo mostrado a la persona (C12),F01V
+propuesta,regla_version,texto,si,,F03
+propuesta,estado,catalogo,si,preparada|en_revision|devuelta|obsoleta|validada,F01V
+regla_clasificacion,version,entero,si,aprobada por el contador,F03
+clasificacion_linea,nivel,catalogo,si,N1..N6,F03
+clasificacion_linea,razon,texto,si,RQ-21,F03
+poliza,clave_idem,texto,si,UNIQUE; con RFC dueno (RQ-33),F01
+poliza,tipo,catalogo,si,diario|ingreso|egreso|apertura|ajuste|valuacion|cierre|orden,F01
+poliza,folio,texto,si,consecutivo por tipo y ejercicio,F01
+poliza,fecha_economica,fecha,si,dentro del periodo (C04),F01
+poliza,huella_propuesta,texto,si,,F01
+poliza,valido,texto,si,usuario y rol,F01
+poliza,revierte_a,uuid,no,contrapartida enlazada,F01
+poliza_linea,cuenta,texto(10),si,vigente y afectable (C06),F01
+poliza_linea,debe,"numeric(18,2)",si,un solo lado por linea (C07),F01
+poliza_linea,haber,"numeric(18,2)",si,suma debe = suma haber,F01
+poliza_linea,moneda,texto(3),si,,F01
+poliza_linea,importe_original,"numeric(18,2)",cond,,F04FX
+poliza_linea,tipo_cambio,"numeric(18,6)",cond,equivalente = original x tipo (C08),F04FX
+poliza_linea,tc_fuente,texto,cond,FIX|banco|pactado (RQ-35),F04FX
+poliza_linea,sucursal,texto,cond,vigente (C09),F05
+poliza_linea,tercero,uuid,cond,,F01
+evento_economico,tipo+origen+version,llave,si,UNIQUE (C05),F01
+documento_cartera,uuid_cfdi,uuid,si,unico,F03A
+documento_cartera,tercero,uuid,si,,F03A
+documento_cartera,total,"numeric(18,2)",si,,F03A
+documento_cartera,insoluto,"numeric(18,2)",si,CHECK >= 0 (RQ-23),F03A
+documento_cartera,iva_pendiente,"numeric(18,2)",si,la ultima parcialidad traslada el remanente (DEC-41),F03A
+documento_cartera,vencimiento,fecha,cond,,F03A
+aplicacion,documento,uuid,si,mismo tercero (C10),F03A
+aplicacion,importe,"numeric(18,2)",si,,F03A
+aplicacion,iva_trasladado,"numeric(18,2)",si,RQ-41,F03A
+aplicacion,layout_version,entero,cond,"igual al layout confirmado (C11, RQ-29)",F04
+aplicacion,fecha_efecto,fecha,si,saldo a fecha (RQ-32),F03A
+anticipo,saldo_por_aplicar,"numeric(18,2)",si,RQ-28,F03A
+retencion,tipo+importe,llave,si,ISR|IVA; practicada|sufrida,F03A
+corte_bancario,corte_id,texto,si,saldo_ini+abonos-cargos=saldo_fin (RQ-16),F04
+movimiento_bancario,mov_id,texto,si,"UNIQUE(cuenta_banco, mov_id)",F04
+movimiento_bancario,estado,catalogo,si,importado|identificado|contabilizado|conciliado,F04
+layout_version,version,entero,si,solo la mayor confirmada es vigente (V-46),F04
+layout_version,confirmo,texto,si,"autor, hora y evidencia",F04
+layout_aplicacion,mov_id+linea,llave,si,una fila por pareja movimiento-documento,F04
+rectificacion,aplicacion+layout_ant+layout_nuevo,llave,si,evento RECTIFICA_APLICACION; aprueba el contador (RQ-30),F04
+conciliacion,cuenta+periodo,llave,si,banco - transito = libros,F04
+partida_transito,fecha_libro+fecha_banco,fechas,si,,F04
+tipo_cambio,moneda+fecha+fuente+finalidad,llave,si,contable|fiscal (RQ-35),F04FX
+valuacion,documento+mes,llave,si,UNIQUE: idempotente,F04FX
+activo,costo,"numeric(18,2)",si,,F06A
+activo,vida_meses,entero,si,,F06A
+depreciacion,activo+mes,llave,si,UNIQUE (RQ-27),F06A
+emision_estado,version+hash+mapa_version,llave,si,emision congelada (RQ-17),F06
+cierre,version,entero,si,v1 se preserva (RQ-24),F07
+cierre,hash_balanza,texto,si,,F07
+hallazgo,severidad,catalogo,si,alta|media|baja,F07
+hallazgo,estado,catalogo,si,abierto|confirmado|descartado|resuelto,F07
+resolucion,autor+motivo+fuentes+hash,registro,si,RQ-31,F07
+expediente,version+audiencia,llave,si,publicado y recibido por separado,F07
+manifiesto,archivo+hash,llave,si,RQ-38,F07
+propuesta_ia,agente+modelo+prompt_version,registro,si,nunca escribe el diario (RQ-18),F08
+evaluacion,agente+conjunto+resultado,registro,si,antes de activar,F08
+parametro_fiscal,clave+valor+fuente+vigencia,registro,si,nunca en el codigo (V-20),F09
+papel_fiscal,tipo+periodo+estado,llave,si,preliminar|revisado|presentado,F09
+acuse,papel+folio+fecha,registro,cond,presentacion humana,F10

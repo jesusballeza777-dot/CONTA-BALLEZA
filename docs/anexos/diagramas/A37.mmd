@@ -1,0 +1,7 @@
+%% A37 · Cierre, revisión fiscal y reapertura · Fase F07
+%% Disparador: el contador inicia el cierre. Actores: contador, fiscalista, socio. Regla DEC-40: cualquier efecto externo exige dos firmas para reabrir.
+flowchart LR
+  a(["En<br/>preparación"]) -- "cuadres" --> b(["Conciliada"]) -- "libera" --> c(["Cerrada"]) -- "fiscalista" --> d(["Fiscal<br/>revisado"]) -- "acuse" --> e(["Presentado"])
+  c --> r(["Reapertura<br/>solicitada"])
+  e --> r
+  r -- "autorizada" --> a

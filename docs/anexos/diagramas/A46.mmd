@@ -1,0 +1,4 @@
+%% A46 · Anticipo, factura por el total y egreso de aplicación · Fase F03A
+%% Regla RQ-28: el IVA de la operación se reconoce una sola vez. Prueba: perfil P1 del laboratorio.
+flowchart LR
+  a["<b>1 · Cobro del anticipo 5,800</b><br/>Bancos 5,800<br/>a Anticipos de clientes 5,000<br/>a IVA cobrado 800"] --> b["<b>2 · Factura por el total 11,600</b><br/>Clientes 11,600<br/>a Ventas 10,000<br/>a IVA no cobrado 1,600"] --> c["<b>3 · Egreso de aplicación 5,800</b><br/>Anticipos 5,000<br/>IVA no cobrado 800<br/>a Clientes 5,800"] --> d["<b>Resultado</b><br/>Por cobrar 5,800<br/>IVA pendiente 800"]

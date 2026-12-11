@@ -1,0 +1,10 @@
+%% A31 · Arquitectura de operación · Fase F00
+%% Tres capas: canónica, propuesta y publicada. Sólo el servicio contable escribe el diario. La IA lee vistas limitadas.
+flowchart LR
+  i1["ZIP de CFDI<br/>y metadatos"] --> a1["Importadores"]
+  i2["Estados y<br/>layouts"] --> a1
+  a1 --> a2["Almacén de originales<br/>(capa canónica)"]
+  a1 --> a3["Preparación de propuestas<br/>(capa propuesta)"]
+  ia["Agentes de IA<br/>(sólo lectura)"] --> a3
+  a3 --> a4["Pantallas de<br/>revisión individual"] --> a5["contabilizar()<br/>12 comprobaciones"] --> d2["Esquema por RFC<br/>(capa publicada)"]
+  a4 --> d1["Esquema del despacho:<br/>usuarios y permisos"]

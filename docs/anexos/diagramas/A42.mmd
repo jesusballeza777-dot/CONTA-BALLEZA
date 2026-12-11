@@ -1,0 +1,8 @@
+%% A42 · Ingesta de CFDI y cobertura por día · Fase F02
+%% Disparador: el auxiliar carga un ZIP. Tablas: fuente_archivo, documento_fiscal, cobertura_dia. Errores: RFC ajeno, XML corrupto, lote interrumpido. Prueba: fallas F1, F2 y F9 del laboratorio.
+flowchart LR
+  z["ZIP + metadatos<br/>(original con huella)"] --> r{"¿RFC de la<br/>empresa?"}
+  r -- No --> x["Aislar:<br/>ING-RFC"]
+  r -- Sí --> u{"¿UUID ya<br/>registrado?"}
+  u -- Sí --> d["Duplicado:<br/>0 efectos"]
+  u -- No --> g["Registrar documento<br/>y relaciones"] --> m["Cruzar contra<br/>metadatos"] --> c["Cobertura del día<br/>y propuestas"]

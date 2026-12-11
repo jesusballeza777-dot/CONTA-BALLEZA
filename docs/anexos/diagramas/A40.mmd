@@ -1,0 +1,5 @@
+%% A40 · Recorrido del contador: de una alerta al soporte · Fase F05–F07
+%% Cuatro clics. Al volver se conservan RFC, periodo, sucursal y filtros.
+flowchart LR
+  t["Tarjeta: «El costo<br/>subió 18 %»"] --> r["Rubro en<br/>resultados"] --> a["Auxiliar 601-04<br/>filtrado"] --> p["Póliza<br/>D-0107"] --> x["XML R-322<br/>y soporte"]
+  x -. "Alt+← conserva filtros" .-> t

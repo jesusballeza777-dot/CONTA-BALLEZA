@@ -1,0 +1,8 @@
+%% A52 · Apertura, paralelo y transición · Fase F12
+%% Regla DEC-01: el libro oficial sigue en CONTPAQi hasta seis cierres conciliados y aprobación profesional. Prueba: el cobro de una partida migrada no crea venta (V-40).
+flowchart LR
+  a["Exportar de CONTPAQi:<br/>catálogo, balanza,<br/>partidas abiertas"] --> b{"¿Σ partidas =<br/>saldo de control?"}
+  b -- No --> c["Acta de<br/>diferencias"] --> a
+  b -- Sí --> d["Apertura<br/>firmada"] --> e["Mes en<br/>paralelo"] --> f["Comparar por cuenta<br/>y por documento"] --> g{"¿Seis cierres<br/>conciliados?"}
+  g -- No --> e
+  g -- Sí --> h["Acta de<br/>transición"]

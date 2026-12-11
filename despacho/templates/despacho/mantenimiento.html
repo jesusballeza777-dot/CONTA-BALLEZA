@@ -1,0 +1,2 @@
+{% extends "despacho/base.html" %}{% block titulo %}En mantenimiento{% endblock %}{% block contenido %}
+<div class="kick">Mantenimiento</div><h1>Esta empresa tiene una actualización pendiente</h1><div class="box warn">El esquema de {{ empresa.razon_social }} no está al día. Ejecuta <code>python manage.py migrar_empresas</code>. Nada se abrió para evitar trabajar sobre una versión incompleta (V-32).</div>{% endblock %}

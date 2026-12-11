@@ -1,0 +1,19 @@
+%% A35 · Secuencia de contabilización individual · Fase F01
+%% Disparador: el auxiliar pulsa «Validar esta póliza». Entradas: propuesta vN con su huella y clave idempotente. Salidas: póliza, efectos en cartera, bitácora. Tablas: poliza, poliza_linea, aplicacion, evento_economico.
+sequenceDiagram
+  actor Aux as Auxiliar
+  participant UI as Pantalla
+  participant S as contabilizar()
+  participant DB as PostgreSQL
+  Aux->>UI: Validar esta póliza (huella vN)
+  UI->>S: solicitud con clave idempotente
+  S->>DB: BEGIN · bloquear periodo, documento y movimiento
+  S->>S: 12 comprobaciones (C01–C12)
+  alt alguna falla
+    S-->>UI: rechazo con código, cifra y acción
+  else todas pasan
+    S->>DB: póliza + líneas + aplicaciones + bitácora
+    S->>DB: COMMIT
+    S-->>UI: folio y siguiente propuesta
+  end
+  Note over UI,S: Reintento con la misma clave = mismo folio, 0 efectos

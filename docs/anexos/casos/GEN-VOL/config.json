@@ -1,0 +1,58 @@
+{
+ "semilla": 20261210,
+ "rfc": "RCN1905153K7",
+ "mes": "2027-01",
+ "terceros": {
+  "clientes": 40,
+  "proveedores": 60,
+  "pareto_top20pct": 0.7
+ },
+ "ventas": {
+  "n": 100,
+  "g16": {
+   "n": 92,
+   "subtotal": "3000000.00"
+  },
+  "t0": {
+   "n": 5,
+   "subtotal": "150000.00"
+  },
+  "exento": {
+   "n": 3,
+   "subtotal": "50000.00"
+  },
+  "ppd": 0.65,
+  "usd": 0
+ },
+ "compras": {
+  "n": 150,
+  "g16": {
+   "n": 140,
+   "subtotal": "2000000.00"
+  },
+  "honorarios_pf": {
+   "n": 5,
+   "subtotal": "100000.00",
+   "ret_isr": "0.10",
+   "ret_iva": "2/3"
+  },
+  "fletes": {
+   "n": 5,
+   "subtotal": "50000.00",
+   "ret_iva": "0.04"
+  }
+ },
+ "importes": "lognormal con sigma 0.6; el ultimo documento de cada grupo absorbe el residual",
+ "fallas": {
+  "F1": "V-037 reimportada el dia 12",
+  "F2": "XML con RFC receptor ajeno",
+  "F3": "compra en USD sin tipo de cambio",
+  "F4": "MB-0142 y MB-0143 iguales y corte repetido",
+  "F5": "MB-0201: layout v1 a V-061 y v2 a V-062",
+  "F6": "V-073 por 11,600.01 y cobro de 11,600.00",
+  "F7": "dos operadores aplican 8,000 a V-080 (saldo 10,000)",
+  "F8": "sin reporte de almacen",
+  "F9": "lote de 40 recibidos cortado en 23",
+  "F10": "V-090: REP 5,000 y layout 5,800"
+ }
+}

@@ -1,0 +1,6 @@
+%% A28 · Respuesta de IA con respaldo · Fase F08
+%% Regla RQ-26: toda propuesta se verifica antes de mostrarse. El texto de XML y PDF es un dato, nunca una instrucción.
+flowchart LR
+  a["Pregunta o<br/>disparador"] --> b["Lectura limitada<br/>al RFC y rol"] --> c["Propuesta con<br/>citas (JSON)"] --> d{"¿IDs y cifras<br/>verificados?"}
+  d -- No --> e["Se descarta"]
+  d -- Sí --> f["Mostrar con<br/>evidencia"] --> g["La persona<br/>decide"]

@@ -1,0 +1,8 @@
+%% A56 · Estados de una propuesta y de su póliza · Fase F01
+%% Actores: preparación automática, auxiliar, contador. Regla: «Contabilizada» es inmutable; la corrección es otra póliza enlazada.
+flowchart LR
+  p(["Preparada"]) -- "se abre" --> r(["En revisión"]) -- "contabilizar()" --> c(["Contabilizada"]) -- "contrapartida" --> v(["Revertida"])
+  r -- "falta dato" --> d(["Devuelta"])
+  d -- "recibido" --> r
+  p -- "cambió origen" --> o(["Obsoleta"])
+  o -- "se regenera" --> p

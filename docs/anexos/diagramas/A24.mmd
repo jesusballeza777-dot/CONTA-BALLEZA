@@ -1,0 +1,7 @@
+%% A24 · Documento posterior al cierre · Fase F07
+%% V6 (DEC-40): declaración presentada, balanza enviada o paquete publicado exigen la firma del contador y del socio.
+flowchart LR
+  a["Solicitud<br/>justificada"] --> b{"Evaluar<br/>efectos"}
+  b -- Internos --> c["Autoriza el<br/>contador"] --> e["Recalcular<br/>y comparar"]
+  b -- Externos --> d["Contador<br/>y socio"] --> e
+  e --> f["Reemitir y<br/>notificar"]

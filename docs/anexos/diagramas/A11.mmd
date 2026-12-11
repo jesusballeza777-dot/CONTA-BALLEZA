@@ -1,0 +1,7 @@
+%% A11 · Cierre con dos rutas de excepción · Fase F07
+%% Un seguimiento documentado permite cerrar; un error de integridad obliga a corregir y repetir. Decide el contador.
+flowchart LR
+  a["Comprobar fuentes<br/>y cuadres"] --> b{"Clasificar<br/>pendientes"}
+  b -- Seguimiento --> c["Aviso<br/>documentable"] --> d["Contador<br/>decide"] --> g["Congelar<br/>y emitir"]
+  b -- Sin pendientes --> g
+  b -- Error --> e["Bloqueo de<br/>integridad"] --> f["Corregir y<br/>repetir"] --> a

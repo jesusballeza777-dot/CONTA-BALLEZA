@@ -1,0 +1,8 @@
+%% A07 · Ciclo de una partida en dólares · Fase F04FX
+%% Tres momentos: reconocimiento, liquidación y valuación. Tablas: tipo_cambio, valuacion. Prueba: USD-01.
+flowchart LR
+  a["Factura<br/>en USD"] --> b["Tipo de<br/>reconocimiento"] --> c["Saldo en<br/>USD y MXN"] --> d["Pago parcial y tipo<br/>de liquidación"]
+  d --> e["Diferencia<br/>realizada"]
+  d --> f["Valuar saldo<br/>abierto"]
+  e --> g["Revisión<br/>y cierre"]
+  f --> g

@@ -1,0 +1,6 @@
+%% A08 · De una alerta a la evidencia · Fase F07
+%% Actor: contador. Un hallazgo se confirma, se descarta con motivo o se resuelve y verifica. Tablas: hallazgo, resolucion.
+flowchart LR
+  a["Resumen del<br/>periodo"] --> b["Seleccionar<br/>anomalía"] --> c["Ver póliza<br/>y soporte"] --> d{"¿Procede?"}
+  d -- Procede --> e["Confirmar<br/>incidencia"] --> f["Asignar<br/>corrección"] --> g["Verificar<br/>resultado"]
+  d -- Justificada --> h["Documentar<br/>explicación"]

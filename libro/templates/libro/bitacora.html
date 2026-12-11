@@ -1,0 +1,6 @@
+{% extends "despacho/base.html" %}{% block titulo %}Bitácora{% endblock %}{% block m_bit %}on{% endblock %}{% block contenido %}
+<div class="kick">M16 · Bitácora encadenada</div><h1>Bitácora de {{ empresa.razon_social }}</h1>
+{% if cadena.ok %}<div class="box"><span class="st ok">✓ Cadena íntegra</span> {{ cadena.total }} registros · cabeza <span class="mono">{{ cadena.cabeza|slice:":16" }}…</span></div>
+{% else %}<div class="box err"><span class="st blq">✕ Cadena rota</span> La alteración empieza en el registro <b>{{ cadena.roto_en }}</b>. Restaura desde el último respaldo verificado.</div>{% endif %}
+<table><thead><tr><th>#</th><th>Momento</th><th>Usuario</th><th>Función</th><th>Evento</th><th>Detalle</th><th>Huella</th></tr></thead>
+{% for e in eventos %}<tr><td>{{ e.id }}</td><td>{{ e.momento|date:"d/m/Y H:i:s" }}</td><td>{{ e.usuario }}</td><td>{{ e.rol }}</td><td>{{ e.evento }}</td><td class="mono">{{ e.detalle }}</td><td class="mono">{{ e.hash|slice:":10" }}…</td></tr>{% endfor %}</table>{% endblock %}

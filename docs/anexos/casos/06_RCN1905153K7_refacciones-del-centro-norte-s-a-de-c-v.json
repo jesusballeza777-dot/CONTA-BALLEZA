@@ -1,0 +1,492 @@
+{
+ "rfc": "RCN1905153K7",
+ "nombre": "Refacciones del Centro Norte, S.A. de C.V.",
+ "polizas": [
+  {
+   "folio": "AP-00",
+   "tipo": "apertura",
+   "fecha": "2026-12-31",
+   "concepto": "Apertura",
+   "usuario": "Contador",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "100000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "301-01-000",
+     "d": "0.00",
+     "h": "100000.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-01",
+   "tipo": "diario",
+   "fecha": "2027-01-04",
+   "concepto": "V-101 Talleres Unidos (PPD) · suc. A",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "105-01-001",
+     "d": "23200.00",
+     "h": "0.00"
+    },
+    {
+     "c": "401-01-000",
+     "d": "0.00",
+     "h": "20000.00",
+     "suc": "A"
+    },
+    {
+     "c": "209-01-000",
+     "d": "0.00",
+     "h": "3200.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-02",
+   "tipo": "diario",
+   "fecha": "2027-01-06",
+   "concepto": "NC-101 devolución sobre V-101 · suc. A",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "402-01-000",
+     "d": "2000.00",
+     "h": "0.00",
+     "suc": "A"
+    },
+    {
+     "c": "209-01-000",
+     "d": "320.00",
+     "h": "0.00"
+    },
+    {
+     "c": "105-01-001",
+     "d": "0.00",
+     "h": "2320.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-101",
+     "imp": 2320
+    }
+   ]
+  },
+  {
+   "folio": "D-03",
+   "tipo": "diario",
+   "fecha": "2027-01-07",
+   "concepto": "V-102 mostrador (PUE) · suc. B",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "105-01-002",
+     "d": "5800.00",
+     "h": "0.00"
+    },
+    {
+     "c": "401-01-000",
+     "d": "0.00",
+     "h": "5000.00",
+     "suc": "B"
+    },
+    {
+     "c": "209-01-000",
+     "d": "0.00",
+     "h": "800.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "I-01",
+   "tipo": "ingreso",
+   "fecha": "2027-01-07",
+   "concepto": "MB-301 cobro de V-102 (mismo día)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "5800.00",
+     "h": "0.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "800.00",
+     "h": "0.00"
+    },
+    {
+     "c": "105-01-002",
+     "d": "0.00",
+     "h": "5800.00"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "800.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-102",
+     "imp": 5800,
+     "mov": "MB-301"
+    }
+   ]
+  },
+  {
+   "folio": "D-04",
+   "tipo": "diario",
+   "fecha": "2027-01-08",
+   "concepto": "C-201 mercancía para reventa (PPD)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "115-01-000",
+     "d": "30000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "119-01-000",
+     "d": "4800.00",
+     "h": "0.00"
+    },
+    {
+     "c": "201-01-001",
+     "d": "0.00",
+     "h": "34800.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-05",
+   "tipo": "diario",
+   "fecha": "2027-01-09",
+   "concepto": "G-301 renta compartida 60/40",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-02-000",
+     "d": "6000.00",
+     "h": "0.00",
+     "suc": "A"
+    },
+    {
+     "c": "601-02-000",
+     "d": "4000.00",
+     "h": "0.00",
+     "suc": "B"
+    },
+    {
+     "c": "119-01-000",
+     "d": "1600.00",
+     "h": "0.00"
+    },
+    {
+     "c": "201-01-002",
+     "d": "0.00",
+     "h": "11600.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-06",
+   "tipo": "diario",
+   "fecha": "2027-01-10",
+   "concepto": "G-302 honorarios PF con retenciones",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-10-000",
+     "d": "10000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "119-01-000",
+     "d": "1600.00",
+     "h": "0.00"
+    },
+    {
+     "c": "201-01-003",
+     "d": "0.00",
+     "h": "9533.33"
+    },
+    {
+     "c": "216-04-000",
+     "d": "0.00",
+     "h": "1000.00"
+    },
+    {
+     "c": "216-10-000",
+     "d": "0.00",
+     "h": "1066.67"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "I-02",
+   "tipo": "ingreso",
+   "fecha": "2027-01-15",
+   "concepto": "MB-302 cobro parcial de V-101",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "15000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "2068.97",
+     "h": "0.00"
+    },
+    {
+     "c": "105-01-001",
+     "d": "0.00",
+     "h": "15000.00"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "2068.97"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-101",
+     "imp": 15000,
+     "mov": "MB-302"
+    }
+   ]
+  },
+  {
+   "folio": "E-01",
+   "tipo": "egreso",
+   "fecha": "2027-01-18",
+   "concepto": "MB-303 pago de C-201",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "201-01-001",
+     "d": "34800.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "4800.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "34800.00"
+    },
+    {
+     "c": "119-01-000",
+     "d": "0.00",
+     "h": "4800.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "C-201",
+     "imp": 34800,
+     "mov": "MB-303"
+    }
+   ]
+  },
+  {
+   "folio": "E-02",
+   "tipo": "egreso",
+   "fecha": "2027-01-20",
+   "concepto": "MB-304 pago de G-302",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "201-01-003",
+     "d": "9533.33",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "1600.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "9533.33"
+    },
+    {
+     "c": "119-01-000",
+     "d": "0.00",
+     "h": "1600.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "G-302",
+     "imp": "9533.33",
+     "mov": "MB-304"
+    }
+   ]
+  },
+  {
+   "folio": "E-03",
+   "tipo": "egreso",
+   "fecha": "2027-01-22",
+   "concepto": "MB-305 pago de G-301",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "201-01-002",
+     "d": "11600.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "1600.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "11600.00"
+    },
+    {
+     "c": "119-01-000",
+     "d": "0.00",
+     "h": "1600.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "G-301",
+     "imp": 11600,
+     "mov": "MB-305"
+    }
+   ]
+  },
+  {
+   "folio": "I-03",
+   "tipo": "ingreso",
+   "fecha": "2027-01-28",
+   "concepto": "MB-306 abono sin referencia (aclaración)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "1500.00",
+     "h": "0.00"
+    },
+    {
+     "c": "205-99-000",
+     "d": "0.00",
+     "h": "1500.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "AJ-01",
+   "tipo": "ajuste",
+   "fecha": "2027-01-31",
+   "concepto": "Costo de ventas según reporte de almacén firmado (inv. final 12,000)",
+   "usuario": "Contador",
+   "lineas": [
+    {
+     "c": "501-01-000",
+     "d": "10800.00",
+     "h": "0.00",
+     "suc": "A"
+    },
+    {
+     "c": "501-01-000",
+     "d": "7200.00",
+     "h": "0.00",
+     "suc": "B"
+    },
+    {
+     "c": "115-01-000",
+     "d": "0.00",
+     "h": "18000.00"
+    }
+   ],
+   "aplicaciones": []
+  }
+ ],
+ "documentos": [
+  {
+   "folio": "V-101",
+   "tipo": "CXC",
+   "tercero": "Talleres Unidos",
+   "cuenta": "105-01-001",
+   "total": "23200.00",
+   "moneda": "MXN",
+   "total_o": "23200.00",
+   "saldo": "5880.00",
+   "saldo_o": "5880.00",
+   "fecha": "2027-01-04"
+  },
+  {
+   "folio": "V-102",
+   "tipo": "CXC",
+   "tercero": "Público en general",
+   "cuenta": "105-01-002",
+   "total": "5800.00",
+   "moneda": "MXN",
+   "total_o": "5800.00",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2027-01-07"
+  },
+  {
+   "folio": "C-201",
+   "tipo": "CXP",
+   "tercero": "Autopartes del Bajío",
+   "cuenta": "201-01-001",
+   "total": "34800.00",
+   "moneda": "MXN",
+   "total_o": "34800.00",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2027-01-08"
+  },
+  {
+   "folio": "G-301",
+   "tipo": "CXP",
+   "tercero": "Inmobiliaria Centro",
+   "cuenta": "201-01-002",
+   "total": "11600.00",
+   "moneda": "MXN",
+   "total_o": "11600.00",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2027-01-09"
+  },
+  {
+   "folio": "G-302",
+   "tipo": "CXP",
+   "tercero": "Lic. Garza (PF)",
+   "cuenta": "201-01-003",
+   "total": "9533.33",
+   "moneda": "MXN",
+   "total_o": "9533.33",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2027-01-10"
+  }
+ ],
+ "periodos_cerrados": [],
+ "rectificaciones": []
+}

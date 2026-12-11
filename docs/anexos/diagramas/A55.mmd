@@ -1,0 +1,16 @@
+%% A55 · Modelo de datos del núcleo · Fase F00–F04
+%% Cada tabla vive en el esquema de su empresa. El diccionario completo, con tipos, obligatoriedad y reglas, va en el anexo diccionario_datos.csv. Las flechas indican de qué registro nace el siguiente.
+flowchart TB
+  fa["fuente_archivo<br/>original + huella"] --> df["documento_fiscal<br/>uuid + rol únicos"]
+  cb["corte_bancario<br/>saldos que cuadran"] --> mb["movimiento_bancario<br/>mov_id único"]
+  lv["layout_version<br/>autor y evidencia"] --> la["layout_aplicacion<br/>movimiento–documento"]
+  mb --> la
+  df --> pr["propuesta<br/>huella, regla, versión"]
+  la --> pr
+  pr --> po["poliza<br/>clave_idem única"]
+  po --> pl["poliza_linea<br/>cuenta, debe, haber, moneda"]
+  po --> ap["aplicacion<br/>layout_version, fecha_efecto"]
+  po --> ci["cierre<br/>versión + huella de balanza"]
+  pl --> cu["cuenta<br/>rubro vigente"]
+  ap --> dc["documento_cartera<br/>insoluto ≥ 0"]
+  df --> dc

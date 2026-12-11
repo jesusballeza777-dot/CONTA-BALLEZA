@@ -1,0 +1,9 @@
+{% extends "despacho/base.html" %}{% block titulo %}Empresas{% endblock %}{% block contenido %}
+<div class="kick">Portafolio</div><h1>Tus empresas</h1>
+{% if es_socio %}<p><a class="btn p" href="{% url 'nueva_empresa' %}">Nueva empresa</a></p>{% endif %}
+<table><thead><tr><th>Empresa</th><th>RFC</th><th>Estado</th><th>Tu función</th><th></th></tr></thead>
+{% for f in filas %}<tr><td>{{ f.empresa.razon_social }}</td><td class="mono">{{ f.empresa.rfc }}</td>
+<td>{% if f.empresa.estado == "activa" %}<span class="st ok">✓ Activa</span>{% else %}<span class="st rev">! {{ f.empresa.get_estado_display }}</span>{% endif %}</td>
+<td>{{ f.rol }}</td><td><a class="btn" href="{% url 'libro:inicio_empresa' f.empresa.rfc %}">Abrir</a></td></tr>
+{% empty %}<tr><td colspan="5">No tienes empresas asignadas.</td></tr>{% endfor %}</table>
+<p class="small">Cada empresa se abre en su propia ruta /e/RFC/periodo/. Puedes tener varias pestañas abiertas sin mezclar datos.</p>{% endblock %}

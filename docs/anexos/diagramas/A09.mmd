@@ -1,0 +1,9 @@
+%% A09 · Auditoría asistida · Fase F08
+%% Los cuadres deterministas corren siempre; la IA sólo interpreta y sus citas se verifican. Si la IA falla, el informe sale sin comentario.
+flowchart LR
+  a["Diario y fuentes<br/>autorizadas"] --> b["Cuadres<br/>deterministas"]
+  b --> c["IA interpreta<br/>anomalías"]
+  b --> d["Sin IA"]
+  c --> e["Verificar citas<br/>y cifras"]
+  d --> f["Publicar al<br/>contador"]
+  e --> f --> g["Resolver o<br/>documentar"]

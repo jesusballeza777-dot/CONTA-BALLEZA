@@ -1,0 +1,6 @@
+%% A06 · Revisión de conciliaciones · Fase F04
+%% Dos conciliaciones distintas: banco contra libros por cuenta, y cartera contra el estado externo por factura. Revisa el contador.
+flowchart LR
+  a["Banco y<br/>libro"] --> b["Conciliar<br/>por cuenta"] --> e["Investigar<br/>diferencias"]
+  c["Estado externo<br/>de cartera"] --> d["Comparar<br/>por factura"] --> e
+  e --> f["Contador acepta<br/>la evidencia"]

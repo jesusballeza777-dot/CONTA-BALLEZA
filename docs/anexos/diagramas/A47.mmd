@@ -1,0 +1,6 @@
+%% A47 · Vida de un activo · Fase F06A
+%% Regla RQ-27: una cuota por activo y mes. Contable y fiscal se calculan por separado. Valida el contador.
+flowchart LR
+  c["CFDI clasificado<br/>como activo"] --> f["Ficha: costo, vida,<br/>fecha de uso"] --> m["Cuota mensual<br/>propuesta"] --> v["Contador valida"] --> u{"¿Último<br/>mes?"}
+  u -- No --> m
+  u -- Sí --> r["Absorbe residual<br/>de centavos"] --> b["Baja o venta"]

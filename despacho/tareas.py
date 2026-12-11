@@ -1,0 +1,38 @@
+"""Tareas de fondo con contexto de empresa. El permiso se verifica al iniciar y antes de cada escritura (M32)."""
+from django.contrib.auth import get_user_model
+from django.db import transaction
+
+from .bitacora import registrar_despacho
+from .contexto import contexto_empresa
+from .models import Empresa
+from .permisos import entrada_permitida, rol_vigente
+
+
+class TareaCancelada(Exception):
+    pass
+
+
+def ejecutar_tarea(rfc, usuario, nombre, funcion):
+    """Ejecuta `funcion(ctx)` como `usuario` en la empresa `rfc`. La función llama `ctx.verificar()` antes de escribir.
+
+    Si el permiso se revocó, la tarea se cancela sin escribir (todo en una transacción) y queda en bitácora.
+    """
+    if isinstance(usuario, str):
+        usuario = get_user_model().objects.get(username=usuario)
+    empresa = Empresa.objects.get(rfc=rfc)
+
+    def verificar():
+        rol = rol_vigente(usuario, empresa)
+        if rol is None or not entrada_permitida(empresa, rol):
+            raise TareaCancelada(f"{usuario.username} ya no tiene permiso en {rfc}")
+        return rol
+
+    try:
+        rol = verificar()
+        with contexto_empresa(empresa, usuario, rol) as ctx:
+            ctx.verificar = verificar
+            with transaction.atomic():
+                return funcion(ctx)
+    except TareaCancelada as e:
+        registrar_despacho("TAREA_CANCELADA", {"tarea": nombre, "rfc": rfc, "motivo": str(e)}, usuario=usuario.username)
+        return None

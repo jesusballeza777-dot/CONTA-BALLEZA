@@ -1,0 +1,62 @@
+"""F00.2 · Roles y permisos por RFC con vigencia (M16). La matriz vive sólo aquí."""
+from functools import wraps
+
+from django.shortcuts import render
+from django.utils import timezone
+
+from .models import Asignacion
+
+TODOS = {"auxiliar", "contador", "fiscalista", "socio"}
+
+PERMISOS = {
+    "ver": TODOS,
+    "buscar": TODOS,
+    "exportar": TODOS,
+    "subir_original": {"auxiliar", "contador"},
+    "ver_bitacora": {"contador"},
+    "confirmar_perfil": {"contador"},
+}
+
+# Quién puede entrar según el estado de la empresa.
+ENTRADA = {
+    "activa": TODOS,
+    "por_confirmar": {"contador", "socio"},
+    "borrador": {"socio"},
+    "suspendida": {"socio"},
+}
+
+
+def rol_vigente(usuario, empresa, fecha=None):
+    """Rol vigente del usuario en la empresa, o None. Si hubiera varios, gana el de mayor alcance."""
+    if not getattr(usuario, "is_authenticated", False) or empresa is None:
+        return None
+    fecha = fecha or timezone.localdate()
+    roles = [a.rol for a in Asignacion.objects.filter(usuario=usuario, empresa=empresa) if a.vigente(fecha)]
+    for r in ("contador", "socio", "fiscalista", "auxiliar"):
+        if r in roles:
+            return r
+    return None
+
+
+def puede(rol, permiso):
+    return rol in PERMISOS.get(permiso, set())
+
+
+def entrada_permitida(empresa, rol):
+    return rol in ENTRADA.get(empresa.estado, set())
+
+
+def requiere(permiso):
+    """Decorador para vistas de empresa: exige el permiso al rol del contexto; si no, 403 y bitácora."""
+    def deco(vista):
+        @wraps(vista)
+        def envoltura(request, *args, **kwargs):
+            ctx = getattr(request, "contexto", None)
+            if ctx is None or not puede(ctx.rol, permiso):
+                from .bitacora import registrar
+                if ctx is not None:
+                    registrar("PERMISO_DENEGADO", {"permiso": permiso, "ruta": request.path})
+                return render(request, "despacho/sin_permiso.html", {"permiso": permiso}, status=403)
+            return vista(request, *args, **kwargs)
+        return envoltura
+    return deco

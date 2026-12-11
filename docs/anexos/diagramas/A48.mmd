@@ -1,0 +1,6 @@
+%% A48 · Fondeo, consumo y reposición · Fase F04
+%% Regla DEC-34. La caja es efectivo: fondear y reponer no son flujo ni gasto. Prueba: diciembre V4 corregido.
+flowchart LR
+  f["Fondeo<br/>Caja / Bancos"] --> v["Vale con comprobante<br/>Gasto + IVA / Caja"] --> r["Reposición<br/>Caja / Bancos"] --> a{"Arqueo: efectivo<br/>+ vales = fondo"}
+  a -- Sí --> ok["Fondo íntegro"]
+  a -- No --> dif["Diferencia<br/>a aclarar"]

@@ -1,0 +1,7 @@
+%% A18 · El saldo por documento · Fase F03A
+%% Regla RQ-19: Σ saldos por documento = cuenta de control por tercero y moneda. Tablas: documento_cartera, aplicacion.
+flowchart LR
+  a["Provisión"] --> d["Recalcular<br/>saldo"]
+  b["Aplicaciones<br/>confirmadas"] --> d
+  c["Notas<br/>vinculadas"] --> d
+  d --> e["Comparar<br/>con mayor"] --> f["Estado por<br/>tercero"]

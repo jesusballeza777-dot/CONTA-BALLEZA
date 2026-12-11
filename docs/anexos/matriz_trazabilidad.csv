@@ -1,0 +1,28 @@
+requisito,decision,modulo,diagrama,pantalla,dato,prueba,fase,responsable
+RQ-15,DEC-13,M06,A16,B-16,lote_preparacion,reversion total de un conjunto,F03,contador
+RQ-16,DEC-18,M07,A44,B-21,corte_bancario.saldos,corte que cuadra solo,F04,auxiliar
+RQ-17,DEC-05,M10,A50,B-25,emision_estado.hash,"MX-01: 51,800 y 8,584",F06,contador
+RQ-18,DEC-21,M30,A28,B-17,propuesta_ia,permiso de escritura denegado,F08,arquitecto
+RQ-19,DEC-17,M21/M22,A18,B-22,documento_cartera.insoluto,submayor = control,F03A,contador
+RQ-20,DEC-16,M20,A43,B-16,cuenta.afectable,propuesta a 601-55 rechazada,F03,arquitecto
+RQ-21,DEC-33,M20,A43,B-16,clasificacion_linea.razon,razon visible por linea,F03,contador
+RQ-22,DEC-18,M23,A44,B-21,fuente_archivo.hash,importe alterado en un renglon,F04,auxiliar
+RQ-23,DEC-17,M21,A45,B-22,documento_cartera CHECK,"F7: saldo 2,000 < 8,000",F03A,arquitecto
+RQ-24,DEC-20,M13/M31,A37,B-27,cierre.hash_balanza,v1 preservada,F07,contador
+RQ-25,DEC-19,M32,A41,B-19,ruta /e/RFC/,"dos pestanas, dos empresas",F00,arquitecto
+RQ-26,DEC-21,M30,A28,B-17,propuesta_ia.verificada,cita inexistente descartada,F08,arquitecto
+RQ-27,—,M26,A47,B-26,depreciacion UNIQUE,recalcular = 0 efectos,F06A,contador
+RQ-28,—,M25,A46,B-22,anticipo,"P1: 800+1,600-800=1,600",F03A,fiscalista
+RQ-29,DEC-30,M21/M23,A36,B-18/B-21,aplicacion.layout_version,C11; F5,F04,contador
+RQ-30,DEC-31,M23,A36,B-21,rectificacion,MX-01: 0 polizas,F04,contador
+RQ-31,DEC-32,M23/M14,A39,B-17,resolucion.fuentes,F10: IVA en disputa 110.34,F04,contador/fiscalista
+RQ-32,—,M11/M21,A45,B-22,aplicacion.fecha_efecto,estado al 31/12,F03A,arquitecto
+RQ-33,DEC-29,M05,A35,B-16,poliza.clave_idem,C02; V-36,F01,arquitecto
+RQ-34,DEC-34,M10/M29,A50/A48,B-25,cuenta.clase_flujo,"DIC-V4: 60,042; P3",F06,contador
+RQ-35,DEC-37,M34,A54,B-26,tipo_cambio.fuente,C08; USD-01,F04FX,contador
+RQ-36,DEC-12,M14/M01,A51,B-19,parametro_fiscal.vigencia,perfil 2027 preliminar,F09,fiscalista
+RQ-37,DEC-35,M14,A51,B-17,perfil_vigencia.umbral_avance,V-43: 48.5 millones,F09,fiscalista
+RQ-38,DEC-19,M18,A26,—,manifiesto.hash,restauracion de un RFC,F00/F12,socio
+RQ-39,DEC-21,M30,A53,B-17,propuesta_ia,IA apagada = mismo cierre,F08,contador
+RQ-40,DEC-29,M13/M05,A57,B-27,periodo.bloqueo,V-37: dos hilos,F07,arquitecto
+RQ-41,DEC-41,M21/M14,A45,B-22,aplicacion.iva_trasladado,GEN-VOL: totales por documento,F03A,fiscalista

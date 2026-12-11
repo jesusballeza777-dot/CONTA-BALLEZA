@@ -1,0 +1,6 @@
+{% extends "despacho/base.html" %}{% block titulo %}Buscar{% endblock %}{% block m_buscar %}on{% endblock %}{% block contenido %}
+<div class="kick">M09 · Búsqueda universal</div><h1>Buscar en {{ empresa.rfc }}</h1>
+<form method="get" class="inline"><input type="search" name="q" value="{{ q }}" autofocus placeholder="Folio, nombre, huella…"> <button class="p">Buscar</button></form>
+<p class="small">La búsqueda sólo ve los datos de esta empresa.</p>
+{% if q %}<h2>Originales</h2><table><thead><tr><th>#</th><th>Nombre</th><th>Huella</th></tr></thead>{% for f in originales %}<tr><td>{{ f.id }}</td><td>{{ f.nombre }}</td><td class="mono">{{ f.huella }}</td></tr>{% empty %}<tr><td colspan="3">Sin resultados.</td></tr>{% endfor %}</table>
+{% if puede_bitacora %}<h2>Bitácora</h2><table><thead><tr><th>#</th><th>Evento</th><th>Usuario</th></tr></thead>{% for e in eventos %}<tr><td>{{ e.id }}</td><td>{{ e.evento }}</td><td>{{ e.usuario }}</td></tr>{% empty %}<tr><td colspan="3">Sin resultados.</td></tr>{% endfor %}</table>{% endif %}{% endif %}{% endblock %}

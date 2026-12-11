@@ -1,0 +1,212 @@
+n,caso,descripcion,esperado,obtenido,estado
+1,MX-01,F01V · Antes de validar V-001: saldo de Clientes,0.00,0.00,OK
+2,MX-01,F01V · Antes de validar V-001: ventas,0.00,0.00,OK
+3,MX-01,F01V · Tras validar sólo V-001: Clientes,"12,000.00","12,000.00",OK
+4,MX-01,F01V · Ventas,"10,344.83","10,344.83",OK
+5,MX-01,F01V · IVA trasladado no cobrado,"1,655.17","1,655.17",OK
+6,MX-01,F01V · Segunda carga del mismo XML: pólizas nuevas,0.00,0.00,OK
+7,MX-01,F01V · Segunda carga devuelve el mismo folio,D-01,D-01,OK
+8,MX-01,Mismo evento con otra clave → rechazo,C05,C05,OK
+9,MX-01,Póliza con $0.01 de diferencia → rechazo,C07,C07,OK
+10,MX-01,Propuesta modificada después de mostrarse → rechazo,C12,C12,OK
+11,MX-01,Auxiliar intenta póliza de ajuste → rechazo,C12,C12,OK
+12,MX-01,Clave idempotente de otro RFC → rechazo,C02,C02,OK
+13,MX-01,Usuario sin permiso sobre el RFC → rechazo,C01,C01,OK
+14,MX-01,Cobro aplicado a V-001 cuando el layout dice V-002 → rechazo,C11,C11,OK
+15,MX-01,HZ-14 · Cuenta 105 con folio correcto,"12,400.00","12,400.00",OK
+16,MX-01,HZ-14 · Cuenta 105 con folio equivocado (también cuadra),"12,400.00","12,400.00",OK
+17,MX-01,HZ-14 · Sólo el saldo por documento lo delata: V-001 en el libro erróneo,400.00,400.00,OK
+18,MX-01,Movimientos del mes por lado,"47,416.00","47,416.00",OK
+19,MX-01,Movimientos: debe = haber,"47,416.00","47,416.00",OK
+20,MX-01,Saldos finales deudores,"56,900.00","56,900.00",OK
+21,MX-01,Saldos finales acreedores,"56,900.00","56,900.00",OK
+22,MX-01,Banco final,"37,584.00","37,584.00",OK
+23,MX-01,Caja chica,"1,000.00","1,000.00",OK
+24,MX-01,Efectivo y equivalentes,"38,584.00","38,584.00",OK
+25,MX-01,V-001 saldo,"12,000.00","12,000.00",OK
+26,MX-01,V-002 saldo,400.00,400.00,OK
+27,MX-01,Σ documentos CxC = cuenta 105,"12,400.00","12,400.00",OK
+28,MX-01,Submayor CxC = mayor,True,True,OK
+29,MX-01,G-001 saldo = cuenta 201,"2,900.00","2,900.00",OK
+30,MX-01,Submayor CxP = mayor,True,True,OK
+31,MX-01,Resultado antes de ISR,"15,589.66","15,589.66",OK
+32,MX-01,Activo,"51,800.00","51,800.00",OK
+33,MX-01,Pasivo,"6,210.34","6,210.34",OK
+34,MX-01,Capital + resultado,"45,589.66","45,589.66",OK
+35,MX-01,Activo = pasivo + capital,"51,800.00","51,800.00",OK
+36,MX-01,Flujo directo de operación,"8,584.00","8,584.00",OK
+37,MX-01,Traspaso a caja se elimina (interno),0.00,0.00,OK
+38,MX-01,Flujo indirecto de operación,"8,584.00","8,584.00",OK
+39,MX-01,Δ efectivo del mes,"8,584.00","8,584.00",OK
+40,MX-01,IVA ilustrativo: cobrado − acreditable,"1,184.00","1,184.00",OK
+41,MX-01,"IVA del cobro: 11,600 ÷ 1.16 × 0.16","1,600.00","1,600.00",OK
+42,MX-01,IVA del remanente de V-002,55.17,55.17,OK
+43,MX-01,Rectificación · pólizas nuevas,0.00,0.00,OK
+44,MX-01,Rectificación · banco no cambia,"37,584.00","37,584.00",OK
+45,MX-01,Rectificación · ventas no cambian,"20,689.66","20,689.66",OK
+46,MX-01,Rectificación · cuenta 105 no cambia,"12,400.00","12,400.00",OK
+47,MX-01,Rectificación · V-002 vuelve a,"12,000.00","12,000.00",OK
+48,MX-01,Rectificación · V-001 queda en,400.00,400.00,OK
+49,MX-01,Rectificación aprobada por auxiliar → rechazo,R01,R01,OK
+50,MX-01,Publicar en periodo cerrado → rechazo,C03,C03,OK
+51,MX-01,Cierre anual · resultados en cero,0.00,0.00,OK
+52,MX-01,Cierre anual · resultado en 304,"15,589.66","15,589.66",OK
+53,USD-01,Línea en USD sin tipo de cambio → rechazo,C08,C08,OK
+54,USD-01,Pérdida realizada en el pago,240.00,240.00,OK
+55,USD-01,Pasivo tras el pago (MXN),"6,800.00","6,800.00",OK
+56,USD-01,Pasivo tras el pago (USD),400.00,400.00,OK
+57,USD-01,Valuación preparada por auxiliar → rechazo,C12,C12,OK
+58,USD-01,Repetir la valuación: pólizas nuevas,0.00,0.00,OK
+59,USD-01,Pérdida por valuación,280.00,280.00,OK
+60,USD-01,Pasivo final de diciembre (MXN),"7,080.00","7,080.00",OK
+61,USD-01,Pasivo valuado = USD 400 × 17.70,"7,080.00","7,080.00",OK
+62,USD-01,Mes 2 · Ganancia realizada,60.00,60.00,OK
+63,USD-01,Mes 2 · Pasivo en MXN,0.00,0.00,OK
+64,USD-01,Mes 2 · Pasivo en USD,0.00,0.00,OK
+65,USD-01,Invariante: resultado cambiario acumulado = pagado − reconocido,460.00,460.00,OK
+66,USD-01,"Alternativa con reversión: +280 − (7,020 − 6,800) = mismo neto",60.00,60.00,OK
+67,DIC-V4,Pólizas de diciembre V6 (29 + 1 por separar la caja),30.00,30.00,OK
+68,DIC-V4,Movimientos V6 por lado,"179,077.04","179,077.04",OK
+69,DIC-V4,Movimientos: debe = haber,"179,077.04","179,077.04",OK
+70,DIC-V4,Regresión V4: movimientos originales = V6 − 698 − 480,"177,899.04","177,899.04",OK
+71,DIC-V4,Balanza final deudora,"134,180.00","134,180.00",OK
+72,DIC-V4,Balanza final acreedora,"134,180.00","134,180.00",OK
+73,DIC-V4,CxC por documento = cuenta 105,"17,200.00","17,200.00",OK
+74,DIC-V4,Submayor CxC = mayor,True,True,OK
+75,DIC-V4,CxP por documento = cuenta 201,"4,760.00","4,760.00",OK
+76,DIC-V4,Submayor CxP = mayor,True,True,OK
+77,DIC-V4,A-101 saldo,"5,600.00","5,600.00",OK
+78,DIC-V4,A-105 saldo,"11,600.00","11,600.00",OK
+79,DIC-V4,R-322 saldo,"1,280.00","1,280.00",OK
+80,DIC-V4,BBVA en libros,"11,694.00","11,694.00",OK
+81,DIC-V4,"BBVA: banco 16,334 − cheque en tránsito 4,640","11,694.00","11,694.00",OK
+82,DIC-V4,Banorte,"57,660.00","57,660.00",OK
+83,DIC-V4,Caja chica (fondo íntegro tras reposición),"3,000.00","3,000.00",OK
+84,DIC-V4,Tarjeta saldada,0.00,0.00,OK
+85,DIC-V4,Anticipo aplicado,0.00,0.00,OK
+86,DIC-V4,Resultado de diciembre,"11,650.00","11,650.00",OK
+87,DIC-V4,Resultado acumulado,"11,350.00","11,350.00",OK
+88,DIC-V4,Activo,"95,530.00","95,530.00",OK
+89,DIC-V4,Pasivo,"64,180.00","64,180.00",OK
+90,DIC-V4,Capital,"31,350.00","31,350.00",OK
+91,DIC-V4,Flujo directo · operación,"10,042.00","10,042.00",OK
+92,DIC-V4,"Flujo directo · financiamiento (préstamo, NIF B-2)","50,000.00","50,000.00",OK
+93,DIC-V4,Flujo directo · movimientos internos netos,0.00,0.00,OK
+94,DIC-V4,Flujo indirecto · operación,"10,042.00","10,042.00",OK
+95,DIC-V4,Flujo indirecto · financiamiento,"50,000.00","50,000.00",OK
+96,DIC-V4,Δ efectivo y equivalentes (incluye caja),"60,042.00","60,042.00",OK
+97,DIC-V4,"Efectivo final = caja 3,000 + BBVA 11,694 + Banorte 57,660","72,354.00","72,354.00",OK
+98,DIC-V4,IVA trasladado cobrado del mes,"3,947.59","3,947.59",OK
+99,DIC-V4,IVA acreditable pagado del mes,"1,591.45","1,591.45",OK
+100,DIC-V4,IVA a cargo del mes,"2,356.14","2,356.14",OK
+101,DIC-V4,IVA del cheque en tránsito sigue en 119 (DEC-25),640.00,640.00,OK
+102,DIC-V4,"Si la reposición cae en enero: caja 2,302 + BBVA 12,392 + Banorte = mismo efectivo","72,354.00","72,354.00",OK
+103,DIC-V4,Tardío · publicar en diciembre cerrado → rechazo,C03,C03,OK
+104,DIC-V4,Tardío · opción A (reapertura v2): resultado de diciembre,"9,650.00","9,650.00",OK
+105,DIC-V4,Tardío · opción A: CxP,"7,080.00","7,080.00",OK
+106,DIC-V4,"Tardío · opción B (enero, «afectó periodo anterior»): diciembre intacto","11,650.00","11,650.00",OK
+107,N2,(14+1)/(15+2),0.88,0.88,OK
+108,N2,Límite inferior de Wilson 95 % con 14/15,0.70,0.70,OK
+109,N2,"Exposición con Laplace: 50,000 × (1 − 0.8824)","5,882.35","5,882.35",OK
+110,P1,2027-01 · Movimientos: debe = haber,"100,731.65","100,731.65",OK
+111,P1,2027-01 · Saldos deudores = acreedores,"85,506.67","85,506.67",OK
+112,P1,2027-01 · Submayor CxC = mayor,True,True,OK
+113,P1,2027-01 · Submayor CxP = mayor,True,True,OK
+114,P1,2027-01 · Flujo directo total = Δ efectivo,"15,212.67","15,212.67",OK
+115,P1,2027-01 · Flujo indirecto total = Δ efectivo,"15,212.67","15,212.67",OK
+116,P1,2027-01 · Operación: directo = indirecto,"15,212.67","15,212.67",OK
+117,P1,2027-01 · Movimientos internos netos,0.00,0.00,OK
+118,P1,Banco 1 final,"33,296.67","33,296.67",OK
+119,P1,Banco 2 final,"19,500.00","19,500.00",OK
+120,P1,Caja (fondo íntegro),"1,000.00","1,000.00",OK
+121,P1,V-003 saldo,"12,040.00","12,040.00",OK
+122,P1,V-004 saldo tras aplicar anticipo,"5,800.00","5,800.00",OK
+123,P1,CxC total,"17,840.00","17,840.00",OK
+124,P1,CxP total,0.00,0.00,OK
+125,P1,Resultado de enero,"18,250.00","18,250.00",OK
+126,P1,Δ efectivo de enero,"15,212.67","15,212.67",OK
+127,P1,"Anticipo: IVA de la operación una sola vez (800 + 1,600 − 800)","1,600.00","1,600.00",OK
+128,P1,IVA trasladado cobrado en enero,"3,889.65","3,889.65",OK
+129,P1,IVA acreditable pagado en enero,"2,120.00","2,120.00",OK
+130,P2,Banco final,"66,366.67","66,366.67",OK
+131,P2,V-101 saldo,"5,880.00","5,880.00",OK
+132,P2,V-102 saldo,0.00,0.00,OK
+133,P2,"IVA cobrado de MB-302: 15,000 ÷ 1.16 × 0.16","2,068.97","2,068.97",OK
+134,P2,Honorarios: neto a pagar,"9,533.33","9,533.33",OK
+135,P2,CxP total,0.00,0.00,OK
+136,P2,Ventas netas sucursal A,"18,000.00","18,000.00",OK
+137,P2,Ventas netas sucursal B,"5,000.00","5,000.00",OK
+138,P2,Renta sucursal A (60 %),"6,000.00","6,000.00",OK
+139,P2,Renta sucursal B (40 %),"4,000.00","4,000.00",OK
+140,P2,Gasto sin asignar (honorarios),"10,000.00","10,000.00",OK
+141,P2,Consolidado de renta = total de la factura,"10,000.00","10,000.00",OK
+142,P2,Margen falso sin costo: ventas netas − costo 0,"23,000.00","23,000.00",OK
+143,P2,Resultado con «Costo pendiente»,"3,000.00","3,000.00",OK
+144,P2,"Costo = inv. inicial 0 + compras 30,000 − inv. final 12,000","18,000.00","18,000.00",OK
+145,P2,Inventario final,"12,000.00","12,000.00",OK
+146,P2,Margen bruto con costo conciliado,"5,000.00","5,000.00",OK
+147,P2,Resultado definitivo,"-15,000.00","-15,000.00",OK
+148,P2,2027-01 · Movimientos: debe = haber,"196,422.30","196,422.30",OK
+149,P2,2027-01 · Saldos deudores = acreedores,"132,246.67","132,246.67",OK
+150,P2,2027-01 · Submayor CxC = mayor,True,True,OK
+151,P2,2027-01 · Submayor CxP = mayor,True,True,OK
+152,P2,2027-01 · Flujo directo total = Δ efectivo,"-33,633.33","-33,633.33",OK
+153,P2,2027-01 · Flujo indirecto total = Δ efectivo,"-33,633.33","-33,633.33",OK
+154,P2,2027-01 · Operación: directo = indirecto,"-33,633.33","-33,633.33",OK
+155,P2,2027-01 · Movimientos internos netos,0.00,0.00,OK
+156,P3,Banco USD en unidades,"9,408.00","9,408.00",OK
+157,P3,"Banco USD valuado: 9,408 × 17.70","166,521.60","166,521.60",OK
+158,P3,Banco MXN,"217,632.00","217,632.00",OK
+159,P3,V-301: saldo USD,"5,800.00","5,800.00",OK
+160,P3,"V-301: valor en libros = 5,800 × 17.70","102,660.00","102,660.00",OK
+161,P3,C-301: valor en libros = 580 × 17.70,"10,266.00","10,266.00",OK
+162,P3,Ganancia realizada en cobro parcial,"1,740.00","1,740.00",OK
+163,P3,Cobro en MXN de factura USD: ganancia,464.00,464.00,OK
+164,P3,Resultado de enero,"204,974.53","204,974.53",OK
+165,P3,2027-01 · Movimientos: debe = haber,"468,245.47","468,245.47",OK
+166,P3,2027-01 · Saldos deudores = acreedores,"544,777.87","544,777.87",OK
+167,P3,2027-01 · Submayor CxC = mayor,True,True,OK
+168,P3,2027-01 · Submayor CxP = mayor,True,True,OK
+169,P3,2027-01 · Flujo directo total = Δ efectivo,"99,153.60","99,153.60",OK
+170,P3,2027-01 · Flujo indirecto total = Δ efectivo,"99,153.60","99,153.60",OK
+171,P3,2027-01 · Operación: directo = indirecto,"115,050.40","115,050.40",OK
+172,P3,2027-01 · Movimientos internos netos,0.00,0.00,OK
+173,P3,"Efecto cambiario sobre el efectivo (renglón aparte, NIF B-2)","4,103.20","4,103.20",OK
+174,P3,Flujo de inversión,"-20,000.00","-20,000.00",OK
+175,P3,Flujo de operación,"115,050.40","115,050.40",OK
+176,P3,"IVA fiscal del cobro al tipo del día: 800 × 17.50 vs libros 13,760",240.00,240.00,OK
+177,P3,Febrero · V-301 liquidada,0.00,0.00,OK
+178,P3,Febrero · C-301 liquidada,0.00,0.00,OK
+179,P3,Invariante V-301: cobrado − reconocido = realizado + valuación,"3,190.00","3,190.00",OK
+180,P3,Invariante C-301: pagado − reconocido = valuación − ganancia,203.00,203.00,OK
+181,P3,Febrero · Submayores = mayor,True,True,OK
+182,GEN-VOL,F1 · Reimportar V-037: pólizas nuevas,0.00,0.00,OK
+183,GEN-VOL,F2 · XML de otro RFC,ING-RFC,ING-RFC,OK
+184,GEN-VOL,F9 · Reintento: pólizas nuevas,17.00,17.00,OK
+185,GEN-VOL,F9 · Reintento: repetidas sin efecto,23.00,23.00,OK
+186,GEN-VOL,F3 · USD sin tipo de cambio,C08,C08,OK
+187,GEN-VOL,F4 · Dos pagos idénticos: C-141 y C-142 liquidadas,0.00,0.00,OK
+188,GEN-VOL,F4 · Corte traslapado: pólizas nuevas,0.00,0.00,OK
+189,GEN-VOL,F5 · Aplicación distinta al layout,C11,C11,OK
+190,GEN-VOL,F5 · Tras rectificar: V-061,"11,600.00","11,600.00",OK
+191,GEN-VOL,F5 · Tras rectificar: V-062,0.00,0.00,OK
+192,GEN-VOL,"F5 · Banco, ventas y número de pólizas sin cambio",True,True,OK
+193,GEN-VOL,F6 · Residual de un centavo visible,0.01,0.01,OK
+194,GEN-VOL,F7 · Segundo validador,C10,C10,OK
+195,GEN-VOL,F7 · Saldo de V-080,"2,000.00","2,000.00",OK
+196,GEN-VOL,F10 · IVA en disputa entre layout y REP,110.34,110.34,OK
+197,GEN-VOL,F8 · Costo de ventas registrado sin reporte,0.00,0.00,OK
+198,GEN-VOL,I1 · Todas las pólizas cuadran,True,True,OK
+199,GEN-VOL,I2 · Σ saldos por UUID = cuenta 105 por tercero,True,True,OK
+200,GEN-VOL,I2 · Σ saldos por UUID = cuenta 201 por tercero,True,True,OK
+201,GEN-VOL,I3 · Una provisión por UUID vigente,250.00,250.00,OK
+202,GEN-VOL,I4 · Cada renglón bancario produce a lo más una póliza,120.00,120.00,OK
+203,GEN-VOL,I5 · Ningún saldo insoluto negativo,True,True,OK
+204,GEN-VOL,I9 · Flujo directo = Δ efectivo,"349,270.10","349,270.10",OK
+205,GEN-VOL,I9 · Flujo indirecto = Δ efectivo,"349,270.10","349,270.10",OK
+206,GEN-VOL,Balanza: movimientos debe = haber,"9,480,810.80","9,480,810.80",OK
+207,GEN-VOL,Balanza: saldos deudores = acreedores,"6,388,024.53","6,388,024.53",OK
+208,GEN-VOL,Control · Subtotal de ventas (por construcción),"3,200,000.00","3,200,000.00",OK
+209,GEN-VOL,Control · Subtotal de compras (por construcción),"2,150,000.00","2,150,000.00",OK
+210,GEN-VOL,Control · Ventas en el mayor = Σ documentos,"3,200,000.00","3,200,000.00",OK
+211,GEN-VOL,Control · ISR retenido en el mayor = Σ documentos,"10,000.00","10,000.00",OK

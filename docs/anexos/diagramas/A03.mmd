@@ -1,0 +1,6 @@
+%% A03 · Dos entradas y un diario · Fase F02–F04
+%% Disparador: jornada D+1. Entradas: CFDI y banco. Salida: pólizas validadas una a una. Tablas: documento_fiscal, movimiento_bancario, poliza.
+flowchart LR
+  a["Auxiliar descarga<br/>CFDI"] --> b["Verificar<br/>cobertura XML"] --> e["Preparar<br/>pólizas"]
+  c["Cliente entrega<br/>banco"] --> d["Cotejar original<br/>y layout"] --> e
+  e --> f["Auxiliar valida<br/>una a una"] --> g["Mayor y<br/>tablero"]

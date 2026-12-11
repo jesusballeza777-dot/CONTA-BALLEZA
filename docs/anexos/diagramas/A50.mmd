@@ -1,0 +1,8 @@
+%% A50 · Construcción y emisión de los estados · Fase F06
+%% Entradas: balanza congelada, mapa de rubros vigente, clase de flujo por póliza. Regla RQ-34: flujo directo = indirecto = variación del efectivo y equivalentes.
+flowchart LR
+  b["Balanza<br/>congelada"] --> m{"¿Toda cuenta<br/>con rubro?"}
+  m -- No --> pm["Pendiente de mapeo:<br/>no se emite"]
+  m -- Sí --> e["Resultados y<br/>situación financiera"] --> f["Flujo directo<br/>e indirecto"] --> q{"¿Flujo = Δ<br/>efectivo?"}
+  q -- No --> x["No se emite:<br/>revisar clases"]
+  q -- Sí --> v["Emisión vN<br/>con huella"]

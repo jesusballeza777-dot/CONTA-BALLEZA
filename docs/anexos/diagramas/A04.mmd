@@ -1,0 +1,6 @@
+%% A04 · Vida de una propuesta · Fase F01V–F03
+%% Actores: preparación automática y auxiliar. Regla: nada llega al diario sin confirmación individual. Prueba: F01V.
+flowchart LR
+  a["XML y<br/>metadatos"] --> b["Control de RFC<br/>y UUID"] --> c["Propuesta<br/>explicada"] --> d{"Revisar esta<br/>póliza"}
+  d -- Conforme --> e["Confirmar y<br/>contabilizar"] --> f["Diario y<br/>auxiliar"]
+  d -- Revisar --> g["Corregir o<br/>devolver"] --> c

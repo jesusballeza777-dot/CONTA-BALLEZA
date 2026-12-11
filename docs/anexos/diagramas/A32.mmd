@@ -1,0 +1,6 @@
+%% A32 · De la selección del folio a la aprobación · Fase F04
+%% Pantalla B-21. El auxiliar ve el renglón original, el folio confirmado y el saldo que resultará antes de validar.
+flowchart LR
+  a["Elegir renglón<br/>original"] --> b["Revisar folio<br/>confirmado"] --> c["Ver saldo<br/>resultante"] --> d{"¿Coincide<br/>el soporte?"}
+  d -- No --> e["Solicitar<br/>aclaración"]
+  d -- Sí --> f["Validar<br/>sólo I-01"]

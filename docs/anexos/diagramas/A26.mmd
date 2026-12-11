@@ -1,0 +1,6 @@
+%% A26 · Restauración verificable · Fase F00–F12
+%% Se restaura un solo RFC en un entorno aislado y se cuadra antes de darlo por bueno. Regla RQ-38.
+flowchart LR
+  a["Respaldo cifrado<br/>del RFC"] --> b["Restaurar en<br/>entorno aislado"] --> c["Cuadrar diario,<br/>archivos y permisos"] --> d{"¿Coincide?"}
+  d -- Sí --> e["Autorizar"]
+  d -- No --> f["Investigar:<br/>no se da por exitosa"]

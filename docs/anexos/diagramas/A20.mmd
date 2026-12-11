@@ -1,0 +1,9 @@
+%% A20 · Activo hasta la baja · Fase F06A
+%% Contable y fiscal se calculan por separado y se concilian. Regla RQ-27: una cuota por activo y mes.
+flowchart LR
+  a["Evaluar<br/>factura"] --> b["Ficha y fecha<br/>de uso"]
+  b --> c["Cuota<br/>contable"]
+  b --> d["Papel<br/>fiscal"]
+  c --> e["Conciliar<br/>acumulado"]
+  d --> e
+  e --> f["Baja o cierre<br/>mensual"]

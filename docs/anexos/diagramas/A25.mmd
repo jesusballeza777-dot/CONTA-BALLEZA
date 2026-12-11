@@ -1,0 +1,9 @@
+%% A25 · Expediente de entrega · Fase F07
+%% El paquete se arma por audiencia: el dueño no recibe la auditoría interna ni documentos de otros clientes.
+flowchart LR
+  a["Documentación<br/>recibida"] --> b["Cuadres y<br/>revisión"]
+  b --> c["Estados<br/>aprobados"]
+  b --> d["Papeles con<br/>acceso"]
+  c --> e["Seleccionar<br/>audiencia"]
+  d --> e
+  e --> f["Generar<br/>paquete"]

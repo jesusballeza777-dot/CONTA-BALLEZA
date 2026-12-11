@@ -1,0 +1,12 @@
+%% A43 · Clasificación por concepto y orden de revisión · Fase F03
+%% Entradas: RFC, ClaveProdServ, descripción, reglas e historial. Salida: cuenta propuesta con nivel y razón. Regla: ningún nivel autoriza; el orden es (1 − límite inferior) × importe.
+flowchart LR
+  c["Concepto<br/>del CFDI"] --> n1{"¿Regla<br/>aprobada?"}
+  n1 -- Sí --> p1["N1 · cuenta<br/>de la regla"]
+  n1 -- No --> n2{"¿Historial ≥ 3<br/>y ≥ 80 %?"}
+  n2 -- Sí --> p2["N2 · cuenta<br/>dominante"]
+  n2 -- No --> n3["N3 clave · N4 criterio<br/>N5 IA · N6 por clasificar"]
+  p1 --> o["Ordenar cola<br/>por exposición"]
+  p2 --> o
+  n3 --> o
+  o --> v["Revisión<br/>individual"]

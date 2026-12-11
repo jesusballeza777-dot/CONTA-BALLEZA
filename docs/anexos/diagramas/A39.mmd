@@ -1,0 +1,7 @@
+%% A39 · Qué fuente gobierna cada hecho · Fase F04
+%% Regla DEC-32. Cada resolución guarda autor, motivo, fuentes y huella; ninguna fuente se sobrescribe (RQ-31).
+flowchart LR
+  h1["Hecho bancario:<br/>fecha e importe"] --> f1["Gobierna el estado<br/>original del banco"] --> r1["Conflicto: el layout<br/>se rechaza"]
+  h2["Documento al que<br/>se aplica el cobro"] --> f2["Gobierna el layout<br/>confirmado"] --> r2["Conflicto: hallazgo;<br/>resuelve el contador"]
+  h3["Efecto fiscal del<br/>cobro (IVA, REP)"] --> f3["Gobierna el XML<br/>del REP"] --> r3["Conflicto: papel preliminar;<br/>resuelve el fiscalista"]
+  h4["Existencia de la<br/>venta o la compra"] --> f4["Gobierna el XML<br/>vigente"] --> r4["Cancelación: detiene<br/>la propuesta"]

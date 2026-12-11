@@ -1,0 +1,88 @@
+"""F00.1 · Contexto de empresa: fija search_path y SET ROLE para que nada fuera del RFC sea visible.
+
+Todo acceso a datos de una empresa (pantallas, búsquedas, caché, exportaciones, tareas) ocurre dentro de
+`contexto_empresa()`. Fuera del contexto, los modelos de «libro» no encuentran sus tablas (no existen en public).
+"""
+import contextvars
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from django.core.cache import cache
+from django.db import connection
+
+from .esquemas import ident, rol_empresa
+
+_actual = contextvars.ContextVar("empresa_actual", default=None)
+
+
+class SinEmpresa(RuntimeError):
+    """Se intentó usar datos de empresa sin contexto."""
+
+
+@dataclass
+class Contexto:
+    empresa: Any
+    usuario: Any = None
+    rol: str = ""
+    periodo: Optional[str] = None
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def rfc(self):
+        return self.empresa.rfc
+
+    @property
+    def nombre_usuario(self):
+        return getattr(self.usuario, "username", None) or str(self.usuario or "sistema")
+
+
+def actual():
+    ctx = _actual.get()
+    if ctx is None:
+        raise SinEmpresa("No hay una empresa en contexto.")
+    return ctx
+
+
+def hay_contexto():
+    return _actual.get() is not None
+
+
+@contextmanager
+def contexto_empresa(empresa, usuario=None, rol="", periodo=None):
+    if _actual.get() is not None:
+        raise RuntimeError("No se permiten contextos de empresa anidados.")
+    ctx = Contexto(empresa=empresa, usuario=usuario, rol=rol, periodo=periodo)
+    token = _actual.set(ctx)
+    try:
+        with connection.cursor() as c:
+            c.execute(f"SET search_path TO {ident(empresa.esquema)}, public")
+            c.execute(f"SET ROLE {ident(rol_empresa(empresa))}")
+        yield ctx
+    finally:
+        _actual.reset(token)
+        try:
+            with connection.cursor() as c:
+                c.execute("RESET ROLE")
+                c.execute("SET search_path TO public")
+        except Exception:
+            # Si la conexión quedó en mal estado, se cierra para que ningún rol ni esquema se herede.
+            connection.close()
+
+
+# ---- Caché con llave por empresa (V-42) --------------------------------------------------------------
+def clave_cache(nombre):
+    ctx = actual()
+    return f"empresa:{ctx.empresa.rfc}:{nombre}"
+
+
+def cache_get(nombre, default=None):
+    return cache.get(clave_cache(nombre), default)
+
+
+def cache_set(nombre, valor, segundos=60):
+    cache.set(clave_cache(nombre), valor, segundos)
+
+
+def cache_delete(nombre):
+    cache.delete(clave_cache(nombre))

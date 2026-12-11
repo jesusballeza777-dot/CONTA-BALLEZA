@@ -1,0 +1,172 @@
+{
+ "rfc": "USD0101010AA1",
+ "nombre": "Caso didáctico USD-01",
+ "polizas": [
+  {
+   "folio": "AP-00",
+   "tipo": "apertura",
+   "fecha": "2026-11-30",
+   "concepto": "Apertura",
+   "usuario": "Contador",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "50000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "301-01-000",
+     "d": "0.00",
+     "h": "50000.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-01",
+   "tipo": "diario",
+   "fecha": "2026-12-05",
+   "concepto": "Factura USD 1,000 a 17.00",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-08-000",
+     "d": "17000.00",
+     "h": "0.00",
+     "orig": 1000,
+     "mon": "USD",
+     "tc": "17.00",
+     "tcf": "pactado"
+    },
+    {
+     "c": "201-02-001",
+     "d": "0.00",
+     "h": "17000.00",
+     "orig": 1000,
+     "mon": "USD",
+     "tc": "17.00",
+     "tcf": "pactado"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "E-01",
+   "tipo": "egreso",
+   "fecha": "2026-12-15",
+   "concepto": "Pago USD 600 a 17.40 desde banco MXN",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "201-02-001",
+     "d": "10200.00",
+     "h": "0.00",
+     "orig": 600,
+     "mon": "USD",
+     "tc": "17.00",
+     "tcf": "valor en libros"
+    },
+    {
+     "c": "701-01-000",
+     "d": "240.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "10440.00",
+     "orig": 600,
+     "mon": "USD",
+     "tc": "17.40",
+     "tcf": "banco",
+     "mov": "MB-U1"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "C-USD",
+     "imp": 10200,
+     "imp_o": 600,
+     "mov": "MB-U1"
+    }
+   ]
+  },
+  {
+   "folio": "VA-01",
+   "tipo": "valuacion",
+   "fecha": "2026-12-31",
+   "concepto": "Valuación USD 400 a 17.70",
+   "usuario": "Contador",
+   "lineas": [
+    {
+     "c": "701-01-000",
+     "d": "280.00",
+     "h": "0.00"
+    },
+    {
+     "c": "201-02-001",
+     "d": "0.00",
+     "h": "280.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "E-02",
+   "tipo": "egreso",
+   "fecha": "2027-01-20",
+   "concepto": "Liquidación USD 400 a 17.55 (sin reversar la valuación)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "201-02-001",
+     "d": "7080.00",
+     "h": "0.00",
+     "orig": 400,
+     "mon": "USD",
+     "tc": "17.70",
+     "tcf": "valor en libros"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "7020.00",
+     "orig": 400,
+     "mon": "USD",
+     "tc": "17.55",
+     "tcf": "banco",
+     "mov": "MB-U2"
+    },
+    {
+     "c": "702-01-000",
+     "d": "0.00",
+     "h": "60.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "C-USD",
+     "imp": 7080,
+     "imp_o": 400,
+     "mov": "MB-U2"
+    }
+   ]
+  }
+ ],
+ "documentos": [
+  {
+   "folio": "C-USD",
+   "tipo": "CXP",
+   "tercero": "Cloud Inc.",
+   "cuenta": "201-02-001",
+   "total": "17000.00",
+   "total_o": "1000.00",
+   "moneda": "USD",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2026-12-05"
+  }
+ ],
+ "periodos_cerrados": [],
+ "rectificaciones": []
+}

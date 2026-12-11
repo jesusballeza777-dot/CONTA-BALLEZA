@@ -1,0 +1,6 @@
+%% A05 · Identificación, cobro y consulta · Fase F04
+%% Entrada: renglón cotejado con el original. Regla: sin referencia suficiente no se aplica. Prueba: $11,600 a V-002 deja $400.
+flowchart LR
+  a["Renglón<br/>cotejado"] --> b{"¿Referencia<br/>suficiente?"}
+  b -- No --> c["Pedir<br/>aclaración"] -- Con soporte --> d
+  b -- Sí --> d["Validar<br/>aplicación"] --> e["Calcular saldo<br/>y póliza"] --> f["Confirmación<br/>individual"] --> g["Cartera y<br/>conciliación"]

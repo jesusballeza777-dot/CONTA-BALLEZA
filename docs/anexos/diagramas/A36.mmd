@@ -1,0 +1,8 @@
+%% A36 · Estados de una aplicación y su rectificación · Fase F04
+%% Disparador: nueva versión del layout. Actores: cliente, auxiliar, contador. Regla RQ-30: nunca crea otro depósito ni otra venta.
+flowchart LR
+  p(["Propuesta"]) --> c(["Confirmada<br/>layout vN"]) --> k(["Contabilizada<br/>contabilizar()"]) --> z(["Conciliada<br/>banco = libro"])
+  k -- "llega vN+1" --> r(["En rectificación"])
+  r -- "aprobada" --> k
+  r -- "falta evidencia" --> a(["Aclaración"])
+  a -- "recibida" --> r

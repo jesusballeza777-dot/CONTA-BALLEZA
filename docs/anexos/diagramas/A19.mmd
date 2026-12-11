@@ -1,0 +1,6 @@
+%% A19 · Distinguir anticipo y parcialidad · Fase F03A
+%% Con documento identificado es parcialidad; sin operación definida es anticipo sustentado. Regla RQ-28.
+flowchart LR
+  a["Pago<br/>recibido"] --> b{"Revisar<br/>naturaleza"}
+  b -- Con documento --> c["Parcialidad<br/>identificada"] --> d["Aplicar a<br/>la factura"] --> f["Conciliar cuentas<br/>e impuesto"]
+  b -- Anticipo --> e["Anticipo<br/>sustentado"] --> f

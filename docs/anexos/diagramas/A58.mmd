@@ -1,0 +1,19 @@
+%% A58 · Dependencias entre fases · Fase F00–F12
+%% F04FX es obligatoria antes de aceptar un cliente con dólares. F07 requiere F06A o la declaración del contador de que no hay activos. F08 (IA) nunca es requisito de otra fase.
+flowchart TB
+  subgraph S1["Base y primera factura"]
+    direction LR
+    F00["F00<br/>Base"] --> F01["F01<br/>Núcleo"] --> F01V["F01V<br/>Primera factura"] --> F02["F02<br/>CFDI en lote"] --> F03["F03<br/>Propuestas"]
+  end
+  subgraph S2["Cartera, bancos y estados"]
+    direction LR
+    F03A["F03A<br/>Cartera"] --> F04["F04<br/>Bancos y layout"] --> F05["F05<br/>Consultas"] --> F06["F06<br/>Estados"] --> F06A["F06A<br/>Activos"]
+    F04 --> F04FX["F04FX<br/>Dólares"]
+  end
+  subgraph S3["Cierre, fiscal y transición"]
+    direction LR
+    F07["F07<br/>Cierre y vista madre"] --> F09["F09<br/>Fiscal"] --> F10["F10<br/>DIOT y XML"] --> F12["F12<br/>Paralelo"]
+    F07 --> F08["F08<br/>Agentes"]
+    F11["F11<br/>Reportes"] --> F12
+  end
+  S1 --> S2 --> S3

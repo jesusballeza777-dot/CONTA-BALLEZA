@@ -1,0 +1,624 @@
+{
+ "rfc": "SNO2001019X1",
+ "nombre": "Servicios Norte, S.A. de C.V.",
+ "polizas": [
+  {
+   "folio": "AP-01",
+   "tipo": "apertura",
+   "fecha": "2026-12-31",
+   "concepto": "Saldos al 31/12/2026 (MX-01 tras cierre anual)",
+   "usuario": "Contador",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "37584.00",
+     "h": "0.00"
+    },
+    {
+     "c": "101-01-000",
+     "d": "1000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "105-01-001",
+     "d": "12400.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "416.00",
+     "h": "0.00"
+    },
+    {
+     "c": "119-01-000",
+     "d": "400.00",
+     "h": "0.00"
+    },
+    {
+     "c": "201-01-001",
+     "d": "0.00",
+     "h": "2900.00"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "1600.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "0.00",
+     "h": "1710.34"
+    },
+    {
+     "c": "301-01-000",
+     "d": "0.00",
+     "h": "30000.00"
+    },
+    {
+     "c": "304-01-000",
+     "d": "0.00",
+     "h": "15589.66"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-01",
+   "tipo": "diario",
+   "fecha": "2027-01-05",
+   "concepto": "V-003 Mercados del Valle (PPD)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "105-01-002",
+     "d": "23200.00",
+     "h": "0.00"
+    },
+    {
+     "c": "401-01-000",
+     "d": "0.00",
+     "h": "20000.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "0.00",
+     "h": "3200.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "I-01",
+   "tipo": "ingreso",
+   "fecha": "2027-01-08",
+   "concepto": "Cobro total de V-001",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "12000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "1655.17",
+     "h": "0.00"
+    },
+    {
+     "c": "105-01-001",
+     "d": "0.00",
+     "h": "12000.00"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "1655.17"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-001",
+     "imp": 12000,
+     "mov": "MB-11"
+    }
+   ]
+  },
+  {
+   "folio": "I-02",
+   "tipo": "ingreso",
+   "fecha": "2027-01-08",
+   "concepto": "Cobro del remanente de V-002",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "400.00",
+     "h": "0.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "55.17",
+     "h": "0.00"
+    },
+    {
+     "c": "105-01-001",
+     "d": "0.00",
+     "h": "400.00"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "55.17"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-002",
+     "imp": 400,
+     "mov": "MB-12"
+    }
+   ]
+  },
+  {
+   "folio": "E-01",
+   "tipo": "egreso",
+   "fecha": "2027-01-10",
+   "concepto": "Honorarios G-002 con retenciones (pagados)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-10-000",
+     "d": "10000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "1600.00",
+     "h": "0.00"
+    },
+    {
+     "c": "216-04-000",
+     "d": "0.00",
+     "h": "1000.00"
+    },
+    {
+     "c": "216-10-000",
+     "d": "0.00",
+     "h": "1066.67"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "9533.33"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "E-02",
+   "tipo": "egreso",
+   "fecha": "2027-01-12",
+   "concepto": "Pago del resto de G-001",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "201-01-001",
+     "d": "2900.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "400.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "2900.00"
+    },
+    {
+     "c": "119-01-000",
+     "d": "0.00",
+     "h": "400.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "G-001",
+     "imp": 2900,
+     "mov": "MB-14"
+    }
+   ]
+  },
+  {
+   "folio": "I-03",
+   "tipo": "ingreso",
+   "fecha": "2027-01-13",
+   "concepto": "Anticipo AN-01 (CFDI de anticipo)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "5800.00",
+     "h": "0.00"
+    },
+    {
+     "c": "206-01-001",
+     "d": "0.00",
+     "h": "5000.00"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "800.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-02",
+   "tipo": "diario",
+   "fecha": "2027-01-15",
+   "concepto": "V-004 por el total, relación 07",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "105-01-002",
+     "d": "11600.00",
+     "h": "0.00"
+    },
+    {
+     "c": "401-01-000",
+     "d": "0.00",
+     "h": "10000.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "0.00",
+     "h": "1600.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-03",
+   "tipo": "diario",
+   "fecha": "2027-01-15",
+   "concepto": "CFDI de egreso: aplicación del anticipo",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "206-01-001",
+     "d": "5000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "800.00",
+     "h": "0.00"
+    },
+    {
+     "c": "105-01-002",
+     "d": "0.00",
+     "h": "5800.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-004",
+     "imp": 5800
+    }
+   ]
+  },
+  {
+   "folio": "D-04",
+   "tipo": "diario",
+   "fecha": "2027-01-16",
+   "concepto": "NC-01 descuento sobre V-003",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "402-01-000",
+     "d": "1000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "160.00",
+     "h": "0.00"
+    },
+    {
+     "c": "105-01-002",
+     "d": "0.00",
+     "h": "1160.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-003",
+     "imp": 1160
+    }
+   ]
+  },
+  {
+   "folio": "E-03",
+   "tipo": "egreso",
+   "fecha": "2027-01-17",
+   "concepto": "Pago del IVA de diciembre (papel MX-01)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "208-01-000",
+     "d": "1600.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "0.00",
+     "h": "416.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "1184.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "I-04",
+   "tipo": "ingreso",
+   "fecha": "2027-01-18",
+   "concepto": "Cobro parcial de V-003 en banco 2",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-002",
+     "d": "10000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "209-01-000",
+     "d": "1379.31",
+     "h": "0.00"
+    },
+    {
+     "c": "105-01-002",
+     "d": "0.00",
+     "h": "10000.00"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "1379.31"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-003",
+     "imp": 10000,
+     "mov": "MB-21"
+    }
+   ]
+  },
+  {
+   "folio": "E-04",
+   "tipo": "egreso",
+   "fecha": "2027-01-19",
+   "concepto": "Traspaso banco 1 → banco 2 (clave TR-07)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-002",
+     "d": "8000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "8000.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-05",
+   "tipo": "diario",
+   "fecha": "2027-01-20",
+   "concepto": "Tarjeta: licencia de software",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-08-000",
+     "d": "500.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "80.00",
+     "h": "0.00"
+    },
+    {
+     "c": "205-06-001",
+     "d": "0.00",
+     "h": "580.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-06",
+   "tipo": "diario",
+   "fecha": "2027-01-22",
+   "concepto": "Vale de caja chica: papelería",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-07-000",
+     "d": "200.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "32.00",
+     "h": "0.00"
+    },
+    {
+     "c": "101-01-000",
+     "d": "0.00",
+     "h": "232.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "E-05",
+   "tipo": "egreso",
+   "fecha": "2027-01-25",
+   "concepto": "Reposición del fondo de caja",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "101-01-000",
+     "d": "232.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "232.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "E-06",
+   "tipo": "egreso",
+   "fecha": "2027-01-28",
+   "concepto": "Pago de la tarjeta",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "205-06-001",
+     "d": "580.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "580.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "I-05",
+   "tipo": "ingreso",
+   "fecha": "2027-01-29",
+   "concepto": "Depósito sin referencia (aclaración ACL-01)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-002",
+     "d": "1500.00",
+     "h": "0.00"
+    },
+    {
+     "c": "205-99-000",
+     "d": "0.00",
+     "h": "1500.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "E-07",
+   "tipo": "egreso",
+   "fecha": "2027-01-31",
+   "concepto": "Comisión bancaria",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-20-000",
+     "d": "50.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "8.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "58.00"
+    }
+   ],
+   "aplicaciones": []
+  }
+ ],
+ "documentos": [
+  {
+   "folio": "V-001",
+   "tipo": "CXC",
+   "tercero": "Operadora SASB",
+   "cuenta": "105-01-001",
+   "total": "12000.00",
+   "moneda": "MXN",
+   "total_o": "12000.00",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2026-12-31"
+  },
+  {
+   "folio": "V-002",
+   "tipo": "CXC",
+   "tercero": "Operadora SASB",
+   "cuenta": "105-01-001",
+   "total": "12000.00",
+   "moneda": "MXN",
+   "total_o": "12000.00",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2026-12-31"
+  },
+  {
+   "folio": "G-001",
+   "tipo": "CXP",
+   "tercero": "P-01",
+   "cuenta": "201-01-001",
+   "total": "5800.00",
+   "moneda": "MXN",
+   "total_o": "5800.00",
+   "saldo": "0.00",
+   "saldo_o": "0.00",
+   "fecha": "2026-12-31"
+  },
+  {
+   "folio": "V-003",
+   "tipo": "CXC",
+   "tercero": "Mercados del Valle",
+   "cuenta": "105-01-002",
+   "total": "23200.00",
+   "moneda": "MXN",
+   "total_o": "23200.00",
+   "saldo": "12040.00",
+   "saldo_o": "12040.00",
+   "fecha": "2027-01-05"
+  },
+  {
+   "folio": "V-004",
+   "tipo": "CXC",
+   "tercero": "Mercados del Valle",
+   "cuenta": "105-01-002",
+   "total": "11600.00",
+   "moneda": "MXN",
+   "total_o": "11600.00",
+   "saldo": "5800.00",
+   "saldo_o": "5800.00",
+   "fecha": "2027-01-15"
+  }
+ ],
+ "periodos_cerrados": [],
+ "rectificaciones": []
+}

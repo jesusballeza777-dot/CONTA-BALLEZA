@@ -1,0 +1,12 @@
+%% A54 · Reconocimiento, liquidación, valuación y mes siguiente · Fase F04FX
+%% Regla DEC-37: sin reversión automática; el mes siguiente parte del valor valuado. Prueba: USD-01 y su liquidación en enero. Valida el contador.
+flowchart TB
+  subgraph D["Diciembre"]
+    direction LR
+    a["Factura USD 1,000<br/>a 17.00 = 17,000"] --> b["Pago USD 600<br/>a 17.40 = 10,440"] --> c["Pérdida realizada<br/>10,440 − 10,200 = 240"] --> d["Valuación USD 400<br/>a 17.70 = 7,080"] --> e["Pérdida por valuación<br/>7,080 − 6,800 = 280"]
+  end
+  subgraph E["Enero · parte del valor valuado"]
+    direction LR
+    f["Pago USD 400<br/>a 17.55 = 7,020"] --> g["Ganancia realizada<br/>7,080 − 7,020 = 60"] --> h["Pasivo 0 · acumulado<br/>240 + 280 − 60 = 460"]
+  end
+  D --> E

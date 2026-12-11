@@ -1,0 +1,6 @@
+%% A15 · Excepciones documentales · Fase F02
+%% Un REP, una cancelación o una sustitución se vinculan a su documento aunque lleguen en otra carga. Tabla: documento_relacion.
+flowchart LR
+  a["Documento<br/>recibido"] --> b{"Verificar<br/>tipo y RFC"}
+  b -- Factura --> c["Factura<br/>válida"] --> d["Clasificar<br/>conceptos"]
+  b -- Relacionado --> e["REP o<br/>cancelación"] --> f["Vincular y<br/>evaluar efecto"]

@@ -1,0 +1,6 @@
+%% A01 · Alta y revisión de una empresa · Fase F00
+%% Actores: socio y contador. Entrada: constancia fiscal y entrevista. Salida: empresa activa con perfil vigente. Error: RFC duplicado o datos insuficientes.
+flowchart LR
+  a["Constancia y<br/>entrevista"] --> b["Extraer y cotejar<br/>el RFC"] --> c{"¿Datos<br/>suficientes?"}
+  c -- Faltan --> d["Completar o<br/>corregir"] --> c
+  c -- Sí --> e["Confirmar perfil<br/>(contador)"] --> f["Activar<br/>empresa"]

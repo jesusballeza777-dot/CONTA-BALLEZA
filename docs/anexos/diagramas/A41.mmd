@@ -1,0 +1,8 @@
+%% A41 · Resolución de la empresa en cada petición · Fase F00
+%% Disparador: cualquier petición o tarea. Regla: la empresa sale de la ruta, nunca de un valor guardado en el navegador. Prueba: fuga A/B = 0.
+flowchart LR
+  r["/e/RFC/periodo/…"] --> a{"¿Usuario asignado<br/>a ese RFC?"}
+  a -- No --> n["«No existe»<br/>+ bitácora"]
+  a -- Sí --> s["Fijar esquema y<br/>rol de base de datos"] --> q["Consulta, tarea<br/>o exportación"] --> v{"¿El resultado<br/>es del RFC?"}
+  v -- No --> b["Bloqueo y<br/>alerta V-42"]
+  v -- Sí --> o["Respuesta con<br/>RFC impreso"]

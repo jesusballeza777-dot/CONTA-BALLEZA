@@ -1,0 +1,40 @@
+hoja,campo,tipo,obligatorio,regla
+Cortes,corte_id,texto,si,estable por RFC+cuenta+fecha_ini+fecha_fin
+Cortes,rfc,texto,si,RFC de la empresa de la ruta
+Cortes,cuenta,texto,si,la cuenta debe pertenecer al RFC
+Cortes,banco,texto,si,
+Cortes,moneda,texto,si,MXN o USD
+Cortes,fecha_ini,fecha,si,
+Cortes,fecha_fin,fecha,si,
+Cortes,saldo_ini,decimal,si,
+Cortes,saldo_fin,decimal,si,saldo_ini+abonos-cargos=saldo_fin
+Cortes,origen,texto,si,PDF|Excel|CSV|captura
+Cortes,hash_archivo,texto,si,huella del original conservado
+Cortes,version_mapeo,texto,si,version del mapeo de columnas
+Cortes,preparo,texto,si,
+Cortes,confirmo,texto,si,
+Movimientos,mov_id,texto,si,id del banco o huella+ordinal en el corte
+Movimientos,fecha_op,fecha,si,literal del original
+Movimientos,fecha_valor,fecha,cond,
+Movimientos,referencia,texto,cond,literal del original
+Movimientos,descripcion,texto,si,literal del original
+Movimientos,cargo,decimal,si,uno >0 y el otro 0; perspectiva del estado de cuenta
+Movimientos,abono,decimal,si,uno >0 y el otro 0
+Movimientos,saldo_corrido,decimal,cond,si el banco lo entrega
+Movimientos,importe_original,decimal,cond,cuentas en otra moneda
+Movimientos,moneda,texto,si,
+Movimientos,naturaleza,catalogo,si,cobro|pago|anticipo|traspaso|comision|prestamo|caja|tarjeta|nomina|pendiente
+Aplicaciones,mov_id,texto,si,una fila por pareja movimiento-documento
+Aplicaciones,linea,entero,si,
+Aplicaciones,rfc_tercero,texto,cond,
+Aplicaciones,uuid,texto,cond,uuid o folio resoluble a un uuid unico
+Aplicaciones,folio,texto,cond,
+Aplicaciones,importe_aplicado,decimal,si,suma por movimiento = importe del movimiento
+Aplicaciones,moneda_doc,texto,si,
+Aplicaciones,equivalencia,decimal,cond,unidades de moneda del documento por 1 de la moneda de pago
+Aplicaciones,saldo_anterior,decimal,si,
+Aplicaciones,saldo_posterior,decimal,si,>=0
+Aplicaciones,origen,catalogo,si,cliente|despacho|mixto
+Aplicaciones,autor,texto,si,
+Aplicaciones,version,entero,si,solo la mayor confirmada es vigente
+Aplicaciones,evidencia,texto,si,soporte de la confirmacion

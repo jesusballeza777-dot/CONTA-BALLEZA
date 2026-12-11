@@ -1,0 +1,8 @@
+%% A14 · Cuenta, tercero y saldo · Fase F01
+%% Cada tercero tiene su subcuenta; cada cuenta, su rubro. Tablas: cuenta, tercero, mapa_rubro.
+flowchart LR
+  a["Alta o<br/>importación"] --> b["Validar<br/>identidad"] --> c["Vincular<br/>subcuenta"]
+  c --> d["Asignar mapa<br/>de rubros"]
+  c --> e["Consultar<br/>auxiliar"]
+  d --> f["Emitir<br/>estado"]
+  e --> f

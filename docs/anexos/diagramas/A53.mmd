@@ -1,0 +1,13 @@
+%% A53 · Del análisis nocturno a la resolución · Fase F07–F08
+%% Disparador: tarea programada por RFC. Universo: movimientos del día anterior y documentos históricos modificados. Tablas: hallazgo, resolucion, evaluacion. Sin IA, el informe sale con los controles deterministas.
+flowchart TB
+  subgraph AN["Análisis · sin intervención humana"]
+    direction LR
+    t["Tarea por RFC<br/>06:00"] --> c["Controles<br/>deterministas"] --> i["Interpretación<br/>con citas (IA)"] --> v["Verificar IDs<br/>y cifras"] --> r["Informe al<br/>contador"]
+  end
+  subgraph DE["Decisión · contador"]
+    direction LR
+    d{"¿Procede?"} -- Confirma --> a["Asignar y<br/>resolver"] --> z["Verificar<br/>resultado"]
+    d -- Descarta --> m["Motivo<br/>registrado"]
+  end
+  AN --> DE

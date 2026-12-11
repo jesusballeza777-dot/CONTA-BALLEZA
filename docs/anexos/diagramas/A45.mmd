@@ -1,0 +1,11 @@
+%% A45 · Estados de un documento de cartera · Fase F03A
+%% Tres ejes independientes: comercial (vencimiento), financiero (insoluto) y fiscal (REP, IVA). Regla RQ-23: insoluto ≥ 0. Tablas: documento_cartera, aplicacion.
+flowchart LR
+  i(["Provisión"]) --> p(["Pendiente"])
+  p -- "parcial" --> q(["Parcial"]) -- "saldo 0" --> g(["Pagada"])
+  p -- "total" --> g
+  p -- "vence" --> v(["Vencida"]) -- "cobro" --> g
+  q -- "vence" --> v
+  v -- "reclamo" --> d(["En disputa"])
+  p -- "nota" --> n(["Saldada<br/>con nota"])
+  p -- "cancelado" --> x(["Cancelada"])

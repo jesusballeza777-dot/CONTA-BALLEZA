@@ -1,0 +1,9 @@
+%% A51 · Del perfil vigente al papel fiscal · Fase F09
+%% Actores: sistema, fiscalista, persona que presenta. Regla RQ-36: sin regla publicada para el ejercicio, el papel es «preliminar». La aplicación conserva el acuse; no presenta.
+flowchart LR
+  p["Perfil vigente<br/>del RFC"] --> r{"¿Regla publicada<br/>para el ejercicio?"}
+  d["Documentos,<br/>aplicaciones y REP"] --> r
+  r -- No --> pre["Papel «preliminar»<br/>con lista de faltantes"]
+  r -- Sí --> c["Precálculo<br/>trazable"] --> b["Puente a<br/>libros"] --> f{"Fiscalista<br/>revisa"}
+  f -- Devuelve --> c
+  f -- Aprueba --> a["Presentación humana<br/>y acuse registrado"]

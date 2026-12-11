@@ -1,0 +1,4 @@
+{% extends "despacho/base.html" %}{% block titulo %}Nueva empresa{% endblock %}{% block contenido %}
+<div class="kick">B-19 · Alta de empresa</div><h1>Nueva empresa</h1>
+<div class="box">Identidad → <b>Perfil</b> → Contabilidad → Convenio → Activación. En F00 se capturan identidad y perfil; el contador confirma y la empresa queda activa. El perfil fiscal 2027 queda <b>preliminar</b> mientras no se publique la RMF 2027.</div>
+<form method="post" class="formgrid">{% csrf_token %}{{ form.non_field_errors }}{{ form.as_p }}<button class="p" type="submit">Crear empresa</button> <a class="btn" href="{% url 'portafolio' %}">Cancelar</a></form>{% endblock %}

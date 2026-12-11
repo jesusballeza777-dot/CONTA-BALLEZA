@@ -1,0 +1,15 @@
+{% extends "despacho/base.html" %}{% block titulo %}{{ empresa.razon_social }}{% endblock %}{% block m_inicio %}on{% endblock %}{% block contenido %}
+<div class="kick">Empresa · {{ empresa.rfc }}</div><h1>{{ empresa.razon_social }}</h1>
+{% if empresa.estado == "por_confirmar" %}<div class="box warn"><b>Perfil por confirmar.</b> Los auxiliares no pueden entrar hasta que el contador lo confirme.
+{% if ctx.rol == "contador" %}<form method="post" action="{% url 'confirmar_perfil' empresa.rfc %}" style="margin-top:8px">{% csrf_token %}<button class="p">Confirmar perfil y activar</button></form>{% endif %}</div>{% endif %}
+<div class="tiles">
+<div><b>{{ total_originales }}</b><span>Originales registrados</span></div>
+<div><b>{{ perfil.regimen|default:"—" }}</b><span>Régimen vigente · desde {{ perfil.vigente_desde|date:"d/m/Y" }}</span></div>
+<div><b>{% if perfil.estado_fiscal == "preliminar" %}Preliminar{% else %}Confirmado{% endif %}</b><span>Perfil fiscal{% if perfil.confirmado_por %} · revisó {{ perfil.confirmado_por }}{% endif %}</span></div>
+<div><b>{{ empresa.moneda_registro }}</b><span>Moneda de registro</span></div>
+</div>
+<h2>Lo que tu función permite aquí</h2>
+<p>{% for p in permisos %}<span class="st ok">{{ p }}</span> {% endfor %}</p>
+<h2>Sucursales</h2>
+<table><thead><tr><th>Código</th><th>Nombre</th><th>Vigente desde</th></tr></thead>{% for s in sucursales %}<tr><td class="mono">{{ s.codigo }}</td><td>{{ s.nombre }}</td><td>{{ s.vigente_desde|date:"d/m/Y" }}</td></tr>{% endfor %}</table>
+<p class="small">Fase F00: base, permisos, originales y bitácora. La contabilidad empieza en F01.</p>{% endblock %}

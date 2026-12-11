@@ -1,0 +1,269 @@
+{
+ "rfc": "SNO2001019X1",
+ "nombre": "Servicios Norte, S.A. de C.V.",
+ "polizas": [
+  {
+   "folio": "AP-00",
+   "tipo": "apertura",
+   "fecha": "2026-11-30",
+   "concepto": "Apertura",
+   "usuario": "Contador",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "30000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "301-01-000",
+     "d": "0.00",
+     "h": "30000.00"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-01",
+   "tipo": "diario",
+   "fecha": "2026-12-02",
+   "concepto": "V-001 Operadora SASB (PPD)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "105-01-001",
+     "d": "12000.00",
+     "h": "0.00",
+     "doc": "V-001"
+    },
+    {
+     "c": "401-01-000",
+     "d": "0.00",
+     "h": "10344.83"
+    },
+    {
+     "c": "209-01-000",
+     "d": "0.00",
+     "h": "1655.17"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-02",
+   "tipo": "diario",
+   "fecha": "2026-12-03",
+   "concepto": "V-002 Operadora SASB (PPD)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "105-01-001",
+     "d": "12000.00",
+     "h": "0.00",
+     "doc": "V-002"
+    },
+    {
+     "c": "401-01-000",
+     "d": "0.00",
+     "h": "10344.83"
+    },
+    {
+     "c": "209-01-000",
+     "d": "0.00",
+     "h": "1655.17"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "D-03",
+   "tipo": "diario",
+   "fecha": "2026-12-03",
+   "concepto": "G-001 servicio de P-01 (PPD)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-09-000",
+     "d": "5000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "119-01-000",
+     "d": "800.00",
+     "h": "0.00"
+    },
+    {
+     "c": "201-01-001",
+     "d": "0.00",
+     "h": "5800.00",
+     "doc": "G-001"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "I-01",
+   "tipo": "ingreso",
+   "fecha": "2026-12-04",
+   "concepto": "Cobro MB-01 aplicado a V-002",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "102-01-001",
+     "d": "11600.00",
+     "h": "0.00",
+     "mov": "MB-01"
+    },
+    {
+     "c": "209-01-000",
+     "d": "1600.00",
+     "h": "0.00"
+    },
+    {
+     "c": "105-01-001",
+     "d": "0.00",
+     "h": "11600.00",
+     "doc": "V-002"
+    },
+    {
+     "c": "208-01-000",
+     "d": "0.00",
+     "h": "1600.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "V-002",
+     "imp": 11600,
+     "mov": "MB-01",
+     "tercero": "Operadora SASB"
+    }
+   ]
+  },
+  {
+   "folio": "E-01",
+   "tipo": "egreso",
+   "fecha": "2026-12-05",
+   "concepto": "Pago MB-02 a G-001",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "201-01-001",
+     "d": "2900.00",
+     "h": "0.00",
+     "doc": "G-001"
+    },
+    {
+     "c": "118-01-000",
+     "d": "400.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "2900.00",
+     "mov": "MB-02"
+    },
+    {
+     "c": "119-01-000",
+     "d": "0.00",
+     "h": "400.00"
+    }
+   ],
+   "aplicaciones": [
+    {
+     "doc": "G-001",
+     "imp": 2900,
+     "mov": "MB-02",
+     "tercero": "P-01"
+    }
+   ]
+  },
+  {
+   "folio": "D-04",
+   "tipo": "diario",
+   "fecha": "2026-12-06",
+   "concepto": "Fondo fijo de caja chica (MB-03)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "101-01-000",
+     "d": "1000.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "1000.00",
+     "mov": "MB-03"
+    }
+   ],
+   "aplicaciones": []
+  },
+  {
+   "folio": "E-02",
+   "tipo": "egreso",
+   "fecha": "2026-12-07",
+   "concepto": "Comisión bancaria con CFDI (MB-04)",
+   "usuario": "Auxiliar",
+   "lineas": [
+    {
+     "c": "601-20-000",
+     "d": "100.00",
+     "h": "0.00"
+    },
+    {
+     "c": "118-01-000",
+     "d": "16.00",
+     "h": "0.00"
+    },
+    {
+     "c": "102-01-001",
+     "d": "0.00",
+     "h": "116.00",
+     "mov": "MB-04"
+    }
+   ],
+   "aplicaciones": []
+  }
+ ],
+ "documentos": [
+  {
+   "folio": "V-001",
+   "tipo": "CXC",
+   "tercero": "Operadora SASB",
+   "cuenta": "105-01-001",
+   "total": "12000.00",
+   "moneda": "MXN",
+   "total_o": "12000.00",
+   "saldo": "12000.00",
+   "saldo_o": "12000.00",
+   "fecha": "2026-12-02"
+  },
+  {
+   "folio": "V-002",
+   "tipo": "CXC",
+   "tercero": "Operadora SASB",
+   "cuenta": "105-01-001",
+   "total": "12000.00",
+   "moneda": "MXN",
+   "total_o": "12000.00",
+   "saldo": "400.00",
+   "saldo_o": "400.00",
+   "fecha": "2026-12-03"
+  },
+  {
+   "folio": "G-001",
+   "tipo": "CXP",
+   "tercero": "P-01",
+   "cuenta": "201-01-001",
+   "total": "5800.00",
+   "moneda": "MXN",
+   "total_o": "5800.00",
+   "saldo": "2900.00",
+   "saldo_o": "2900.00",
+   "fecha": "2026-12-03"
+  }
+ ],
+ "periodos_cerrados": [],
+ "rectificaciones": []
+}

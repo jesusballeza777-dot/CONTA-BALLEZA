@@ -1,0 +1,6 @@
+%% A49 · Navegación que conserva el contexto · Fase F05
+%% Regla: la empresa, el periodo y los filtros viajan en la ruta; regresar restaura orden y posición. Prueba: mismo folio en dos pestañas de dos empresas.
+flowchart LR
+  l["Lista filtrada<br/>/e/RFC/2026-12/polizas?cliente=SASB"] --> d["Detalle de<br/>la póliza"] --> s["Soporte: XML o<br/>renglón bancario"]
+  s -. "Alt+←" .-> d
+  d -. "Alt+← restaura filtro y posición" .-> l

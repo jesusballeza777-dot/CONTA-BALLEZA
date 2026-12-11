@@ -1,0 +1,73 @@
+"""F00.3 · Bitácora encadenada por huellas SHA-256 (M16, V-15).
+
+Cada registro guarda la huella del anterior; alterar o borrar uno rompe la cadena desde ese punto.
+Un disparador impide UPDATE y DELETE. `verificar_cadena` recalcula todo y dice dónde se rompió.
+"""
+import hashlib
+import json
+from datetime import timezone as tz
+
+from django.db import connection, transaction
+from django.utils import timezone
+
+from .contexto import actual
+
+CERO = "0" * 64
+TABLA_DESPACHO = "public.despacho_bitacoradespacho"
+
+
+def _canonico(prev, momento, usuario, rol, evento, detalle):
+    m = momento.astimezone(tz.utc).isoformat(timespec="microseconds")
+    return json.dumps([prev, m, usuario, rol or "", evento, detalle], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def huella(prev, momento, usuario, rol, evento, detalle):
+    return hashlib.sha256(_canonico(prev, momento, usuario, rol, evento, detalle).encode("utf8")).hexdigest()
+
+
+def _registrar(tabla, evento, detalle, usuario, rol):
+    detalle = json.loads(json.dumps(detalle or {}, ensure_ascii=False, default=str))
+    momento = timezone.now()
+    with transaction.atomic():
+        with connection.cursor() as c:
+            # Serializa escrituras concurrentes sobre la misma cadena.
+            c.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema() || %s))", [tabla])
+            c.execute(f"SELECT hash FROM {tabla} ORDER BY id DESC LIMIT 1")
+            fila = c.fetchone()
+            prev = fila[0] if fila else CERO
+            h = huella(prev, momento, usuario, rol, evento, detalle)
+            c.execute(
+                f"INSERT INTO {tabla} (momento, usuario, rol, evento, detalle, hash_prev, hash) "
+                "VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s) RETURNING id",
+                [momento, usuario, rol or "", evento, json.dumps(detalle, ensure_ascii=False), prev, h])
+            return c.fetchone()[0]
+
+
+def registrar(evento, detalle=None, usuario=None, rol=None):
+    """Registra en la bitácora de la empresa en contexto."""
+    ctx = actual()
+    return _registrar("bitacora", evento, detalle, usuario or ctx.nombre_usuario, rol if rol is not None else ctx.rol)
+
+
+def registrar_despacho(evento, detalle=None, usuario="sistema", rol=""):
+    """Registra en la bitácora común del despacho (fuera de cualquier empresa)."""
+    return _registrar(TABLA_DESPACHO, evento, detalle, usuario, rol)
+
+
+def verificar_cadena(cursor, tabla):
+    """Recalcula la cadena con cualquier cursor DB-API. Devuelve dict(ok, total, roto_en, cabeza)."""
+    cursor.execute(f"SELECT id, momento, usuario, rol, evento, detalle, hash_prev, hash FROM {tabla} ORDER BY id")
+    prev, total = CERO, 0
+    for id_, momento, usuario, rol, evento, detalle, hash_prev, h in cursor.fetchall():
+        total += 1
+        if isinstance(detalle, str):
+            detalle = json.loads(detalle)
+        if hash_prev != prev or huella(prev, momento, usuario, rol, evento, detalle) != h:
+            return dict(ok=False, total=total, roto_en=id_, cabeza=None)
+        prev = h
+    return dict(ok=True, total=total, roto_en=None, cabeza=prev)
+
+
+def verificar(tabla="bitacora"):
+    with connection.cursor() as c:
+        return verificar_cadena(c, tabla)

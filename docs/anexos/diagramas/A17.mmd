@@ -1,0 +1,6 @@
+%% A17 · Cambiar un layout · Fase F04
+%% V6: si la aplicación ya está publicada se sigue el recorrido de rectificación (A36). El original nunca se modifica.
+flowchart LR
+  a["Recibir versión<br/>corregida"] --> b["Comparar<br/>renglones"] --> c{"¿Publicado?"}
+  c -- No --> d["Actualizar<br/>propuesta"] --> f["Volver a<br/>conciliar"]
+  c -- Sí --> e["Rectificar:<br/>evento o póliza"] --> f
