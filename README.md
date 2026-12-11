@@ -22,8 +22,8 @@ notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. S
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a` y `make demo-f04` (o `python manage.py test despacho libro`,
-   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a` y `python manage.py demo_f04`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04` y `make demo-f04fx` (o `python manage.py test despacho libro`,
+   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04` y `python manage.py demo_f04fx`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
 Usuarios de la demostración (contraseña `demo1234`): `francisco` (socio), `contador` (ambas empresas),
@@ -80,6 +80,17 @@ de 0 pólizas que aprobó `contador` (V-002 volvió a 12,000.00 y V-001 quedó e
 prellenado de lo que falta identificar. Como `francisco`, en http://127.0.0.1:8000/e/MIC180522AB3/2026-12/bancos/ la conciliación
 de BBVA es 16,334.00 − 4,640.00 (cheque CH-0012 en tránsito) = 11,694.00, revisada por el contador, y «Caja chica» está en
 3,000.00. En enero (`/e/MIC180522AB3/2027-01/bandeja/`) `aux_cumbres` tiene por validar el IVA del cheque que el banco ya cobró.
+
+**Dólares (F04FX):** corre `make demo-f04fx` y `DESPACHO_HOY=2027-02-17 make run`. La demo crea además Tecnología Regia
+(`TEC2103087Q2`, auxiliar `aux_regia`). Como `contador` abre http://127.0.0.1:8000/e/TEC2103087Q2/2027-01/dolares/ (también desde
+Bancos → «Dólares»): cada partida muestra su saldo en USD, el valor en libros, el tipo de cierre con su fuente, el valor valuado y
+la diferencia; las tres están valuadas (VA-01, VA-02, VA-03), una decisión por partida. Abajo están los tipos de cambio con sus
+tres fechas (determinado, publicado, uso) y su finalidad contable o fiscal, el flujo de enero con el renglón «efecto por cambios
+en el valor del efectivo» (4,103.20) y el papel del IVA al tipo fiscal (240.00). En febrero (`/2027-02/dolares/`) el banco tiene
+USD 15,208.00 y la valuación dice «sin datos» porque el tipo del 28/02 todavía no existe. Como `aux_norte`, en
+http://127.0.0.1:8000/e/SNO2001019X1/2027-01/bandeja/ la compra C-900 en dólares del 01/01 muestra `USD 580.00 × 17.10 (FIX
+publicado)` por línea y espera su validación; en `/e/SNO2001019X1/2026-12/dolares/` USD-01 aparece valuada (pérdida 280.00) y el
+auxiliar sólo consulta.
 
 **Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
 `DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los

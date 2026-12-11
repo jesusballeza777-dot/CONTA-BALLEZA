@@ -1,0 +1,58 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Dólares{% endblock %}{% block m_bancos %}on{% endblock %}{% block contenido %}
+<div class="kick">M34 · Moneda extranjera · {{ empresa.rfc }}</div>
+<h1>Dólares · {{ r.periodo_nombre }}</h1>
+<p class="small"><a href="{% url 'libro:bancos' empresa.rfc ctx.periodo %}">← Bancos</a> · Cada partida en moneda extranjera se ve en unidades y en pesos, con su tipo de cambio y de dónde viene. Lo contable y lo fiscal usan tipos distintos.</p>
+{% if not r.habilitada %}<div class="box warn" id="sin_habilitar"><b>Esta empresa no tiene habilitados los dólares.</b> Faltan las cuentas de control por tercero en USD o las cuentas del resultado cambiario.
+{% if puede_habilitar %}<form method="post" action="{% url 'libro:dolares_habilitar' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="moneda" value="USD"><button id="btn_habilitar">Habilitar dólares</button></form>{% else %}<br><span class="small">Los habilita el contador.</span>{% endif %}</div>{% endif %}
+
+<h2 id="valuacion">Valuación al {{ r.fin|date:"d/m" }} · USD</h2>
+{% if r.sin_tipo %}<div class="box err" id="sin_tipo"><b>Falta el tipo de cierre del {{ r.fin|date:"d/m/Y" }}.</b> Sin tipo registrado no hay valuación (C08): {{ r.sin_tipo|length }} partida(s) esperan.</div>{% endif %}
+{% for p in r.partidas %}<div class="box" id="partida_{{ p.clave }}" style="max-width:640px">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><b>{{ p.nombre }} · {{ p.referencia }}</b>
+{% if p.estado == "valuada" %}<span class="st ok">✓ Valuada · <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo p.valuacion.poliza_id %}">{{ p.valuacion.poliza.folio }}</a></span>{% elif p.estado == "revertida" %}<span class="st rev">Valuada y revertida el día 1</span>{% elif p.estado == "por_validar" %}<span class="st rev">Propuesta</span>{% elif p.estado == "sin_tipo" %}<span class="st blq">✕ Sin tipo de cierre</span>{% elif p.estado == "posterior" %}<span class="st blq">✕ Con movimientos posteriores</span>{% else %}<span class="st ok">Sin diferencia</span>{% endif %}</div>
+<table style="margin-top:6px">
+<tr><td>{{ p.nombre }} · saldo</td><td class="r mono">{{ p.moneda }} {{ p.unidades|dinero }}</td></tr>
+<tr><td>Valor en libros</td><td class="r mono">{% if p.libros == None %}—{% else %}{{ p.libros|dinero }}{% endif %}</td></tr>
+<tr><td>Tipo de cierre · fuente</td><td class="r mono">{% if p.tipo %}{{ p.tipo.valor|tc }} · {{ p.tipo.fuente|fuente_tc }}{% else %}<span class="st blq">sin datos</span>{% endif %}</td></tr>
+<tr><td>Valor valuado</td><td class="r mono">{% if p.valuado == None %}—{% else %}{{ p.valuado|dinero }}{% endif %}</td></tr>
+<tr><td><b>{% if p.diferencia == None %}Diferencia{% elif p.es_perdida %}Pérdida por valuación{% elif p.diferencia %}Utilidad por valuación{% else %}Diferencia{% endif %}</b></td><td class="r mono"><b>{% if p.diferencia == None %}—{% elif p.es_perdida %}{{ p.efecto|abs_dinero }}{% else %}{{ p.efecto|dinero }}{% endif %}</b></td></tr></table>
+{% if p.estado == "por_validar" %}<p class="small">Reservada al contador. Repetirla en el mismo mes no genera otra póliza.</p>
+{% if puede_valuar %}<form method="post" action="{% url 'libro:dolares_valuar' empresa.rfc ctx.periodo %}" class="inline">{% csrf_token %}<input type="hidden" name="partida" value="{{ p.clave }}"><input type="hidden" name="huella" value="{{ p.huella }}"><button class="btn_valuar">Validar valuación</button> <a href="#fiscal">Ver tipo fiscal</a></form>{% else %}<span class="small">Tu función consulta: la valida el contador (C12).</span>{% endif %}{% endif %}
+</div>{% empty %}<p id="sin_partidas">Sin partidas en moneda extranjera al {{ r.fin|date:"d/m/Y" }}.</p>{% endfor %}
+<p class="small" id="politica_vigente">Política vigente (DEC-37): <b>{% if r.politica == "con_reversion" %}con reversión el día 1 del mes siguiente{% else %}sin reversión automática: el mes siguiente parte del valor valuado{% endif %}</b>. Las dos dan el mismo resultado acumulado; la elige el contador por empresa.</p>
+{% if puede_politica %}<details class="panel"><summary>Cambiar la política de valuación</summary><form method="post" action="{% url 'libro:dolares_politica' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:8px" id="f_politica">{% csrf_token %}<select name="con_reversion" aria-label="Política"><option value="0">Sin reversión</option><option value="1">Con reversión el día 1</option></select> <input type="date" name="desde" required aria-label="Desde"> <input type="text" name="fuente" required minlength="5" placeholder="Fuente: quién lo decide y dónde consta" style="flex:1;min-width:240px" aria-label="Fuente"> <button>Guardar</button></form></details>{% endif %}
+
+{% if r.reversiones %}<h2 id="reversiones">Reversiones del día 1 (política con reversión)</h2>
+<table><thead><tr><th>Partida</th><th>Valuación</th><th class="r">Diferencia</th><th></th></tr></thead>
+{% for x in r.reversiones %}<tr><td>{{ x.referencia }}</td><td>{{ x.valuacion.poliza.folio }} · {{ x.valuacion.fecha|date:"d/m/Y" }}</td><td class="r mono">{{ x.valuacion.diferencia|dinero }}</td>
+<td>{% if x.hecha %}<span class="st ok">✓ {{ x.hecha.folio }}</span>{% elif puede_valuar %}<form method="post" action="{% url 'libro:dolares_revertir' empresa.rfc ctx.periodo %}" class="inline">{% csrf_token %}<input type="hidden" name="valuacion" value="{{ x.valuacion.id }}"><input type="hidden" name="huella" value="{{ x.huella }}"><button>Revertir el día 1</button></form>{% else %}<span class="small">La valida el contador.</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+
+<h2 id="tipos">Tipos de cambio (RQ-35)</h2>
+<table id="t_tipos"><thead><tr><th>Uso</th><th>Moneda</th><th>Finalidad</th><th class="r">Tipo</th><th>Fuente</th><th>Determinado</th><th>Publicado</th><th>Dónde consta</th><th>Registró</th></tr></thead>
+{% for t in r.tipos %}<tr{% if t.estado != "vigente" %} class="dim"{% endif %}><td>{{ t.fecha|date:"d/m/Y" }}</td><td>{{ t.moneda }}</td><td>{{ t.finalidad }}</td><td class="r mono">{{ t.valor|tc }}</td><td>{{ t.fuente|fuente_tc }}</td><td>{{ t.fecha_determinacion|date:"d/m" }}</td><td>{{ t.fecha_publicacion|date:"d/m" }}</td><td>{{ t.referencia }}{% if t.estado != "vigente" %} <span class="small">· sustituido</span>{% endif %}{% if t.motivo %} <span class="small">· {{ t.motivo }}</span>{% endif %}</td><td class="small">{{ t.registrado_por }}</td></tr>
+{% empty %}<tr><td colspan="9">Sin tipos registrados en el periodo: sin datos no es cero. Una propuesta en dólares espera su tipo (C08).</td></tr>{% endfor %}</table>
+{% if puede_fiscal %}<details class="panel"{% if r.sin_tipo %} open{% endif %}><summary>Registrar un tipo de cambio</summary>
+<form method="post" action="{% url 'libro:dolares_tipo' empresa.rfc ctx.periodo %}" id="f_tipo" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="moneda" value="USD">
+<p class="inline" style="display:flex;gap:6px;flex-wrap:wrap"><select name="finalidad" aria-label="Finalidad">{% if puede_tipo %}<option value="contable">Contable · FIX</option>{% endif %}<option value="fiscal">Fiscal · DOF (art. 20 CFF)</option></select>
+<label>Uso <input type="date" name="fecha" required value="{{ r.fin|date:'Y-m-d' }}"></label> <input type="text" name="valor" required size="10" inputmode="decimal" placeholder="17.7000" aria-label="Tipo de cambio">
+<label>Determinado <input type="date" name="determinacion"></label> <label>Publicado <input type="date" name="publicacion"></label></p>
+<p><input type="text" name="referencia" required minlength="5" placeholder="Dónde consta: DOF del día, comunicado del banco central" style="width:60%" aria-label="Dónde consta"> <input type="text" name="motivo" placeholder="Motivo (sólo si sustituye a otro)" style="width:30%" aria-label="Motivo"> <button id="btn_tipo">Registrar</button></p>
+<p class="small">El FIX se determina un día hábil, se publica el siguiente y sirve para obligaciones al siguiente de su publicación (N-11). Si dejas vacías las fechas, se proponen con esa regla. El tipo contable lo registra el contador.</p></form></details>{% endif %}
+
+<h2 id="flujo">Flujo de efectivo del periodo (NIF B-2)</h2>
+<table id="t_flujo" style="max-width:520px">
+<tr><td>Efectivo al inicio</td><td class="r mono">{{ r.flujo.inicial|dinero }}</td></tr>
+<tr><td>Operación</td><td class="r mono" id="f_op">{{ r.flujo.operacion|contable }}</td></tr>
+<tr><td>Inversión</td><td class="r mono" id="f_inv">{{ r.flujo.inversion|contable }}</td></tr>
+<tr><td>Financiamiento</td><td class="r mono" id="f_fin">{{ r.flujo.financiamiento|contable }}</td></tr>
+<tr><td>Efecto por cambios en el valor del efectivo</td><td class="r mono" id="f_fx">{{ r.flujo.efecto_cambiario|contable }}</td></tr>
+<tr><td><b>Efectivo al final</b></td><td class="r mono"><b>{{ r.flujo.final|dinero }}</b></td></tr></table>
+<p class="small">{% if r.flujo.final == r.flujo.libros %}Coincide con el efectivo en libros ({{ r.flujo.libros|dinero }}), caja incluida.{% else %}<span class="st blq">✕ No coincide con el efectivo en libros ({{ r.flujo.libros|dinero }})</span>{% endif %} La valuación del efectivo en dólares no es operación, inversión ni financiamiento: va en su propio renglón. El estado completo llega con Reportes.</p>
+
+<h2 id="fiscal">Tipo contable y tipo fiscal · IVA de cobros y pagos en dólares</h2>
+<table id="t_fiscal"><thead><tr><th>Fecha</th><th>Documento</th><th>Póliza</th><th class="r">Unidades</th><th class="r">IVA en unidades</th><th class="r">IVA en libros</th><th class="r">Tipo fiscal</th><th class="r">IVA fiscal</th><th class="r">Diferencia</th></tr></thead>
+{% for f in r.papel %}<tr><td>{{ f.fecha|date:"d/m" }}</td><td>{{ f.documento.folio }} <span class="small">{{ f.documento.tercero.nombre }}</span></td><td><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo f.aplicacion.poliza_id %}">{{ f.aplicacion.poliza.folio }}</a></td><td class="r mono">{{ f.documento.moneda }} {{ f.unidades|dinero }}</td><td class="r mono">{{ f.iva_unidades|dinero }}</td><td class="r mono">{{ f.iva_libros|dinero }}</td>
+<td class="r mono">{% if f.fiscal %}{{ f.fiscal.valor|tc }}{% else %}<span class="st blq">sin datos</span>{% endif %}</td><td class="r mono">{% if f.iva_fiscal == None %}—{% else %}{{ f.iva_fiscal|dinero }}{% endif %}</td><td class="r mono">{% if f.diferencia == None %}—{% else %}{{ f.diferencia|contable }}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="9">Sin cobros ni pagos en moneda extranjera en el periodo.</td></tr>{% endfor %}</table>
+<p class="small">Los libros trasladan el IVA en pesos históricos (el tipo con que se reconoció la factura). Para el IVA y la fluctuación fiscal se conserva el tipo del DOF aplicable (art. 20 CFF); la diferencia va al puente libros–fiscal y la valida el contador con el fiscalista.</p>
+{% endblock %}

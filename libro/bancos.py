@@ -22,9 +22,9 @@ from despacho.bitacora import registrar, transaccion_empresa
 from despacho.contexto import actual, candado
 from despacho.permisos import puede
 
-from . import cartera, consultas, parametros
+from . import cartera, consultas, dolares, parametros
 from .contabilidad import (CON_LAYOUT, _aplicaciones_vivas, _decimal_estricto, clave_idempotente, fm, huella_propuesta,
-                           huella_rectificacion, iva_de_aplicacion, linea, propuesta, sustituir_rectificaciones)
+                           huella_rectificacion, iva_de_aplicacion, linea, propuesta, sustituir_rectificaciones, unidades_y_libros)
 from .models import (AclaracionBancaria, Aplicacion, Conciliacion, CorteBancario, CorteMovimiento, Cuenta, CuentaBancaria, CuentaFuncion,
                      DocumentoCartera, DocumentoFiscal, LayoutAplicacion, LayoutVersion, MapeoBancario, MovimientoBancario, PartidaTransito,
                      Poliza, PolizaLinea, Prestamo, Propuesta, Rectificacion, Tercero)
@@ -569,12 +569,13 @@ def _funcion(clave):
 
 def _contenido_layout(lay):
     return (lay.naturaleza, lay.tercero_id, lay.clave or "",
-            sorted((x.documento_id or 0, x.cuenta_id or "", x.importe, x.concepto) for x in lay.aplicaciones.all()))
+            sorted((x.documento_id or 0, x.cuenta_id or "", x.importe, x.concepto) for x in lay.aplicaciones.all()),
+            lay.tipo_cambio, lay.tc_fuente)
 
 
 @transaccion_empresa
 def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=None, evidencia, origen="despacho", nota="", fuente=None,
-                preparo=None):
+                preparo=None, tc=None, tc_fuente=None):
     """Confirma una versión del layout de un movimiento y prepara su propuesta (M23: sólo entonces se generan propuestas).
 
     `aplicaciones`: [(DocumentoCartera, importe)] · `desglose`: [(cuenta, importe, concepto)] para lo que no es factura.
@@ -644,7 +645,13 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
         tercero = pr.tercero
     if naturaleza == "pendiente":
         desg = desg or [(_funcion("deposito.por_identificar"), h.importe, "Movimiento por identificar, aprobado por el contador")]
-    if naturaleza != "anticipo":
+    # F04FX · con moneda extranjera el layout guarda el tipo del movimiento; sus renglones van en la moneda del documento.
+    try:
+        tc, tc_fuente = dolares.reglas_de_layout(h, naturaleza, apls, desg, publicado, tc, tc_fuente)
+    except dolares.ErrorDolares as e:
+        raise ErrorBanco(e.codigo, e.mensaje)
+    en_otra_moneda = tc is not None and h.cuenta_bancaria.moneda == actual().empresa.moneda_registro
+    if naturaleza != "anticipo" and not en_otra_moneda:
         total = sum((i for _, i in apls), CERO) + sum((i for _, i, _ in desg), CERO)
         if total != h.importe:
             raise ErrorBanco("LAY-SUMA", f"Las aplicaciones suman {fm(total)} y el movimiento {h.clave} es de {fm(h.importe)} "
@@ -653,14 +660,14 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
         usado = {}
         for d, importe in apls:
             usado[d.id] = usado.get(d.id, CERO) + importe
-            if usado[d.id] > d.insoluto:
-                raise ErrorBanco("LAY-SALDO", f"{d.folio} tiene saldo {fm(d.insoluto)}: no alcanza para {fm(usado[d.id])}. "
+            if usado[d.id] > _saldo_doc(d):
+                raise ErrorBanco("LAY-SALDO", f"{d.folio} tiene saldo {_moneda_doc(d)}{fm(_saldo_doc(d))}: no alcanza para {fm(usado[d.id])}. "
                                               "El excedente se identifica aparte (anticipo o saldo a favor), con soporte.")
 
     # ── Versión nueva (si cambió algo)
     vigente = layout_vigente(h.clave)
     nuevo_contenido = (naturaleza, tercero.id if tercero else None, clave or "",
-                       sorted([(d.id, "", i, "") for d, i in apls] + [(0, c, i, con) for c, i, con in desg]))
+                       sorted([(d.id, "", i, "") for d, i in apls] + [(0, c, i, con) for c, i, con in desg]), tc, tc_fuente)
     if vigente is not None and _contenido_layout(vigente) == nuevo_contenido:
         return ResultadoLayout(vigente, False, propuesta=_propuesta_viva(h.clave, vigente), aviso="El layout ya estaba confirmado así: 0 efectos.")
     previas = list(LayoutVersion.objects.select_for_update().filter(mov_id=h.clave))
@@ -669,12 +676,13 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
     from django.utils import timezone
     lay = LayoutVersion.objects.create(mov_id=h.clave, version=version, estado="confirmado", origen=origen, preparo=preparo or ctx.nombre_usuario,
                                        confirmo=ctx.nombre_usuario, confirmado_en=timezone.now(), evidencia=evidencia, naturaleza=naturaleza,
-                                       tercero=tercero, clave=clave, partida=h.partida, fuente=fuente, nota=nota)
+                                       tercero=tercero, clave=clave, partida=h.partida, fuente=fuente, nota=nota, tipo_cambio=tc,
+                                       tc_fuente=tc_fuente)
     filas, n = [], 0
     for d, importe in apls:
         n += 1
-        filas.append(LayoutAplicacion(layout_version=lay, linea=n, documento=d, importe=importe, saldo_anterior=d.insoluto,
-                                      saldo_posterior=max(d.insoluto - importe, CERO) if not publicado else None))
+        filas.append(LayoutAplicacion(layout_version=lay, linea=n, documento=d, importe=importe, saldo_anterior=_saldo_doc(d),
+                                      saldo_posterior=max(_saldo_doc(d) - importe, CERO) if not publicado else None))
     for cuenta, importe, concepto in desg:
         n += 1
         filas.append(LayoutAplicacion(layout_version=lay, linea=n, cuenta_id=cuenta, importe=importe, concepto=concepto))
@@ -691,6 +699,15 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
     else:
         res.propuesta = _preparar(h, lay)
     return res
+
+
+def _saldo_doc(d):
+    """Saldo del documento en SU moneda: unidades si es en moneda extranjera (F04FX), pesos si no."""
+    return d.insoluto if d.total_original is None else d.insoluto_original
+
+
+def _moneda_doc(d):
+    return "" if d.total_original is None else f"{d.moneda} "
 
 
 def _propuesta_viva(clave, lay=None):
@@ -751,9 +768,16 @@ def _contenido(h, lay):
             else:
                 ref_otra = ho.clave
                 fecha = min(h.fecha, ho.fecha) if not h.es_abono else ho.fecha
-    lineas, aplicaciones = _lineas_de(h, lay, ref_otra)
     lado = "debe" if h.es_abono else "haber"
-    banco = linea(cta, documento=h.clave, **{lado: f"{h.importe:.2f}"})
+    if lay.tipo_cambio is not None:
+        # F04FX.2 · liquidación con moneda extranjera: unidades, valor en libros y diferencia cambiaria realizada.
+        try:
+            lineas, aplicaciones, banco = dolares.liquidacion(h, lay, ref_otra)
+        except dolares.ErrorDolares as e:
+            lineas, aplicaciones, banco, pendiente = [], [], linea(cta, documento=h.clave, **{lado: f"{h.importe:.2f}"}), e.mensaje
+    else:
+        lineas, aplicaciones = _lineas_de(h, lay, ref_otra)
+        banco = linea(cta, documento=h.clave, **{lado: f"{h.importe:.2f}"})
     cargos = [l for l in lineas if Decimal(str(l.get("debe") or 0)) > 0]
     abonos = [l for l in lineas if Decimal(str(l.get("debe") or 0)) == 0]
     lineas = [banco] + cargos + abonos if h.es_abono else cargos + [banco] + abonos
@@ -1268,7 +1292,18 @@ def conciliar(cb, periodo):
     ini, fin = consultas.limites(periodo)
     signo = cb.signo
     saldo_banco, fecha_banco, corte = saldo_del_banco(cb, fin)
-    libros = consultas.saldo(cb.cuenta_id, hasta=fin) * signo
+    # F04FX · una cuenta en dólares se concilia en dólares: unidades del banco contra unidades en libros.
+    extranjera = cb.moneda != actual().empresa.moneda_registro
+    if extranjera:
+        libros = unidades_y_libros(cb.cuenta_id, fin)[0] * signo
+
+        def neto_de(l):
+            return (l.importe_original or CERO) * (1 if l.debe > 0 else -1)
+    else:
+        libros = consultas.saldo(cb.cuenta_id, hasta=fin) * signo
+
+        def neto_de(l):
+            return l.debe - l.haber
     movs = list(MovimientoBancario.objects.filter(cuenta_bancaria=cb, fecha_op__lte=fecha_banco or fin).order_by("fecha_op", "id"))
     ligas = dict(PartidaTransito.objects.filter(movimiento__in=movs).values_list("clave", "movimiento__mov_id"))
     traspasos = {}
@@ -1290,7 +1325,7 @@ def conciliar(cb, periodo):
     for m in movs:
         ids.add(m.mov_id)
         suyas = por_ref.get(m.mov_id, [])
-        neto = sum((l.debe - l.haber for l in suyas), CERO)
+        neto = sum((neto_de(l) for l in suyas), CERO)
         if neto == m.abono - m.cargo:
             conciliados.append(dict(mov=m, poliza=suyas[-1].poliza))
         else:
@@ -1300,7 +1335,7 @@ def conciliar(cb, periodo):
     partidas = {t.clave: t for t in PartidaTransito.objects.filter(cuenta_bancaria=cb)}
     grupos = [(ref, ls) for ref, ls in por_ref.items() if ref not in ids] + [(None, [l]) for l in sueltas]
     for ref, ls in grupos:
-        neto = sum((l.debe - l.haber for l in ls), CERO)
+        neto = sum((neto_de(l) for l in ls), CERO)
         if neto == 0:
             continue
         t = partidas.get(ref)

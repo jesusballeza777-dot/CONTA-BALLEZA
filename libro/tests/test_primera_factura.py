@@ -446,7 +446,10 @@ class PrimeraFactura(Nucleo, TestCase):
         usd = xml_cfdi(uuid=uuid_sintetico("prueba/V-040"), emisor=EMISOR, receptor=OPERADORA_SASB, fecha="2026-12-04T09:00:00", serie="V",
                        folio="040", moneda="USD", tipo_cambio="20.150000", conceptos=[concepto("Consultoría", "1000.00")])
         ret = venta(41, conceptos=[concepto("Flete", "1000.00", ret_iva="40.00")])
-        self.assertContains(self.cargar(usd, "V-040.xml"), "Comprobante en USD: la provisión en moneda extranjera llega con la fase F04FX.")
+        # F04FX · un CFDI en dólares se reconoce al tipo contable registrado para su fecha (RQ-35), no al que trae el XML: sin él, espera (C08).
+        r = self.cargar(usd, "V-040.xml")
+        self.assertContains(r, "Pendiente: falta tipo de cambio de USD del 04/12/2026: el contador lo registra con su fuente y sus fechas (C08).")
+        self.assertContains(r, "como cliente para asignarle su subcuenta")              # y el cliente aún no tiene subcuenta en dólares
         # F03: lo que retiene el cliente va a su cuenta de función; mientras el contador no la defina, la propuesta lo dice.
         self.assertContains(self.cargar(ret, "V-041.xml"),
                             "Por clasificar: no hay cuenta de función para «IVA que retienen los clientes» (venta.iva_retenido). La define el contador.")

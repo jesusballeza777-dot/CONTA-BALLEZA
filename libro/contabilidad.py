@@ -32,7 +32,7 @@ from despacho.permisos import puede, rol_vigente
 from .catalogo import ErrorCatalogo, normalizar_codigo, rubro_efectivo
 from .models import (Aplicacion, Cuenta, CuentaFuncion, DocumentoCartera, EventoEconomico, FuenteArchivo, LayoutVersion, Moneda,
                      MovimientoBancario, PartidaTransito, Periodo, Poliza, PolizaLinea, Propuesta, Rectificacion, Sucursal, Tercero,
-                     TerceroRol)
+                     TerceroRol, TipoCambio, Valuacion)
 
 CENT = Decimal("0.01")
 CERO = Decimal("0.00")
@@ -44,7 +44,8 @@ NOMBRES_TIPO = {"diario": "Diario", "ingreso": "Ingreso", "egreso": "Egreso", "a
                 "valuacion": "Valuación", "cierre": "Cierre", "orden": "Orden"}
 RESERVADOS = ("ajuste", "valuacion", "cierre")          # C12 · los valida el contador
 FECHA_AL_CIERRE = ("valuacion", "cierre")               # C04 · regla de fecha del tipo: último día del periodo
-TC_FUENTES = ("FIX", "banco", "pactado")                # RQ-35
+TC_FUENTES = ("FIX", "banco", "pactado", "libros")      # RQ-35 · «libros»: la línea sale a su valor en libros (F04FX)
+SEIS = Decimal("0.000001")
 PROPUESTAS_VIVAS = ("preparada", "en_revision", "devuelta")
 # F03A · Documento de cartera → (rol de la subcuenta de control, lado en que nace, lado en que se aplica, signo del saldo en el mayor).
 TIPOS_DOCUMENTO = {"CXC": ("cliente", "debe", "haber", 1), "CXP": ("proveedor", "haber", "debe", -1),
@@ -182,16 +183,21 @@ def canonica(p):
             "tipo": _canon_texto(a.get("tipo")), "folio": _canon_texto(a.get("folio")), "tercero_id": a.get("tercero_id"),
             "cuenta": _canon_texto(a.get("cuenta")), "total": _canon_importe(a.get("total")),
             "moneda": _canon_texto(a.get("moneda")) or "MXN", "uuid_cfdi": _canon_texto(a.get("uuid_cfdi")),
-        }, a, ("insoluto", "iva", "iva_pendiente"), ("vence", "metodo", "fecha")) for a in (p.get("altas") or [])],
+        }, a, ("insoluto", "iva", "iva_pendiente", "total_original"), ("vence", "metodo", "fecha")) for a in (p.get("altas") or [])],
         "aplicaciones": [_con_opcionales({
             "documento_id": a.get("documento_id"), "importe": _canon_importe(a.get("importe")),
             "tercero_id": a.get("tercero_id"), "mov_id": _canon_texto(a.get("mov_id")),
-        }, a, ("iva",), ("clase", "uuid_cfdi")) for a in (p.get("aplicaciones") or [])],
+        }, a, ("iva", "importe_original"), ("clase", "uuid_cfdi")) for a in (p.get("aplicaciones") or [])],
     }
     # F04 · rectificación con póliza (DEC-31): entra a la huella sólo si viene, para no cambiar las huellas ya publicadas.
     if p.get("rectificacion_id") is not None:
         forma["rectificacion_id"] = p.get("rectificacion_id")
         forma["devoluciones"] = [{"aplicacion_id": d.get("aplicacion_id")} for d in (p.get("devoluciones") or [])]
+    # F04FX · valuación de cierre: qué partida, cuántas unidades, a qué tipo y con qué diferencia.
+    if p.get("valuaciones"):
+        forma["valuaciones"] = [{"documento_id": v.get("documento_id"), "cuenta": _canon_texto(v.get("cuenta")),
+                                 "unidades": _canon_importe(v.get("unidades")), "tipo_cambio": _canon_importe(v.get("tipo_cambio")),
+                                 "diferencia": _canon_importe(v.get("diferencia"))} for v in p["valuaciones"]]
     return forma
 
 
@@ -365,7 +371,9 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         raise Rechazo("C04", f"{nombre_periodo(per).capitalize()} es anterior al inicio de la contabilidad: sólo recibe la póliza "
                              f"de apertura con los saldos iniciales.",
                       "Fecha la póliza dentro del primer periodo de trabajo; los saldos anteriores entran por la apertura.")
-    if tipo in FECHA_AL_CIERRE and fecha != _ultimo_dia(fecha):
+    # DEC-37 con reversión: la contrapartida de una valuación se fecha el día 1 del mes siguiente.
+    reversion_dia_1 = tipo == "valuacion" and p.get("revierte_a") is not None and fecha.day == 1
+    if tipo in FECHA_AL_CIERRE and fecha != _ultimo_dia(fecha) and not reversion_dia_1:
         raise Rechazo("C04", f"Una póliza de {NOMBRES_TIPO[tipo].lower()} se fecha el último día del periodo "
                              f"({_ultimo_dia(fecha):%d/%m}), no el {dia}.", "Corrige la fecha.")
 
@@ -435,6 +443,14 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                            concepto=str(l.get("concepto") or ""), moneda=str(l.get("moneda") or empresa.moneda_registro).upper(),
                            cruda=l))
 
+    # F3 · una línea en moneda extranjera con unidades y sin tipo de cambio no puede tener pesos: es C08 antes de mirar importes.
+    for l in lineas:
+        cr = l["cruda"]
+        if (l["moneda"] != empresa.moneda_registro and cr.get("importe_original") not in (None, "")
+                and (cr.get("tipo_cambio") in (None, "") or not cr.get("tc_fuente"))):
+            raise Rechazo("C08", f"Línea en {l['moneda']} sin tipo de cambio o sin fuente.",
+                          "Captura el importe original, el tipo de cambio y su fuente (FIX, banco o pactado).")
+
     # ── C07 · importes decimales, un solo lado por línea, Σ debe = Σ haber ───────────────────────────────
     for l in lineas:
         l["debe"] = _importe(l["cruda"].get("debe"), f"el cargo de la línea {l['renglon']}")
@@ -466,6 +482,10 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                 raise Rechazo("C08", f"La línea {n} está en {l['moneda']}: no lleva importe original ni tipo de cambio.", "Quítalos.")
             l.update(importe_original=None, tipo_cambio=None, tc_fuente=None)
             continue
+        if tipo == "valuacion" and moneda_cuenta != empresa.moneda_registro and orig in (None, "") and tc in (None, "") and not fuente:
+            # F04FX · el ajuste de valuación mueve sólo pesos: las unidades de la partida no cambian.
+            l.update(importe_original=None, tipo_cambio=None, tc_fuente=None)
+            continue
         if orig in (None, "") or tc in (None, "") or not fuente:
             raise Rechazo("C08", f"Línea en {l['moneda']} sin tipo de cambio o sin fuente.",
                           "Captura el importe original, el tipo de cambio y su fuente (FIX, banco o pactado).")
@@ -474,10 +494,27 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         if fuente not in TC_FUENTES or tc <= 0 or orig <= 0:
             raise Rechazo("C08", f"Línea en {l['moneda']} sin tipo de cambio o sin fuente.",
                           "La fuente del tipo de cambio es FIX, banco o pactado.")
+        if fuente == "libros":
+            # La partida sale a su valor en libros: el tipo es el implícito (pesos ÷ unidades), no uno publicado.
+            implicito = ((l["debe"] + l["haber"]) / orig).quantize(SEIS, ROUND_HALF_UP)
+            if tc != implicito:
+                raise Rechazo("C08", f"La línea {n} sale a valor en libros: {l['moneda']} {fm(orig)} por {fm(l['debe'] + l['haber'])} "
+                                     f"es un tipo de {implicito}, no {tc}.", "Regenera la propuesta.")
+            l.update(importe_original=orig, tipo_cambio=tc, tc_fuente=fuente)
+            continue
         equivalente = (orig * tc).quantize(CENT, ROUND_HALF_UP)
         if equivalente != l["debe"] + l["haber"]:
             raise Rechazo("C08", f"El equivalente de la línea {n} no cuadra: {l['moneda']} {fm(orig)} × {tc} = {fm(equivalente)}, "
                                  f"no {fm(l['debe'] + l['haber'])}.", "Corrige el importe o el tipo de cambio.")
+        if fuente == "FIX" and p.get("revierte_a") is None:
+            # RQ-35 · el tipo publicado vive en la tabla con su fuente, sus fechas y su finalidad: sin él, la propuesta espera.
+            publicado = TipoCambio.objects.filter(moneda=l["moneda"], finalidad="contable", fecha=fecha, estado="vigente").first()
+            if publicado is None:
+                raise Rechazo("C08", f"Línea en {l['moneda']} sin tipo de cambio: no hay tipo contable registrado para el {fecha:%d/%m/%Y}.",
+                              "El contador registra el tipo con su fuente y sus fechas (en día inhábil, el que corresponde usar).")
+            if publicado.valor != tc:
+                raise Rechazo("C08", f"El tipo de la línea {n} ({tc}) no es el registrado para el {fecha:%d/%m/%Y}: {publicado.valor} "
+                                     f"({publicado.fuente}).", "Regenera la propuesta con el tipo registrado.")
         l.update(importe_original=orig, tipo_cambio=tc, tc_fuente=fuente)
 
     # ── C09 · sucursal y demás dimensiones válidas en su vigencia ────────────────────────────────────────
@@ -493,7 +530,8 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     # ── C10 · aplicaciones al mismo tercero, insoluto ≥ 0 y partida bloqueada durante la operación ───────
     altas = _validar_altas(p.get("altas") or [], lineas, cuentas)
     rect, devoluciones = _validar_rectificacion(p, rol)
-    aplicaciones = _validar_aplicaciones(p.get("aplicaciones") or [], lineas, devoluciones)
+    aplicaciones = _validar_aplicaciones(p.get("aplicaciones") or [], lineas, devoluciones, fecha)
+    valuaciones = _validar_valuaciones(p.get("valuaciones") or [], tipo, fecha, per, lineas, p.get("revierte_a") is not None)
 
     # ── C11 · aplicación idéntica al renglón del layout confirmado vigente (RQ-29) y al original bancario (DEC-32) ──
     _validar_contra_layout(aplicaciones, lineas, rect, es_contrapartida=p.get("revierte_a") is not None)
@@ -532,6 +570,7 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         raise Rechazo("C12", f"La póliza de {NOMBRES_TIPO[tipo].lower()} está reservada al contador.", "Pide al contador que la valide.")
     revierte = _validar_contrapartida(p.get("revierte_a"), lineas, rol, fecha)
     cartera_revertida = _cartera_de_la_contrapartida(revierte)
+    valuaciones_revertidas = _valuaciones_de_la_contrapartida(revierte)
     if not str(p.get("concepto") or "").strip():
         raise Rechazo("C12", "Falta el concepto de la póliza.", "Describe la operación.")
 
@@ -557,9 +596,11 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                   [ev["tipo"], ev["origen"], ev["version"], ev["referencia"], poliza_id])
         for a in altas:
             c.execute("INSERT INTO documento_cartera (tipo, folio, uuid_cfdi, tercero_id, cuenta, moneda, total, insoluto, fecha, poliza_id, "
-                      "iva, iva_pendiente, vence, metodo) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                      "iva, iva_pendiente, vence, metodo, total_original, insoluto_original) "
+                      "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                       [a["tipo"], a["folio"], a["uuid_cfdi"], a["tercero_id"], a["cuenta"], a["moneda"], a["total"], a["insoluto"],
-                       a["fecha"] or fecha, poliza_id, a["iva"], a["iva_pendiente"], a["vence"], a["metodo"]])
+                       a["fecha"] or fecha, poliza_id, a["iva"], a["iva_pendiente"], a["vence"], a["metodo"], a["total_original"],
+                       a["total_original"]])
         # F04 · rectificación con póliza: primero se devuelve lo que la aplicación anterior había tomado (DEC-31).
         for r in devoluciones:
             _escribir_aplicacion(c, r["documento_id"], poliza_id, -r["importe"], -r["iva"], fecha, "rectificacion", revierte_a=r["aplicacion_id"],
@@ -567,11 +608,24 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         for a in aplicaciones:
             _escribir_aplicacion(c, a["documento_id"], poliza_id, a["importe"], a["iva"], fecha, a["clase"], mov_id=a["mov_id"],
                                  layout_version=a.get("layout_version"), uuid_cfdi=a["uuid_cfdi"], transito=a.get("transito", CERO),
-                                 rectificacion_id=rect.id if rect is not None else None)
+                                 rectificacion_id=rect.id if rect is not None else None, original=a.get("original"))
         # Contrapartida de una póliza con cartera: devuelve el saldo de lo que aplicó y deja en cero lo que dio de alta.
         for r in cartera_revertida:
             _escribir_aplicacion(c, r["documento_id"], poliza_id, r["importe"], r["iva"], fecha, r["clase"], revierte_a=r["revierte_a"],
-                                 transito=r.get("transito", CERO))
+                                 transito=r.get("transito", CERO), original=r.get("original"))
+        # F04FX · valuación de cierre: la partida queda a su valor valuado en la misma transacción que su póliza.
+        for v in valuaciones:
+            c.execute("INSERT INTO valuacion (periodo, fecha, documento_id, cuenta, moneda, unidades, valor_libros, tipo_cambio, tipo_cambio_id, "
+                      "valor_valuado, diferencia, politica, poliza_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                      [per, fecha, v["documento_id"], v["cuenta"], v["moneda"], v["unidades"], v["valor_libros"], v["tipo_cambio"],
+                       v["tipo_cambio_id"], v["valor_valuado"], v["diferencia"], v["politica"], poliza_id])
+            if v["documento_id"] is not None:
+                c.execute("UPDATE documento_cartera SET insoluto = insoluto + %s WHERE id = %s", [v["diferencia"], v["documento_id"]])
+        # DEC-37 con reversión: la contrapartida devuelve la partida a su valor anterior y marca la valuación.
+        for v in valuaciones_revertidas:
+            if v.documento_id is not None:
+                c.execute("UPDATE documento_cartera SET insoluto = insoluto - %s WHERE id = %s", [v.diferencia, v.documento_id])
+            c.execute("UPDATE valuacion SET revertida_por = %s WHERE id = %s", [poliza_id, v.id])
         if rect is not None:
             c.execute("UPDATE rectificacion SET estado = 'aprobada', aprobada_por = %s, aprobada_en = clock_timestamp(), motivo = %s, "
                       "huella = %s, poliza_ajuste_id = %s WHERE id = %s",
@@ -595,7 +649,10 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                                        "revierte_a": revierte.folio if revierte else None,
                                        "documentos": [a["folio"] for a in altas],
                                        "propuesta": preparada.id if preparada is not None else None,
-                                       "aplicaciones": [[a["folio"], str(a["importe"])] for a in aplicaciones]})
+                                       "aplicaciones": [[a["folio"], str(a["importe"])] for a in aplicaciones],
+                                       **({"valuaciones": [[v["referencia"], str(v["unidades"]), str(v["tipo_cambio"]), str(v["diferencia"])]
+                                                           for v in valuaciones]} if valuaciones else {}),
+                                       **({"valuaciones_revertidas": [v.id for v in valuaciones_revertidas]} if valuaciones_revertidas else {})})
     if rect is not None:
         registrar("RECTIFICA_APLICACION", {"rectificacion": rect.id, "mov": rect.mov_id, "layout_anterior": rect.layout_anterior,
                                            "layout_nuevo": rect.layout_nuevo, "clase": "reclasificacion", "poliza": folio,
@@ -605,13 +662,16 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
 
 
 def _escribir_aplicacion(c, documento_id, poliza_id, importe, iva, fecha, clase, *, mov_id=None, layout_version=None, uuid_cfdi=None,
-                         revierte_a=None, transito=CERO, rectificacion_id=None):
-    """El saldo del documento y su renglón de aplicación cambian juntos. `transito` es el IVA que entra (+) o sale (−) de tránsito."""
-    c.execute("UPDATE documento_cartera SET insoluto = insoluto - %s, iva_pendiente = iva_pendiente - %s, "
-              "iva_en_transito = iva_en_transito + %s WHERE id = %s", [importe, iva, transito, documento_id])
+                         revierte_a=None, transito=CERO, rectificacion_id=None, original=None):
+    """El saldo del documento y su renglón de aplicación cambian juntos. `transito` es el IVA que entra (+) o sale (−) de tránsito.
+    `original` (F04FX) son las unidades que se liquidan de un documento en moneda extranjera; `importe` es su valor en libros."""
+    c.execute("UPDATE documento_cartera SET insoluto = insoluto - %s, insoluto_original = insoluto_original - %s, "
+              "iva_pendiente = iva_pendiente - %s, iva_en_transito = iva_en_transito + %s WHERE id = %s",
+              [importe, original or CERO, iva, transito, documento_id])
     c.execute("INSERT INTO aplicacion (documento_id, poliza_id, importe, iva_trasladado, mov_id, layout_version, fecha_efecto, clase, uuid_cfdi, "
-              "revierte_a, iva_transito, rectificacion_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-              [documento_id, poliza_id, importe, iva, mov_id, layout_version, fecha, clase, uuid_cfdi, revierte_a, transito, rectificacion_id])
+              "revierte_a, iva_transito, rectificacion_id, importe_original) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+              [documento_id, poliza_id, importe, iva, mov_id, layout_version, fecha, clase, uuid_cfdi, revierte_a, transito, rectificacion_id,
+               original])
 
 
 # ── C10 ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -650,6 +710,21 @@ def _validar_altas(crudas, lineas, cuentas):
         if movido != insoluto:
             raise Rechazo("C10", f"El documento {folio} por {fm(insoluto)} no coincide con su línea en {cuenta}: {fm(movido)}.",
                           "El total del documento debe ser el importe de su línea en la cuenta de control.")
+        # F04FX · un documento en moneda extranjera nace con sus unidades originales: las de su línea en la subcuenta.
+        moneda = cuentas[cuenta].moneda
+        total_original = None
+        if moneda != actual().empresa.moneda_registro:
+            total_original = _importe(a.get("total_original"), f"el importe original del documento {folio}", codigo="C10")
+            unidades = sum((l["importe_original"] or CERO for l in lineas if l["cuenta"] == cuenta and l["documento"] == folio and l[lado_alta] > 0),
+                           CERO)
+            if total_original <= 0 or unidades != total_original or insoluto != total:
+                raise Rechazo("C10", f"El documento {folio} en {moneda} nace por {moneda} {fm(total_original)} y su línea en {cuenta} trae "
+                                     f"{moneda} {fm(unidades)}.", "Las unidades del documento son las de su línea en la subcuenta del tercero.")
+        elif a.get("total_original") not in (None, ""):
+            raise Rechazo("C10", f"El documento {folio} está en {moneda}: no lleva importe original.", "Regenera la propuesta.")
+        if str(a.get("moneda") or moneda).upper() != moneda:
+            raise Rechazo("C10", f"El documento {folio} dice {a.get('moneda')} y la subcuenta {cuenta} se lleva en {moneda}.",
+                          "El documento va en la moneda de la subcuenta de su tercero.")
         iva = CERO if a.get("iva") in (None, "") else _importe(a.get("iva"), f"el IVA del documento {folio}", codigo="C10")
         iva_pendiente = (iva if insoluto == total else None) if a.get("iva_pendiente") in (None, "") else _importe(
             a.get("iva_pendiente"), f"el IVA pendiente del documento {folio}", codigo="C10")
@@ -661,7 +736,7 @@ def _validar_altas(crudas, lineas, cuentas):
             raise Rechazo("C10", f"El método de pago de {folio} debe ser PUE o PPD.", "Regenera la propuesta.")
         altas.append(dict(tipo=tipo, folio=folio, tercero_id=tercero.id, cuenta=cuenta, total=total, insoluto=insoluto, iva=iva,
                           iva_pendiente=iva_pendiente, vence=_fecha_opcional(a.get("vence"), folio), fecha=_fecha_opcional(a.get("fecha"), folio),
-                          metodo=metodo, moneda=str(a.get("moneda") or "MXN").upper(), uuid_cfdi=a.get("uuid_cfdi") or None))
+                          metodo=metodo, moneda=moneda, total_original=total_original, uuid_cfdi=a.get("uuid_cfdi") or None))
     return altas
 
 
@@ -676,7 +751,34 @@ def _fecha_opcional(valor, folio):
         raise Rechazo("C10", f"La fecha «{valor}» del documento {folio} no es válida.", "Regenera la propuesta.")
 
 
-def _validar_aplicaciones(crudas, lineas, devoluciones=()):
+def valor_en_libros(insoluto, unidades, porcion):
+    """Pesos en libros de la porción que se liquida de una partida en moneda extranjera (M34): proporcional a las
+    unidades; la que liquida se lleva el remanente, de modo que nunca queda un centavo sin unidades."""
+    if porcion >= unidades:
+        return insoluto
+    return (insoluto * porcion / unidades).quantize(CENT, ROUND_HALF_UP)
+
+
+def _exigir_valuacion_previa(d, fecha):
+    """DEC-37 · el mes siguiente parte del valor valuado: una partida que venía del mes anterior se liquida ya valuada."""
+    inicio = fecha.replace(day=1)
+    if d.fecha >= inicio:
+        return
+    anterior = _periodo_anterior(fecha.strftime("%Y-%m"))
+    per = Periodo.objects.filter(anio_mes=anterior).first()
+    if per is None or per.solo_apertura or Valuacion.objects.filter(documento=d, periodo=anterior).exists():
+        return
+    cierre = _ultimo_dia(date.fromisoformat(anterior + "-01"))
+    tc = TipoCambio.objects.filter(moneda=d.moneda, finalidad="contable", fecha=cierre, estado="vigente").first()
+    if tc is None:
+        raise Rechazo("C08", f"{d.folio} viene de {nombre_periodo(anterior)} y no hay tipo de cierre de {d.moneda} registrado para el "
+                             f"{cierre:%d/%m/%Y}.", "Registra el tipo de cierre y valúa la partida antes de liquidarla (DEC-37).")
+    if (d.insoluto_original * tc.valor).quantize(CENT, ROUND_HALF_UP) != d.insoluto:
+        raise Rechazo("C10", f"{d.folio} no se ha valuado al cierre de {nombre_periodo(anterior)}: {nombre_periodo(fecha.strftime('%Y-%m'))} "
+                             "parte del valor valuado (DEC-37).", "El contador valida primero la valuación de cierre de esa partida.")
+
+
+def _validar_aplicaciones(crudas, lineas, devoluciones=(), fecha=None):
     """Cobros y pagos aplicados a documentos: mismo tercero, insoluto ≥ 0, partida bloqueada (V-27)."""
     aplicaciones, pedido = [], {}
     for a in crudas:
@@ -686,7 +788,9 @@ def _validar_aplicaciones(crudas, lineas, devoluciones=()):
         if (importe <= 0 and clase != "iva_cheque") or (importe != 0 and clase == "iva_cheque") or a.get("documento_id") is None:
             raise Rechazo("C10", "Aplicación mal definida: falta el documento o el importe.", "Regenera la propuesta.")
         iva = None if a.get("iva") in (None, "") else _importe(a.get("iva"), "el IVA de la aplicación", codigo="C10")
-        aplicaciones.append(dict(documento_id=int(a["documento_id"]), importe=importe, tercero_id=a.get("tercero_id"),
+        original = (None if a.get("importe_original") in (None, "")
+                    else _importe(a.get("importe_original"), "el importe original de la aplicación", codigo="C10"))
+        aplicaciones.append(dict(documento_id=int(a["documento_id"]), importe=importe, tercero_id=a.get("tercero_id"), original=original,
                                  mov_id=(str(a["mov_id"]).strip() or None) if a.get("mov_id") is not None else None,
                                  clase=clase, iva=iva, uuid_cfdi=a.get("uuid_cfdi") or None))
     # Bloqueo en orden estable: dos operadores sobre las mismas partidas nunca se traban entre sí.
@@ -713,11 +817,31 @@ def _validar_aplicaciones(crudas, lineas, devoluciones=()):
                           "La póliza de reclasificación devuelve al documento exactamente lo que la aplicación anterior tomó.")
     for d in documentos.values():
         pedido.setdefault(d.id, CERO)
+    pedido_o = {}
     for a in aplicaciones:
         d = documentos[a["documento_id"]]
         a["folio"] = d.folio
         if a["tercero_id"] is not None and a["tercero_id"] != d.tercero_id:
             raise Rechazo("C10", f"{d.folio} pertenece a otro tercero.", "Aplica el movimiento a un documento del mismo tercero.")
+        if d.total_original is None:
+            if a["original"] is not None:
+                raise Rechazo("C10", f"{d.folio} está en pesos: su aplicación no lleva importe original.", "Regenera la propuesta.")
+        else:
+            # F04FX.2 · liquidación: salen las unidades y, con ellas, su valor en libros. Lo demás es resultado cambiario.
+            if devoluciones or a["clase"] in ("cheque", "iva_cheque", "nota", "anticipo") or a["original"] is None or a["original"] <= 0:
+                raise Rechazo("C10", f"{d.folio} está en {d.moneda}: se liquida con un cobro o un pago que diga cuántas unidades cubre.",
+                              "Notas, anticipos, cheques y rectificaciones en moneda extranjera no están habilitados.")
+            disponible = d.insoluto_original - pedido_o.get(d.id, CERO)
+            if a["original"] > disponible:
+                raise Rechazo("C10", f"Saldo {d.moneda} {fm(disponible)} < {fm(a['original'])}; partida {d.folio}.",
+                              "El excedente se identifica como anticipo o saldo a favor, con soporte.")
+            if fecha is not None and d.id not in pedido_o:
+                _exigir_valuacion_previa(d, fecha)
+            libros = valor_en_libros(d.insoluto - pedido[d.id], disponible, a["original"])
+            if a["importe"] != libros:
+                raise Rechazo("C10", f"{d.moneda} {fm(a['original'])} de {d.folio} valen {fm(libros)} en libros, no {fm(a['importe'])}.",
+                              "La partida sale a su valor en libros; la diferencia contra lo pagado o cobrado es resultado cambiario (M34).")
+            pedido_o[d.id] = pedido_o.get(d.id, CERO) + a["original"]
         pedido[d.id] = pedido.get(d.id, CERO) + a["importe"]
         if d.insoluto - pedido[d.id] < 0:
             raise Rechazo("C10", f"Saldo {fm(d.insoluto - pedido[d.id] + a['importe'])} < {fm(a['importe'])}; partida {d.folio}.",
@@ -733,7 +857,8 @@ def _validar_aplicaciones(crudas, lineas, devoluciones=()):
 
 def _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas, iva_devuelto=CERO):
     """F03A.3 · Cada aplicación lleva su clase y su IVA: proporcional, y el remanente en la que liquida (DEC-41, RQ-41)."""
-    saldo = {d.id: d.insoluto for d in documentos.values()}
+    # F04FX · en un documento en moneda extranjera la proporción se mide en sus unidades; el IVA sigue en pesos históricos.
+    saldo = {d.id: (d.insoluto if d.total_original is None else d.insoluto_original) for d in documentos.values()}
     # El IVA de un cheque en tránsito ya está comprometido: no lo traslada otra aplicación (DEC-25).
     pendiente = {d.id: d.iva_pendiente - d.iva_en_transito for d in documentos.values()}
     por_tipo = {}
@@ -756,13 +881,14 @@ def _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas, iva_devuelto=
             a["layout_version"] = cheque.layout_version      # el mismo layout del cheque: el renglón completa aquella aplicación
             por_tipo[d.tipo] = por_tipo.get(d.tipo, CERO) + a["iva"]
             continue
-        esperado = iva_de_aplicacion(d.total, d.iva, saldo[d.id], pendiente[d.id], a["importe"])
+        base = a["importe"] if d.total_original is None else a["original"]
+        esperado = iva_de_aplicacion(d.total if d.total_original is None else d.total_original, d.iva, saldo[d.id], pendiente[d.id], base)
         if a["clase"] == "cheque":
             if a["iva"] not in (None, CERO):
                 raise Rechazo("C10", f"El cheque a {d.folio} no acredita IVA al entregarse: se acredita cuando el banco lo refleja (DEC-25).",
                               "Regenera la propuesta.")
             a["iva"], a["transito"] = CERO, esperado
-            saldo[d.id] -= a["importe"]
+            saldo[d.id] -= base
             pendiente[d.id] -= esperado
             continue
         if a["iva"] is None:
@@ -776,10 +902,10 @@ def _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas, iva_devuelto=
             if a["iva"] > pendiente[d.id]:
                 raise Rechazo("C10", f"El IVA de la aplicación a {d.folio} ({fm(a['iva'])}) excede el IVA pendiente del documento "
                                      f"({fm(pendiente[d.id])}) (RQ-41).", "Aclara con el contador: parte del IVA ya se trasladó.")
-            if a["importe"] == saldo[d.id] and a["iva"] != pendiente[d.id]:
+            if base == saldo[d.id] and a["iva"] != pendiente[d.id]:
                 raise Rechazo("C10", f"La aplicación liquida {d.folio}: debe llevar el IVA remanente, {fm(pendiente[d.id])} (DEC-41).",
                               "Regenera la propuesta.")
-        saldo[d.id] -= a["importe"]
+        saldo[d.id] -= base
         pendiente[d.id] -= a["iva"]
         if d.tipo in IVA_PENDIENTE:
             por_tipo[d.tipo] = por_tipo.get(d.tipo, CERO) + a["iva"]
@@ -830,20 +956,33 @@ def _cartera_de_la_contrapartida(original):
             continue
         acreditado = (a.clase == "cheque" and Aplicacion.objects.filter(documento=d, mov_id=a.mov_id, clase="iva_cheque",
                                                                          reversiones__isnull=True).exists())
-        if a.clase == "cancelacion" or d.insoluto + a.importe > d.total or acreditado:
+        if d.total_original is None:
+            excede = d.insoluto + a.importe > d.total
+        else:
+            # F04FX · si la partida se valuó después de esta aplicación, su valor en libros ya no es el que salió.
+            excede = (a.importe_original is None or d.insoluto_original + a.importe_original > d.total_original
+                      or Valuacion.objects.filter(documento=d, fecha__gte=a.fecha_efecto, revertida_por__isnull=True).exists())
+        if a.clase == "cancelacion" or excede or acreditado:
             raise Rechazo("C10", f"La aplicación de {original.folio} a {d.folio} ya no se puede devolver: el documento cambió después.",
                           "Revisa el estado de cuenta del tercero y corrige con una póliza del contador.")
         efectos.append(dict(documento_id=d.id, folio=d.folio, importe=-a.importe, iva=-a.iva_trasladado, clase="reversion", revierte_a=a.id,
-                            transito=-a.iva_transito))
+                            transito=-a.iva_transito, original=-a.importe_original if a.importe_original is not None else None))
         d.insoluto += a.importe
+        if a.importe_original is not None:
+            d.insoluto_original += a.importe_original
     for d in altas:
         vivas = (Aplicacion.objects.filter(documento=d).exclude(clase__in=("reversion", "rectificacion")).exclude(reversiones__isnull=False)
                  .exclude(poliza=original))
-        if d.insoluto != d.total or vivas.exists():
-            raise Rechazo("C10", f"{d.folio} tiene aplicaciones vigentes (saldo {fm(d.insoluto)} de {fm(d.total)}): "
+        valuado = d.total_original is not None and (d.insoluto_original != d.total_original
+                                                    or Valuacion.objects.filter(documento=d, revertida_por__isnull=True).exists())
+        if d.insoluto != d.total or vivas.exists() or valuado:
+            fx = d.total_original is not None
+            raise Rechazo("C10", f"{d.folio} tiene aplicaciones{' o valuaciones' if fx else ''} vigentes (saldo {fm(d.insoluto)} de {fm(d.total)}): "
                                  f"{original.folio} no se revierte mientras existan.",
-                          "Revierte primero sus cobros, pagos, notas o anticipos aplicados.")
-        efectos.append(dict(documento_id=d.id, folio=d.folio, importe=d.insoluto, iva=d.iva_pendiente, clase="cancelacion", revierte_a=None))
+                          "Revierte primero sus cobros, pagos, notas, anticipos aplicados o su valuación." if fx
+                          else "Revierte primero sus cobros, pagos, notas o anticipos aplicados.")
+        efectos.append(dict(documento_id=d.id, folio=d.folio, importe=d.insoluto, iva=d.iva_pendiente, clase="cancelacion", revierte_a=None,
+                            original=d.insoluto_original))
     return efectos
 
 
@@ -864,6 +1003,101 @@ def _verificar_control_de_cartera(c, lineas, altas, aplicaciones, revertidas):
                           "Cada movimiento en la subcuenta de un tercero nace con un documento o se aplica contra uno.")
 
 
+# ── F04FX.3 · Valuación de cierre (M34 · DEC-37 · B-26) ─────────────────────────────────────────────────
+def unidades_y_libros(cuenta, hasta):
+    """Unidades originales y pesos en libros de una cuenta en moneda extranjera a una fecha (debe − haber)."""
+    with connection.cursor() as c:
+        c.execute("SELECT coalesce(sum(CASE WHEN l.debe > 0 THEN l.importe_original ELSE -l.importe_original END), 0), "
+                  "coalesce(sum(l.debe - l.haber), 0) FROM poliza_linea l JOIN poliza p ON p.id = l.poliza_id "
+                  "WHERE l.cuenta = %s AND p.fecha_economica <= %s", [cuenta, hasta])
+        return c.fetchone()
+
+
+def _validar_valuaciones(crudas, tipo, fecha, per, lineas, es_contrapartida):
+    """Cada partida monetaria en moneda extranjera queda a unidades × tipo de cierre; la diferencia va a resultados (NIF B-15).
+    Única por partida y mes: repetirla no produce otra póliza. La reserva al contador la da el tipo «valuación» (C12)."""
+    if not crudas:
+        return []
+    if tipo != "valuacion" or es_contrapartida:
+        raise Rechazo("C10", "Sólo una póliza de valuación valúa partidas en moneda extranjera.", "Prepárala desde «Valuación».")
+    from . import parametros
+    registro = actual().empresa.moneda_registro
+    politica = "con_reversion" if parametros.entero("valuacion.con_reversion", fecha) == 1 else "sin_reversion"
+    resultado = {f.funcion: f.cuenta_id for f in CuentaFuncion.objects.filter(funcion__in=("cambiaria.perdida", "cambiaria.utilidad"))}
+    if len(resultado) != 2:
+        raise Rechazo("C10", "Faltan las cuentas de función del resultado cambiario (pérdida y utilidad).",
+                      "El contador habilita la moneda extranjera de la empresa.")
+    valuaciones, partidas = [], set()
+    for v in crudas:
+        unidades = _importe(v.get("unidades"), "las unidades de la valuación", codigo="C10")
+        tc = _importe(v.get("tipo_cambio"), "el tipo de cierre", decimales=6, codigo="C08")
+        dif = _decimal_estricto(v.get("diferencia")) if v.get("diferencia") not in (None, "") else None
+        doc_id = v.get("documento_id")
+        if doc_id is not None:
+            d = DocumentoCartera.objects.select_for_update().filter(pk=doc_id if str(doc_id).isdigit() else 0).first()
+            if d is None or d.total_original is None:
+                raise Rechazo("C10", "La partida que se quiere valuar no es un documento en moneda extranjera de esta empresa.", "Regenera la propuesta.")
+            cuenta, moneda, ref, signo = d.cuenta_id, d.moneda, d.folio, TIPOS_DOCUMENTO[d.tipo][3]
+            u, libros = d.insoluto_original, d.insoluto
+            if d.fecha > fecha or Aplicacion.objects.filter(documento=d, fecha_efecto__gt=fecha).exists():
+                raise Rechazo("C10", f"{d.folio} tiene movimientos posteriores al {fecha:%d/%m/%Y}: ya no se valúa a esa fecha.",
+                              "La valuación de cierre se valida antes de liquidar la partida en el mes siguiente (DEC-37).")
+            repetida = Valuacion.objects.filter(documento=d, periodo=per, revertida_por__isnull=True).select_related("poliza").first()
+            suyas = [l for l in lineas if l["cuenta"] == cuenta and l["documento"] == d.folio]
+        else:
+            try:
+                cta = Cuenta.objects.filter(codigo=normalizar_codigo(v.get("cuenta"))).first()
+            except ErrorCatalogo:
+                cta = None
+            if cta is None or cta.moneda == registro or not cta.afectable or TerceroRol.objects.filter(subcuenta=cta).exists():
+                raise Rechazo("C10", "La cuenta que se quiere valuar no es una cuenta de efectivo en moneda extranjera.", "Regenera la propuesta.")
+            cuenta, moneda, ref, signo = cta.codigo, cta.moneda, cta.codigo, 1 if cta.naturaleza == "deudora" else -1
+            u, libros = (x * signo for x in unidades_y_libros(cuenta, fecha))
+            repetida = Valuacion.objects.filter(documento__isnull=True, cuenta=cta, periodo=per, revertida_por__isnull=True).select_related("poliza").first()
+            suyas = [l for l in lineas if l["cuenta"] == cuenta]
+        if repetida is not None:
+            raise Rechazo("C05", f"{ref} ya está valuada en {nombre_periodo(per)}: {repetida.poliza.folio}.",
+                          "La valuación es única por partida y mes: repetirla no genera otra póliza.")
+        if u <= 0 or unidades != u:
+            raise Rechazo("C10", f"{ref} tiene {moneda} {fm(u)} al {fecha:%d/%m/%Y}; la valuación dice {moneda} {fm(unidades)}.",
+                          "Recarga la valuación: la partida cambió.")
+        publicado = TipoCambio.objects.filter(moneda=moneda, finalidad="contable", fecha=fecha, estado="vigente").first()
+        if publicado is None or publicado.valor != tc:
+            raise Rechazo("C08", f"El tipo de cierre de {moneda} al {fecha:%d/%m/%Y} "
+                                 + ("no está registrado." if publicado is None else f"es {publicado.valor} ({publicado.fuente}), no {tc}."),
+                          "El contador registra el tipo de cierre con su fuente y sus fechas (RQ-35).")
+        valuado = (u * tc).quantize(CENT, ROUND_HALF_UP)
+        if dif is None or dif != valuado - libros or dif == 0:
+            raise Rechazo("C10", f"Valuación de {ref}: {moneda} {fm(u)} × {tc} = {fm(valuado)}; en libros {fm(libros)}; "
+                                 f"la diferencia es {fm(valuado - libros)}.", "Recarga la valuación.")
+        neto = sum((l["debe"] - l["haber"] for l in suyas), CERO)
+        if neto != dif * signo or any(l["importe_original"] is not None for l in suyas):
+            raise Rechazo("C10", f"La valuación de {ref} mueve {fm(dif)} en pesos en {cuenta}, sin unidades; la póliza trae {fm(neto * signo)}.",
+                          "Regenera la propuesta.")
+        partidas.add(cuenta)
+        valuaciones.append(dict(documento_id=d.id if doc_id is not None else None, cuenta=cuenta, moneda=moneda, unidades=u, valor_libros=libros, tipo_cambio=tc,
+                                tipo_cambio_id=publicado.id, valor_valuado=valuado, diferencia=dif, politica=politica, referencia=ref))
+    for l in lineas:
+        if l["cuenta"] not in partidas and l["cuenta"] not in resultado.values():
+            raise Rechazo("C10", f"Una valuación sólo mueve la partida valuada y el resultado cambiario, no {l['cuenta']}.", "Regenera la propuesta.")
+    return valuaciones
+
+
+def _valuaciones_de_la_contrapartida(original):
+    """DEC-37 con reversión: la contrapartida de una valuación devuelve la partida a su valor anterior, si nada la tocó después."""
+    if original is None:
+        return []
+    vals = list(Valuacion.objects.select_for_update().filter(poliza=original, revertida_por__isnull=True).order_by("id"))
+    for v in vals:
+        if v.documento_id is None:
+            continue
+        d = DocumentoCartera.objects.select_for_update().get(pk=v.documento_id)
+        if (d.insoluto, d.insoluto_original) != (v.valor_valuado, v.unidades) or Aplicacion.objects.filter(documento=d, fecha_efecto__gt=v.fecha).exists():
+            raise Rechazo("C10", f"{d.folio} cambió después de su valuación: {original.folio} ya no se revierte.",
+                          "La reversión de la valuación se registra el día 1, antes de liquidar la partida.")
+    return vals
+
+
 # ── C11 ─────────────────────────────────────────────────────────────────────────────────────────────────
 def _validar_contra_layout(aplicaciones, lineas=(), rect=None, es_contrapartida=False):
     """RQ-29 · la aplicación es idéntica al layout confirmado vigente; DEC-32 · el hecho bancario lo gobierna el original."""
@@ -878,7 +1112,9 @@ def _validar_contra_layout(aplicaciones, lineas=(), rect=None, es_contrapartida=
             raise Rechazo("C11", f"El movimiento {mov_id} no tiene layout confirmado.", "Confirma el layout antes de validar.")
         renglones = [(x.documento_id, x.importe, x.documento.folio) for x in lay.aplicaciones.select_related("documento")
                      if x.documento_id is not None]
-        if sorted((d, i) for d, i, _ in renglones) != sorted((a["documento_id"], a["importe"]) for a in apls):
+        # F04FX · el layout dice cuántas unidades de cada factura cubre el movimiento (la moneda del documento).
+        if sorted((d, i) for d, i, _ in renglones) != sorted((a["documento_id"], a["importe"] if a.get("original") is None else a["original"])
+                                                              for a in apls):
             dice = " · ".join(f"{folio} por {fm(importe)}" for _, importe, folio in renglones) or "no se aplica a documentos"
             raise Rechazo("C11", f"No coincide con el layout v{lay.version}: {dice}.",
                           "Corrige la propuesta o solicita una nueva versión del layout.")
@@ -891,12 +1127,14 @@ def _validar_contra_layout(aplicaciones, lineas=(), rect=None, es_contrapartida=
     referencias = {l["documento"] for l in lineas if l["documento"]} | set(por_movimiento)
     if rect is not None:
         referencias.add(rect.mov_id)
-    hechos = [(m.mov_id, m.cuenta_bancaria.cuenta_id, m.abono - m.cargo, m.cuenta_bancaria.alias, "el original bancario", True)
+    hechos = [(m.mov_id, m.cuenta_bancaria.cuenta_id, m.abono - m.cargo, m.cuenta_bancaria.alias, "el original bancario", True,
+               m.cuenta_bancaria.moneda)
               for m in MovimientoBancario.objects.filter(mov_id__in=referencias).select_related("cuenta_bancaria")]
     hechos += [(t.clave, t.cuenta_bancaria.cuenta_id, t.importe if t.tipo == "deposito" else -t.importe, t.cuenta_bancaria.alias,
-                "la partida en tránsito", t.movimiento_id is not None)
+                "la partida en tránsito", t.movimiento_id is not None, t.cuenta_bancaria.moneda)
                for t in PartidaTransito.objects.filter(clave__in=referencias).select_related("cuenta_bancaria")]
-    for clave, cuenta, neto, alias, origen, en_el_banco in hechos:
+    registro = actual().empresa.moneda_registro
+    for clave, cuenta, neto, alias, origen, en_el_banco, moneda_banco in hechos:
         suyas = [l for l in lineas if l["cuenta"] == cuenta and l["documento"] == clave]
         if es_contrapartida and suyas:
             # Lo que el banco ya trae no se deshace con una contrapartida: se corrige a qué corresponde (A36). Un cheque o un
@@ -913,7 +1151,11 @@ def _validar_contra_layout(aplicaciones, lineas=(), rect=None, es_contrapartida=
             continue
         if not suyas and clave not in por_movimiento:
             continue                                  # la referencia es de otra cuenta (p. ej. el folio de un documento)
-        registrado = sum((l["debe"] - l["haber"] for l in suyas), CERO)
+        if moneda_banco == registro:
+            registrado = sum((l["debe"] - l["haber"] for l in suyas), CERO)
+        else:
+            # Cuenta en moneda extranjera: el banco dice unidades; la póliza las trae como importe original de su línea.
+            registrado = sum(((l["importe_original"] or CERO) * (1 if l["debe"] > 0 else -1) for l in suyas), CERO)
         if registrado != neto:
             raise Rechazo("C11", f"No coincide con {origen}: {clave} es un {'abono' if neto > 0 else 'cargo'} de {fm(abs(neto))} en {alias} "
                                  f"y la póliza registra {fm(registrado)} en {cuenta} (DEC-32).",

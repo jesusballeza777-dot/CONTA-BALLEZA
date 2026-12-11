@@ -203,9 +203,12 @@ class Comprobaciones(Nucleo, TestCase):
             self.assertRechazo("C08", None, self.pol(usd(importe_original="100.00", tipo_cambio="17.1234567", tc_fuente="FIX")))
             self.assertRechazo("C08", None, self.pol([linea(RENTA, debe="10.00", moneda="EUR"), linea(BANCO, haber="10.00")]))
             self.assertRechazo("C08", None, self.pol([linea(RENTA, debe="10.00", tipo_cambio="1"), linea(BANCO, haber="10.00")]))  # MXN con tipo
-            r = self.val(self.pol(usd(importe_original="100.00", tipo_cambio="17.250000", tc_fuente="FIX")))
+            # F04FX · «FIX» es el tipo publicado y vive en la tabla con su fuente y sus fechas (RQ-35): sin registro, la línea espera.
+            self.assertRechazo("C08", "Línea en USD sin tipo de cambio: no hay tipo contable registrado para el 05/12/2026.",
+                               self.pol(usd(importe_original="100.00", tipo_cambio="17.250000", tc_fuente="FIX")))
+            r = self.val(self.pol(usd(importe_original="100.00", tipo_cambio="17.250000", tc_fuente="pactado")))
             l = PolizaLinea.objects.get(poliza_id=r.poliza_id, cuenta_id=BANCO_USD)
-            self.assertEqual((l.moneda, l.importe_original, l.tipo_cambio, l.tc_fuente, l.debe), ("USD", D("100.00"), D("17.250000"), "FIX", D("1725.00")))
+            self.assertEqual((l.moneda, l.importe_original, l.tipo_cambio, l.tc_fuente, l.debe), ("USD", D("100.00"), D("17.250000"), "pactado", D("1725.00")))
             # Redondeo a dos decimales: 33.33 × 17.123456 = 570.7248… → 570.72
             p = self.pol([linea(BANCO_USD, debe="570.72", moneda="USD", importe_original="33.33", tipo_cambio="17.123456", tc_fuente="banco"),
                           linea(CAPITAL, haber="570.72")])

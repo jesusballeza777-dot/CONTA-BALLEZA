@@ -297,7 +297,8 @@ def identificar(request, rfc, periodo, mov_pk):
             elif nat == "prestamo":
                 clave = P.get("prestamo") or clave
             r = bancos.identificar(m, nat, aplicaciones=aplicaciones, desglose=desglose, clave=clave, evidencia=evidencia, origen=origen,
-                                   nota=P.get("nota", ""))
+                                   nota=P.get("nota", ""), tc=(P.get("tc") or "").strip().replace(",", "") or None,
+                                   tc_fuente=P.get("tc_fuente") or None)
     except ErrorBanco as e:
         _error(request, e)
         return destino

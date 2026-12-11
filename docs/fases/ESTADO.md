@@ -10,8 +10,9 @@
 | F03 · Propuestas y clasificación | ✅ Terminada (11/12/2026) | `make test`: 267 pruebas en verde (234 anteriores + 33 nuevas) · `make demo-f03`: 39 de 39 comprobaciones · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | F03A · Cartera: cuentas por cobrar y por pagar | ✅ Terminada (11/12/2026) | `make test`: 300 pruebas en verde (267 anteriores + 33 nuevas) · `make demo-f03a`: 55 de 55 comprobaciones · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | F04 · Bancos, layout, rectificación y conciliación | ✅ Terminada (11/12/2026) | `make test`: 348 pruebas en verde (300 anteriores + 48 nuevas) · `make demo-f04`: 45 de 45 comprobaciones · `make demo-f03a`: 55 de 55 · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
-| F04FX · Dólares | ⏳ Siguiente | — |
-| F05 … F12 | Pendientes | — |
+| F04FX · Dólares | ✅ Terminada (11/12/2026) | `make test`: 379 pruebas en verde (348 anteriores + 31 nuevas) · `make demo-f04fx`: 35 de 35 comprobaciones · `make demo-f04`: 45 de 45 · `make demo-f03a`: 55 de 55 · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
+| F05 · Reportes operativos | ⏳ Siguiente | — |
+| F06 … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -603,3 +604,103 @@ o `libro/tests/test_auditoria.py` (27).
 - `cuenta_bancaria.moneda` existe y el adaptador rechaza renglones en otra moneda (`BAN-MONEDA`); el contrato del layout ya trae
   `moneda_doc` y `equivalencia`, que hoy no se usan.
 - La valuación de cierre debe pasar por `contabilizar()` y ser idempotente; el permiso es del contador.
+
+## F04FX · Qué quedó construido
+- **F04FX.1 · Tipos de cambio (RQ-35, N-11, N-17).** `0009_dolares.sql` crea `tipo_cambio`: moneda, **finalidad** (contable o
+  fiscal), **tres fechas** (determinación, publicación y uso), valor `NUMERIC(18,6)`, **fuente** (FIX para lo contable, DOF para
+  lo fiscal), dónde consta y quién lo registró. Un tipo no se edita: el nuevo **sustituye** al anterior con motivo (un disparador
+  lo impide incluso al dueño de la base) y repetir el mismo registro son 0 efectos. El contable lo registra el contador; el
+  fiscal, el fiscalista o el contador. Una fecha futura no tiene tipo (`TC-FECHA`) y en día inhábil el contador dice de qué día
+  hábil es el que se usa. `contabilizar()` exige que una línea «FIX» lleve el tipo registrado para la fecha de la póliza: sin
+  registro, o con otro valor, **C08**. «banco» y «pactado» siguen viajando en la línea con su evidencia.
+- **Habilitar la moneda.** `dolares.habilitar_moneda("USD")` (contador) crea las cuentas de control **por tercero y moneda**
+  (105-02 «Clientes USD», 201-02 «Proveedores USD») y las cuentas de función `cambiaria.perdida` (701-01) y `cambiaria.utilidad`
+  (702-01). El tercero que ya existe en pesos recibe **otra** subcuenta para sus dólares. Sin habilitar, la propuesta espera.
+- **Reconocimiento.** Un CFDI en dólares se prepara en su moneda y se convierte al **tipo contable de su fecha**; cada línea
+  conserva unidades, tipo y fuente. El `TipoCambio` del XML es dato, no fuente. `documento_cartera` guarda `total_original` e
+  `insoluto_original` y `aplicacion`, `importe_original`: el saldo se ve en dólares y en pesos.
+- **F04FX.2 · Liquidación.** El layout guarda el tipo del movimiento. Banco en pesos pagando o cobrando facturas en dólares: el
+  layout dice cuántos dólares cubre y el tipo es el implícito del banco (pesos ÷ dólares, fuente «banco»). Banco en dólares: el
+  tipo registrado del día o el que aplicó el banco. La partida sale a su **valor en libros** (porción de unidades, fuente
+  «libros»); la diferencia contra los pesos del movimiento es pérdida o utilidad **realizada** (701/702). El IVA se traslada en
+  pesos históricos, proporcional a las unidades (DEC-41). `contabilizar()` rechaza (C10) una aplicación a un documento en dólares
+  sin unidades o que no salga a su valor en libros, y C11 compara el layout en unidades.
+- **F04FX.3 · Valuación de cierre (DEC-37, B-26).** `valuacion` guarda por partida y mes: unidades, valor en libros, tipo de
+  cierre (con su registro), valor valuado, diferencia, política y póliza. La póliza es de tipo «valuación» (reservada al contador,
+  **C12**), fechada el último día del mes; **una partida = una decisión** con la huella de lo que vio. Es **única por partida y
+  mes**: repetirla devuelve la misma póliza (0 nuevas) y un segundo intento con otra clave es C05. Sin tipo de cierre no hay
+  valuación («sin datos»). Política por empresa con fuente y vigencia (`valuacion.con_reversion`): **sin reversión** por omisión
+  —el mes siguiente parte del valor valuado y no se liquida una partida del mes anterior sin valuar (C08/C10)— o **con reversión
+  el día 1**, que el contador valida como contrapartida enlazada; las dos dan el mismo resultado acumulado.
+- **F04FX.4 · Banco en dólares y flujo (NIF B-2).** La cuenta bancaria en USD se lee, se identifica y se **concilia en dólares**;
+  su valuación es una partida más. `dolares.flujo_de_efectivo()` clasifica cada póliza de efectivo por su contrapartida
+  (operación, inversión, financiamiento) y deja la valuación del efectivo en su propio renglón: **«efecto por cambios en el valor
+  del efectivo»**. El final coincide con el efectivo en libros.
+- **Contable ≠ fiscal (N-12).** `dolares.papel_fiscal()` muestra, por cada cobro o pago en dólares, el IVA que los libros
+  trasladaron y el que resulta con el tipo del DOF aplicable (art. 20 CFF). No genera pólizas; donde falta el tipo fiscal, lo dice.
+- **Pantallas.** `/e/<RFC>/<AAAA-MM>/dolares/` (desde Bancos): valuación partida por partida como B-26, política vigente,
+  tipos de cambio con sus tres fechas, flujo y papel fiscal. La ficha de «Por validar» muestra por línea
+  `USD 580.00 × 17.10 (FIX publicado)` o «sin tipo de cambio». El movimiento de una cuenta en dólares pide su tipo y fuente.
+- **Escenarios.** `libro/escenario_fx.py` recorre USD-01 y P3 por el camino real; lo usan las pruebas y `make demo-f04fx`.
+
+## F04FX · Cifras de aceptación obtenidas (laboratorio USD-01, P3 y F3)
+| Cifra | Esperado | Obtenido |
+|---|---|---|
+| USD-01 · pago de USD 600 con 10,440.00 | pérdida realizada 240.00; pasivo 6,800.00 = USD 400 | 240.00 · 6,800.00 · USD 400.00 |
+| USD-01 · valuación 31/12 a 17.70 | pérdida 280.00; pasivo 7,080.00 | VA-01 · 280.00 · 7,080.00 |
+| USD-01 · valuación repetida | 0 pólizas | 0 pólizas (misma VA-01) |
+| USD-01 · auxiliar valida la valuación | C12 | C12 |
+| USD-01 · enero, USD 400 con 7,020.00 | utilidad 60.00; pasivo 0.00 | 60.00 · 0.00 MXN · 0.00 USD |
+| USD-01 · invariante | 240 + 280 − 60 = 460.00 = (10,440 + 7,020) − 17,000 | 460.00 |
+| USD-01 con reversión (DEC-37) | neto de enero 60.00; acumulado 460.00 | reversión 280.00, pérdida 220.00 → +60.00 · 460.00 |
+| F3 · compra USD del 01/01 sin tipo | propuesta pendiente, C08 | «Pendiente: falta tipo de cambio…» · C08 |
+| P3 · I-01 cobro USD 5,800 a 17.50 | banco 101,500.00; cliente 99,760.00; utilidad 1,740.00; IVA 13,760.00 | igual, línea por línea |
+| P3 · I-02 cobro en pesos 40,832.00 | utilidad 464.00; IVA 5,568.00 | 464.00 · 5,568.00 |
+| P3 · valuaciones 31/01 a 17.70 | V-301 +2,900.00 · C-301 −261.00 · banco USD +4,103.20 | VA-01 · VA-02 · VA-03, iguales |
+| P3 · banco en dólares | USD 9,408 → 166,521.60 | 9,408.00 · 166,521.60 |
+| P3 · banco en pesos | 217,632.00 | 217,632.00 |
+| P3 · resultado de enero | 204,974.53 | 204,974.53 |
+| P3 · flujo | operación 115,050.40 · inversión (20,000.00) · efecto cambiario 4,103.20 | 115,050.40 · (20,000.00) · 4,103.20 |
+| P3 · IVA al tipo fiscal | USD 800 × 17.50 − 13,760.00 = 240.00 | 14,000.00 − 13,760.00 = 240.00 |
+| P3 · febrero | I-03 pérdida 1,450.00 · E-03 utilidad 58.00 · todo liquidado · submayores = mayor | igual; RQ-19 sin diferencias |
+
+## F04FX · Pruebas nuevas (31, en `libro/tests/test_dolares.py`)
+- **USD01 (7):** reconocimiento con tres fechas; pago parcial 240.00; valuación 280.00 reservada (C12), con huella y única (0
+  pólizas, C05); enero 60.00, pasivo 0.00 e invariante 460.00; enero no liquida sin valuar (C08 sin tipo de cierre, C10 sin
+  valuación); C08 de la línea «FIX» contra el tipo registrado; C10 de aplicaciones sin unidades o fuera del valor en libros.
+- **USD01ConReversion (2):** reversión el día 1, mismo neto, repetirla 0 pólizas; sin política no hay reversión (`VAL-POLITICA`).
+- **Tipos (4):** habilitar la moneda (contador, idempotente, por empresa); tres fechas, fuente y finalidad con permisos por rol;
+  fechas y datos inválidos (futuro, inhábil, float, siete decimales); sustitución con motivo y barreras de la base.
+- **F3 (3):** compra del 01/01 sin tipo → pendiente y C08, y deja de esperar al registrar el tipo; subcuenta aparte en dólares
+  para un tercero que ya existe en pesos; empresa sin dólares habilitados.
+- **P3Enero (14):** reconocimiento de V-301, C-301 y V-302; banco en dólares; cobros a valor en libros con IVA histórico; tres
+  valuaciones, tres decisiones; cifras de enero; flujo con efecto cambiario; conciliación en unidades; papel fiscal; reglas del
+  layout en moneda extranjera; pantallas (dólares, permisos, valuar una partida, movimiento en dólares) y barreras de la base.
+- **P3Febrero (1):** liquidación desde el valor valuado, todo en cero, submayores = mayor.
+- **Pruebas anteriores ajustadas a propósito (5):** `test_c08_moneda_extranjera_con_tipo_de_cambio_y_fuente`,
+  `test_c08_una_cuenta_en_dolares_no_recibe_una_linea_en_pesos`, `test_la_contrapartida_en_moneda_extranjera_es_espejo…` y
+  `test_moneda_extranjera_desde_la_captura` usaban la fuente «FIX» sin tipo registrado: ahora eso es C08 (RQ-35), así que usan
+  «pactado» o «banco» y comprueban además el rechazo nuevo. `test_comprobante_en_dolares_y_con_retenciones_quedan_pendientes`
+  esperaba «llega con la fase F04FX»: ahora espera «Pendiente: falta tipo de cambio… (C08)». Ninguna cifra aceptada cambió.
+
+## F04FX · Lo que quedó fuera y por qué
+- **Notas de crédito, anticipos, cheques y rectificaciones en moneda extranjera**: la propuesta automática se detiene con su
+  motivo («los registra el contador») y `contabilizar()` las rechaza con C10; el laboratorio de esta fase no las pide.
+- **Traspasos y compraventa de divisas entre cuentas propias, caja y préstamos en dólares**: el layout los rechaza (`LAY-MONEDA`).
+- **Banco en dólares pagando facturas en pesos** y **un mismo movimiento con facturas de dos monedas**: no admitidos.
+- **REP en dólares**: el complemento de pagos se sigue leyendo en pesos; la conciliación del REP con equivalencia es posterior.
+- **Puente libros–fiscal** (F06/F09): el papel fiscal sólo muestra la diferencia de IVA; la fluctuación fiscal acumulable o
+  deducible y el ajuste de la declaración no se calculan aquí.
+- **Estado de flujo completo** (F07): aquí está la clasificación directa con el renglón cambiario; el estado formal llega con Reportes.
+- **Otras monedas**: el mecanismo es por moneda, pero sólo se probó y habilitó USD.
+- **Valuación con diferencia cero**: no genera póliza ni registro («Sin diferencia»).
+- **Cierre sin valuar**: el cierre del periodo todavía no exige que toda partida en dólares esté valuada (lista de cierre, F07);
+  lo que sí se impide ya es liquidar en el mes siguiente una partida del mes anterior sin valuar.
+- **Consulta automática del FIX**: no hay conexión a Banxico ni al DOF; el tipo lo registra una persona con su fuente.
+- **Exposición en la cola**: una propuesta en dólares ordena por el total del comprobante en su moneda (la lista lo marca «USD»); no se convierte a pesos para ordenar.
+
+## Notas para F05
+- `dolares.flujo_de_efectivo(desde, hasta)` ya separa el efecto cambiario; el estado de flujo de F07 debe reutilizarlo.
+- Los saldos en moneda extranjera salen de `contabilidad.unidades_y_libros(cuenta, hasta)` y de `documento_cartera.insoluto_original`;
+  los reportes por tercero deben mostrar unidades y pesos.
+- La columna de sucursal existe en las líneas; las consultas por sucursal siguen pendientes (F05).

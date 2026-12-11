@@ -83,6 +83,8 @@ PRIVILEGIOS = {
     "arqueo_caja": "SELECT, INSERT",
     "prestamo": "SELECT, INSERT",
     "prestamo_pago": "SELECT, INSERT",
+    # F04FX · tipos de cambio con fuente, fechas y finalidad. La valuación la escribe sólo el servicio contable.
+    "tipo_cambio": "SELECT, INSERT, UPDATE",           # UPDATE sólo sustituye (lo vigila su disparador)
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
@@ -99,6 +101,7 @@ PRIVILEGIOS_SERVICIO = {
     "bitacora": "SELECT, INSERT",
     "propuesta": "SELECT, UPDATE",          # sólo para marcarla validada junto con su póliza
     "rectificacion": "SELECT, UPDATE",      # F04 · DEC-31: el servicio aprueba la rectificación junto con su efecto en el submayor
+    "valuacion": "SELECT, INSERT, UPDATE",  # F04FX · la valuación nace con su póliza; UPDATE sólo la marca revertida
 }
 
 

@@ -46,6 +46,10 @@ PERMISOS = {
     "revisar_conciliacion": {"contador"},
     "mantener_bancos": {"contador"},           # cuentas bancarias, mapeos, fondos de caja y préstamos
     "operar_caja": {"auxiliar", "contador"},   # vales y arqueo
+    # F04FX · dólares: el tipo contable lo registra el contador; el fiscal (art. 20 CFF), el fiscalista o el contador.
+    "definir_tipo_cambio": {"contador"},
+    "definir_tipo_fiscal": {"contador", "fiscalista"},
+    "habilitar_moneda": {"contador"},
 }
 
 # Quién puede entrar según el estado de la empresa.

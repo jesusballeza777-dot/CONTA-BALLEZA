@@ -122,7 +122,7 @@ class NucleoAuditado(Nucleo, TestCase):
         with self.ctx():
             e = self.assertRechazo("C08", None, self.pol([linea(BANCO_USD, debe="100.00"), linea(CAPITAL, haber="100.00")]))
             self.assertEqual(e.mensaje, f"La cuenta {BANCO_USD} se lleva en USD: la línea 1 viene en MXN.")
-            self.val(self.pol([linea(BANCO_USD, debe="171.00", moneda="USD", importe_original="10.00", tipo_cambio="17.1", tc_fuente="FIX"),
+            self.val(self.pol([linea(BANCO_USD, debe="171.00", moneda="USD", importe_original="10.00", tipo_cambio="17.1", tc_fuente="pactado"),
                                linea(CAPITAL, haber="171.00")]))
         with self.assertRaisesMessage(DatabaseError, "ya tiene movimientos"), transaction.atomic():
             sql_dueno(self.a, "UPDATE @.cuenta SET moneda = 'MXN' WHERE codigo = %s", [BANCO_USD])
@@ -155,7 +155,7 @@ class NucleoAuditado(Nucleo, TestCase):
 
     def test_la_contrapartida_en_moneda_extranjera_es_espejo_tambien_en_su_valuacion(self):
         with self.ctx(rol="contador"):
-            usd = dict(moneda="USD", importe_original="100.00", tipo_cambio="17.250000", tc_fuente="FIX")
+            usd = dict(moneda="USD", importe_original="100.00", tipo_cambio="17.250000", tc_fuente="pactado")
             r = self.val(self.pol([linea(BANCO_USD, debe="1725.00", **usd), linea(CAPITAL, haber="1725.00")]))
             original = Poliza.objects.get(pk=r.poliza_id)
             p = proponer_contrapartida(original, date(2026, 12, 6), "Error")

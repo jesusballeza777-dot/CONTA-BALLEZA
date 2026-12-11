@@ -49,3 +49,31 @@ def naturaleza(clave):
     """Clave de la naturaleza de un movimiento bancario → su nombre (contrato §8.1)."""
     from libro.bancos import NATURALEZAS
     return NATURALEZAS.get(clave, clave or "")
+
+
+# ── F04FX · dólares
+@register.filter
+def tc(v):
+    """Tipo de cambio con al menos dos decimales y sin ceros de relleno: 17.700000 → 17.70."""
+    if v in (None, ""):
+        return ""
+    texto = format(Decimal(v).normalize(), "f")
+    entero, _, dec = texto.partition(".")
+    return f"{entero}.{dec.ljust(2, '0')}"
+
+
+@register.filter
+def fuente_tc(clave):
+    return {"FIX": "FIX publicado", "DOF": "DOF", "banco": "banco", "pactado": "pactado", "libros": "valor en libros"}.get(clave, clave or "")
+
+
+@register.filter
+def contable(v):
+    """Importe con signo al estilo contable: los negativos entre paréntesis."""
+    return dinero(v)
+
+
+@register.filter
+def abs_dinero(v):
+    d = _d(v)
+    return "" if d is None else dinero(abs(d))

@@ -173,10 +173,6 @@ def _provision_venta(doc):
     evento = dict(tipo="PROVISION", origen=str(doc.uuid), version=1, referencia=doc.referencia)
     base = dict(evidencia=f"CFDI {doc.uuid}", fuente_id=doc.fuente_id)
 
-    if doc.moneda != empresa.moneda_registro:
-        return (propuesta("diario", doc.fecha_economica.isoformat(), concepto, evento, [], **base),
-                f"Comprobante en {doc.moneda}: la provisión en moneda extranjera llega con la fase F04FX.", REGLA_VENTA)
-
     # Cliente: la subcuenta del tercero es la cuenta de control de su documento (RQ-19).
     cuenta_cliente, tercero_id = None, None
     rol = TerceroRol.objects.filter(tercero=tercero, rol="cliente", moneda=doc.moneda).first() if tercero else None
@@ -229,8 +225,21 @@ def _provision_venta(doc):
         altas.append(dict(tipo="CXC", folio=folio, tercero_id=tercero_id, cuenta=cuenta_cliente, total=_dos(doc.total),
                           moneda=doc.moneda, uuid_cfdi=str(doc.uuid), **_ejes(doc, pendientes)))
     regla = "N1 · " + REGLA_VENTA + "".join(f" · {f.funcion} v{f.version}" for f in usadas)
-    return (propuesta("diario", doc.fecha_economica.isoformat(), concepto, evento, lineas, altas=altas, **base),
-            " ".join(pendientes), regla)
+    contenido = propuesta("diario", doc.fecha_economica.isoformat(), concepto, evento, lineas, altas=altas, **base)
+    return (*_en_pesos(contenido, doc, pendientes, empresa), regla)
+
+
+def _en_pesos(contenido, doc, pendientes, empresa):
+    """F04FX · Un CFDI en moneda extranjera se reconoce al tipo contable de su fecha: cada línea conserva sus unidades.
+    Sin tipo registrado la propuesta espera («Pendiente: falta tipo de cambio», C08). Devuelve (contenido, pendiente)."""
+    if doc.moneda == empresa.moneda_registro:
+        return contenido, " ".join(pendientes)
+    from . import dolares
+    try:
+        contenido, falta = dolares.convertir(contenido, doc.moneda, doc.fecha_economica)
+    except dolares.ErrorDolares as e:
+        falta = e.mensaje
+    return contenido, " ".join(([falta] if falta else []) + pendientes)
 
 
 def _ejes(doc, pendientes):
@@ -321,10 +330,6 @@ def _provision_compra(doc):
     evento = dict(tipo="PROVISION", origen=str(doc.uuid), version=1, referencia=doc.referencia)
     base = dict(evidencia=f"CFDI {doc.uuid}", fuente_id=doc.fuente_id)
 
-    if doc.moneda != empresa.moneda_registro:
-        return (propuesta("diario", doc.fecha_economica.isoformat(), concepto, evento, [], **base),
-                f"Comprobante en {doc.moneda}: la provisión en moneda extranjera llega con la fase F04FX.", "N6 · " + REGLA_COMPRA, [])
-
     # Proveedor: la subcuenta del tercero es la cuenta de control de su documento (RQ-19).
     cuenta_prov, tercero_id = None, None
     rol = TerceroRol.objects.filter(tercero=tercero, rol="proveedor", moneda=doc.moneda).first() if tercero else None
@@ -371,8 +376,8 @@ def _provision_compra(doc):
         altas.append(dict(tipo="CXP", folio=folio, tercero_id=tercero_id, cuenta=cuenta_prov, total=_dos(doc.total),
                           moneda=doc.moneda, uuid_cfdi=str(doc.uuid), **_ejes(doc, pendientes)))
     regla = clasificacion.descriptor(clas) + " · " + REGLA_COMPRA + "".join(f" · {f.funcion} v{f.version}" for f in usadas)
-    return (propuesta("diario", doc.fecha_economica.isoformat(), concepto, evento, lineas, altas=altas, **base),
-            " ".join(pendientes), regla, clas)
+    contenido = propuesta("diario", doc.fecha_economica.isoformat(), concepto, evento, lineas, altas=altas, **base)
+    return (*_en_pesos(contenido, doc, pendientes, empresa), regla, clas)
 
 
 def _relacionados(doc, claves):
@@ -479,7 +484,7 @@ def _nota_de_credito(doc):
     """M24 · La nota reduce el documento correcto, una sola vez (art. 7 LIVA: el IVA se disminuye con la restitución)."""
     emitido, tercero, nombre, concepto, evento, base = _encabezado(doc, "NOTA_CREDITO", "nota de crédito")
     if doc.moneda != actual().empresa.moneda_registro:
-        return _vacia(doc, "diario", concepto, evento, base, f"Comprobante en {doc.moneda}: llega con la fase F04FX.", REGLA_NOTA)
+        return _vacia(doc, "diario", concepto, evento, base, f"Comprobante en {doc.moneda}: notas de crédito y anticipos en moneda extranjera los registra el contador.", REGLA_NOTA)
     pendientes, usadas = [], []
     cartera, _ = _documento_relacionado(doc, REL_NOTA, "CXC" if emitido else "CXP", pendientes, "la nota")
     _sin_otros_impuestos(doc, pendientes)
@@ -533,7 +538,7 @@ def _anticipo_de_cliente(doc):
     """
     _, tercero, nombre, concepto, evento, base = _encabezado(doc, "ANTICIPO", "anticipo de")
     if doc.moneda != actual().empresa.moneda_registro:
-        return _vacia(doc, "ingreso", concepto, evento, base, f"Comprobante en {doc.moneda}: llega con la fase F04FX.", REGLA_ANTICIPO)
+        return _vacia(doc, "ingreso", concepto, evento, base, f"Comprobante en {doc.moneda}: notas de crédito y anticipos en moneda extranjera los registra el contador.", REGLA_ANTICIPO)
     pendientes, usadas = [], []
     cuenta_anticipo, tercero_id = None, None
     cliente = TerceroRol.objects.filter(tercero=tercero, rol="cliente", moneda=doc.moneda).first() if tercero else None
@@ -588,7 +593,7 @@ def _aplicacion_de_anticipo(doc):
     """
     _, tercero, nombre, concepto, evento, base = _encabezado(doc, "APLICACION_ANTICIPO", "aplicación de anticipo de")
     if doc.moneda != actual().empresa.moneda_registro:
-        return _vacia(doc, "diario", concepto, evento, base, f"Comprobante en {doc.moneda}: llega con la fase F04FX.", REGLA_APLICACION)
+        return _vacia(doc, "diario", concepto, evento, base, f"Comprobante en {doc.moneda}: notas de crédito y anticipos en moneda extranjera los registra el contador.", REGLA_APLICACION)
     pendientes, usadas = [], []
     factura, fiscal = _documento_relacionado(doc, (REL_ANTICIPO,), "CXC", pendientes, "la aplicación del anticipo")
     _sin_otros_impuestos(doc, pendientes)

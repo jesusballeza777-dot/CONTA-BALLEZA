@@ -22,7 +22,9 @@ NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (P
            "banco.dias_aclaracion": "Días hábiles para responder una aclaración de un movimiento bancario",
            "caja.tope_efectivo": "Importe en pesos desde el cual un gasto pagado en efectivo no es deducible",
            "prestamo.efectivo_aviso": "Importe en pesos desde el cual un préstamo recibido en efectivo se informa al SAT",
-           "prestamo.dias_aviso": "Días hábiles para presentar el aviso de un préstamo en efectivo"}
+           "prestamo.dias_aviso": "Días hábiles para presentar el aviso de un préstamo en efectivo",
+           # F04FX · dólares
+           "valuacion.con_reversion": "La valuación cambiaria de cierre se revierte el día 1 del mes siguiente (1 = sí; 0 = no, DEC-37)"}
 
 
 def vigente(clave, fecha):

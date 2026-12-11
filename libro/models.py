@@ -333,6 +333,8 @@ class DocumentoCartera(models.Model):
     vence = models.DateField(null=True)
     metodo = models.TextField(null=True)           # PUE | PPD
     iva_en_transito = models.DecimalField(max_digits=18, decimal_places=2, default=0)   # F04 · DEC-25: IVA de cheques que el banco no refleja
+    total_original = models.DecimalField(max_digits=18, decimal_places=2, null=True)    # F04FX · unidades de la moneda del documento
+    insoluto_original = models.DecimalField(max_digits=18, decimal_places=2, null=True)
 
     class Meta:
         managed = False
@@ -356,6 +358,8 @@ class LayoutVersion(models.Model):
     partida = models.ForeignKey("PartidaTransito", on_delete=models.DO_NOTHING, null=True, related_name="+")
     fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, null=True, related_name="+")
     nota = models.TextField(default="")
+    tipo_cambio = models.DecimalField(max_digits=18, decimal_places=6, null=True)      # F04FX · tipo del movimiento y su fuente
+    tc_fuente = models.TextField(null=True)
 
     class Meta:
         managed = False
@@ -392,6 +396,7 @@ class Aplicacion(models.Model):
     uuid_cfdi = models.UUIDField(null=True)
     iva_transito = models.DecimalField(max_digits=18, decimal_places=2, default=0)      # F04 · DEC-25: IVA de un cheque en tránsito
     rectificacion = models.ForeignKey("Rectificacion", on_delete=models.DO_NOTHING, null=True, related_name="aplicaciones")
+    importe_original = models.DecimalField(max_digits=18, decimal_places=2, null=True)  # F04FX · unidades liquidadas; `importe` es su valor en libros
 
     class Meta:
         managed = False
@@ -1192,3 +1197,48 @@ class PrestamoPago(models.Model):
         managed = False
         db_table = "prestamo_pago"
         ordering = ["prestamo_id", "numero"]
+
+
+# ════════════════════════════════════════════════════════════════════ F04FX · Dólares (M34)
+class TipoCambio(models.Model):
+    moneda = models.CharField(max_length=3)
+    finalidad = models.TextField()                       # contable | fiscal (RQ-35)
+    fecha = models.DateField()                           # fecha de uso
+    fecha_determinacion = models.DateField()
+    fecha_publicacion = models.DateField()
+    valor = models.DecimalField(max_digits=18, decimal_places=6)
+    fuente = models.TextField()                          # FIX | DOF | banco | pactado
+    referencia = models.TextField()
+    estado = models.TextField(default="vigente")
+    sustituye_a = models.ForeignKey("self", on_delete=models.DO_NOTHING, null=True, db_column="sustituye_a", related_name="+")
+    motivo = models.TextField(default="")
+    registrado_por = models.TextField()
+    registrado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "tipo_cambio"
+        ordering = ["-fecha", "moneda", "finalidad", "-id"]
+
+
+class Valuacion(models.Model):
+    """Sólo lectura desde el ORM: la escribe contabilizar() junto con la póliza de valuación."""
+    periodo = models.CharField(max_length=7)
+    fecha = models.DateField()
+    documento = models.ForeignKey(DocumentoCartera, on_delete=models.DO_NOTHING, null=True, related_name="valuaciones")
+    cuenta = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta", related_name="+")
+    moneda = models.CharField(max_length=3)
+    unidades = models.DecimalField(max_digits=18, decimal_places=2)
+    valor_libros = models.DecimalField(max_digits=18, decimal_places=2)
+    tipo_cambio = models.DecimalField(max_digits=18, decimal_places=6)
+    tipo_cambio_ref = models.ForeignKey(TipoCambio, on_delete=models.DO_NOTHING, db_column="tipo_cambio_id", related_name="+")
+    valor_valuado = models.DecimalField(max_digits=18, decimal_places=2)
+    diferencia = models.DecimalField(max_digits=18, decimal_places=2)
+    politica = models.TextField()
+    poliza = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, related_name="valuaciones")
+    revertida_por = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, null=True, db_column="revertida_por", related_name="+")
+
+    class Meta:
+        managed = False
+        db_table = "valuacion"
+        ordering = ["periodo", "id"]

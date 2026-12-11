@@ -40,7 +40,9 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           "parametro", "cartera_marca", "comparacion_externa",
           # F04 · bancos, layout, rectificación, conciliación, caja y préstamos
           "cuenta_bancaria", "mapeo_bancario", "corte_bancario", "movimiento_bancario", "corte_movimiento", "partida_transito",
-          "aclaracion_bancaria", "rectificacion", "conciliacion", "fondo_caja", "vale_caja", "arqueo_caja", "prestamo", "prestamo_pago"]
+          "aclaracion_bancaria", "rectificacion", "conciliacion", "fondo_caja", "vale_caja", "arqueo_caja", "prestamo", "prestamo_pago",
+          # F04FX · tipos de cambio y valuaciones de cierre
+          "tipo_cambio", "valuacion"]
 
 
 class RespaldoInvalido(Exception):

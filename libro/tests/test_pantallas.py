@@ -104,9 +104,12 @@ class Pantallas(Nucleo, TestCase):
         self.assertContains(descuadrada, "Sólo se valida con diferencia 0.00")
 
     def test_moneda_extranjera_desde_la_captura(self):
-        _, r = self.flujo(self.aux, [("102-02-001", "1725.00", "", "100.00", "17.25", "FIX"), (CAPITAL, "", "1725.00")])
+        _, r = self.flujo(self.aux, [("102-02-001", "1725.00", "", "100.00", "17.25", "banco"), (CAPITAL, "", "1725.00")])
         self.assertEqual(r.status_code, 302)
-        self.assertContains(self.aux.get(r["Location"]), "USD 100.00 × 17.250000 (FIX)")
+        self.assertContains(self.aux.get(r["Location"]), "USD 100.00 × 17.250000 (banco)")
+        # F04FX · «FIX» es el tipo publicado: sin registro en la tabla de tipos de cambio la captura regresa con C08 (RQ-35).
+        _, r = self.flujo(self.aux, [("102-02-001", "1725.00", "", "100.00", "17.25", "FIX"), (CAPITAL, "", "1725.00")])
+        self.assertContains(r, "no hay tipo contable registrado para el", status_code=422)
 
     def test_c12_si_la_propuesta_cambia_despues_de_verla(self):
         clave = oculto(self.aux.get(f"{A}/polizas/nueva/"), "clave")

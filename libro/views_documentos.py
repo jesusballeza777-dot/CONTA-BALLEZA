@@ -340,7 +340,7 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
         tercero = doc.tercero if doc else None
         por_confirmar = None
         rol_tercero = preparacion.rol_de_tercero(doc) if doc else "cliente"
-        if doc and tercero is not None and prop.estado in VIVAS and (tercero.estado == "propuesto" or not tercero.roles.filter(rol=rol_tercero).exists()):
+        if doc and tercero is not None and prop.estado in VIVAS and (tercero.estado == "propuesto" or not tercero.roles.filter(rol=rol_tercero, moneda=doc.moneda).exists()):
             por_confirmar = dict(tercero=tercero, rol=rol_tercero, subcuenta=svc_terceros.subcuenta_propuesta(rol_tercero, doc.moneda))
         clas = clasificacion.lineas_guardadas(prop) if doc and doc.rol == "recibido" else []
         nombres = {c.codigo: c.nombre for c in Cuenta.objects.filter(codigo__in=[l.cuenta for l in clas if l.cuenta])}

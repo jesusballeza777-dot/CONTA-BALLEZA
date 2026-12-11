@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_bancos as b, views_cartera as c, views_documentos as d, views_nucleo as n
+from . import views, views_bancos as b, views_cartera as c, views_documentos as d, views_dolares as fx, views_nucleo as n
 
 app_name = "libro"
 urlpatterns = [
@@ -65,6 +65,13 @@ urlpatterns = [
     path("<str:periodo>/bancos/<int:cb_id>/cheque/", b.cheque, name="banco_cheque"),
     path("<str:periodo>/bancos/<int:cb_id>/conciliacion/", b.conciliacion, name="banco_conciliacion"),
     path("<str:periodo>/bancos/<int:cb_id>/conciliacion/revisar/", b.conciliacion_revisar, name="banco_conciliacion_revisar"),
+    # F04FX · M34 dólares (B-26)
+    path("<str:periodo>/dolares/", fx.inicio, name="dolares"),
+    path("<str:periodo>/dolares/habilitar/", fx.habilitar, name="dolares_habilitar"),
+    path("<str:periodo>/dolares/tipo/", fx.tipo, name="dolares_tipo"),
+    path("<str:periodo>/dolares/valuar/", fx.valuar, name="dolares_valuar"),
+    path("<str:periodo>/dolares/revertir/", fx.revertir, name="dolares_revertir"),
+    path("<str:periodo>/dolares/politica/", fx.politica, name="dolares_politica"),
     # F01 · M05 diario
     path("<str:periodo>/polizas/", n.polizas, name="polizas"),
     path("<str:periodo>/polizas/nueva/", n.poliza_nueva, name="poliza_nueva"),
