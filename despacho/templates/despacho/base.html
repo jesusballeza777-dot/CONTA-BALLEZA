@@ -8,7 +8,7 @@
 <a href="{% url 'libro:facturas' empresa.rfc ctx.periodo %}" class="{% block m_fac %}{% endblock %}">Facturas</a>
 <a href="{% url 'libro:bandeja' empresa.rfc ctx.periodo %}" class="{% block m_ban %}{% endblock %}">Por validar</a>
 <a href="{% url 'libro:polizas' empresa.rfc ctx.periodo %}" class="{% block m_pol %}{% endblock %}">Pólizas</a>
-<span class="off" title="F04">Bancos</span>
+<a href="{% url 'libro:bancos' empresa.rfc ctx.periodo %}" class="{% block m_bancos %}{% endblock %}">Bancos</a>
 <a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=cliente" class="{% block m_cli %}{% endblock %}">Clientes</a>
 <a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=proveedor" class="{% block m_prov %}{% endblock %}">Proveedores</a>
 <a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}" class="{% block m_ctas %}{% endblock %}">Cuentas</a>

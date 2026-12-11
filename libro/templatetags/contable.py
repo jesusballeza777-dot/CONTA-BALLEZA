@@ -42,3 +42,10 @@ def saldo(v):
     if d == 0:
         return "0.00"
     return f"{abs(d):,.2f} {'D' if d > 0 else 'A'}"
+
+
+@register.filter
+def naturaleza(clave):
+    """Clave de la naturaleza de un movimiento bancario → su nombre (contrato §8.1)."""
+    from libro.bancos import NATURALEZAS
+    return NATURALEZAS.get(clave, clave or "")

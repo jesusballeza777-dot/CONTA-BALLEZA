@@ -16,7 +16,7 @@ from despacho import reloj
 from libro import bancos, caja, cartera, catalogo, clasificacion, consultas, terceros
 from libro.bancos import ErrorBanco
 from libro.contabilidad import clave_idempotente, contabilizar, huella_propuesta, linea, propuesta
-from libro.models import (AclaracionBancaria, Aplicacion, CuentaBancaria, DocumentoCartera, FondoCaja, MovimientoBancario, PartidaTransito,
+from libro.models import (AclaracionBancaria, Aplicacion, CuentaBancaria, DocumentoCartera, FondoCaja, PartidaTransito,
                           Poliza, PolizaLinea, Prestamo, Propuesta, Tercero)
 from libro.sintetico import CLAVE_ANTICIPO, NOMBRES, concepto, uuid_sintetico, xml_cfdi
 

@@ -1,0 +1,27 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Conciliación {{ cb.alias }}{% endblock %}{% block m_bancos %}on{% endblock %}{% block contenido %}
+<div class="kick">M27 · Conciliación bancaria · {{ empresa.rfc }}</div>
+<h1>Conciliación de {{ cb.alias }} al {{ c.al|date:"d/m/Y" }}</h1>
+<p><a href="{% url 'libro:banco_cuenta' empresa.rfc ctx.periodo cb.id %}">← {{ cb.alias }}</a> · <span id="estado_conciliacion">{% if c.revisada and c.vigente %}<span class="st ok">✓ Revisada</span> por {{ c.revisada.revisada_por }} · {{ c.revisada.revisada_en|date:"d/m/Y H:i" }}{% elif c.revisada %}<span class="st rev">! Cambió desde la revisión</span> de {{ c.revisada.revisada_por }} ({{ c.revisada.revisada_en|date:"d/m H:i" }}){% elif c.cuadra %}<span class="st rev">Cuadra · por revisar</span>{% else %}<span class="st blq">✕ No cuadra</span>{% endif %}</span></p>
+<table id="conciliacion" style="max-width:640px">
+<tr><td>Saldo según el banco{% if c.fecha_banco %} <span class="small">estado al {{ c.fecha_banco|date:"d/m/Y" }}{% if not c.completo %} · <span class="st blq">✕ falta el estado al {{ c.al|date:"d/m" }}</span>{% endif %}</span>{% endif %}</td><td class="r mono" id="c_banco">{% if c.saldo_banco == None %}<span class="st blq">✕ sin estado</span>{% else %}{{ c.saldo_banco|dinero }}{% endif %}</td></tr>
+<tr><td>− {% if cb.tipo == "tarjeta" %}Pagos{% else %}Cheques y cargos{% endif %} en tránsito</td><td class="r mono" id="c_cheques">{{ c.cheques|dinero }}</td></tr>
+<tr><td>+ {% if cb.tipo == "tarjeta" %}Cargos{% else %}Depósitos{% endif %} en tránsito</td><td class="r mono" id="c_depositos">{{ c.depositos|dinero }}</td></tr>
+<tr class="tot"><td>= Saldo conciliado</td><td class="r mono" id="c_conciliado">{{ c.conciliado|dinero }}</td></tr>
+<tr><td>Saldo en libros <span class="small mono">{{ cb.cuenta_id }}</span></td><td class="r mono" id="c_libros">{{ c.libros|dinero }}</td></tr>
+<tr class="tot"><td>Diferencia</td><td class="r mono" id="c_diferencia">{% if c.diferencia == None %}—{% else %}{{ c.diferencia|dinero }}{% endif %}</td></tr></table>
+{% if puede_revisar %}{% if c.cuadra and c.completo and not c.vigente %}<form method="post" action="{% url 'libro:banco_conciliacion_revisar' empresa.rfc ctx.periodo cb.id %}" id="revisar">{% csrf_token %}<button id="btn_revisar">Marcar como revisada</button> <span class="small">Queda la fotografía de lo que viste, con tu nombre y la hora.</span></form>{% elif not c.cuadra %}<p class="small" id="no_revisable">No se puede marcar revisada mientras haya diferencia o movimientos del banco sin póliza.</p>{% endif %}{% else %}<p class="small">La conciliación la revisa el contador.</p>{% endif %}
+<div class="cols" style="grid-template-columns:1fr 1fr"><div>
+<h2>En libros y aún no en el banco ({{ c.transito|length }})</h2>
+<table id="transito"><thead><tr><th>Referencia</th><th>Póliza</th><th>Fecha</th><th class="r">Importe</th><th class="r">Días</th><th>Concepto</th></tr></thead>
+{% for x in c.transito %}<tr><td class="pf">{{ x.ref }}</td><td><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo x.poliza.id %}">{{ x.poliza.folio }}</a></td><td>{{ x.fecha|date:"d/m/Y" }}</td><td class="r mono">{{ x.efecto|dinero }}</td><td class="r mono">{{ x.dias }}</td><td class="small">{{ x.concepto }}</td></tr>
+{% empty %}<tr><td colspan="6">Nada en tránsito.</td></tr>{% endfor %}</table></div><div>
+<h2>En el banco y aún no en libros ({{ c.sin_poliza|length }})</h2>
+<table id="sin_poliza"><thead><tr><th>Fecha</th><th>Movimiento</th><th class="r">Falta registrar</th><th>Estado</th></tr></thead>
+{% for x in c.sin_poliza %}<tr><td>{{ x.mov.fecha_op|date:"d/m" }}</td><td><a href="{% url 'libro:banco_movimiento' empresa.rfc ctx.periodo x.mov.id %}">{{ x.mov.descripcion|default:x.mov.mov_id|truncatechars:40 }}</a></td><td class="r mono">{{ x.falta|dinero }}</td><td>{% if x.aclaracion %}<span class="st rev">? {{ x.aclaracion.clave }}</span>{% elif x.layout %}<span class="st rev">! Por validar</span>{% else %}<span class="st blq">✕ Sin identificar</span>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="4">Todo lo que el banco trae está en libros.</td></tr>{% endfor %}</table></div></div>
+<h2>Conciliados ({{ c.n_conciliados }})</h2>
+<table id="conciliados"><thead><tr><th>Fecha</th><th>Movimiento del banco</th><th class="r">Cargo</th><th class="r">Abono</th><th>Póliza</th></tr></thead>
+{% for x in c.conciliados %}<tr><td>{{ x.mov.fecha_op|date:"d/m" }}</td><td><a href="{% url 'libro:banco_movimiento' empresa.rfc ctx.periodo x.mov.id %}">{{ x.mov.descripcion|default:x.mov.mov_id|truncatechars:50 }}</a></td><td class="r mono">{{ x.mov.cargo|dinero_nz }}</td><td class="r mono">{{ x.mov.abono|dinero_nz }}</td><td><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo x.poliza.id %}">{{ x.poliza.folio }}</a></td></tr>
+{% empty %}<tr><td colspan="5">Aún no hay movimientos conciliados.</td></tr>{% endfor %}</table>
+<p class="small">Cada renglón del banco se concilia con la línea de su cuenta en la póliza que lleva su mismo ID. Nada se concilia por importe parecido.</p>
+{% endblock %}

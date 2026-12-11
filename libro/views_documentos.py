@@ -25,10 +25,11 @@ from despacho.permisos import puede, requiere
 
 from . import cancelaciones, cartera, clasificacion, cobertura, confianza, consultas, ingesta, lotes, metadatos, preparacion, relaciones
 from . import terceros as svc_terceros
+from .bancos import NOMBRE_EVENTO
 from .cfdi import IMPUESTOS, MAX_XML, TIPOS
 from .contabilidad import NOMBRES_TIPO, Rechazo, contabilizar
 from .models import (Aclaracion, CfdiMetadato, ClasificacionLinea, CorreccionClasificacion, Cuenta, DocumentoFiscal, DocumentoRelacion,
-                     Hallazgo, IngestaRechazo, Periodo, PoliticaAgrupacion, Poliza, Propuesta, ReglaClasificacion)
+                     Hallazgo, IngestaRechazo, MovimientoBancario, Periodo, PoliticaAgrupacion, Poliza, Propuesta, ReglaClasificacion)
 from .originales import MAX_BYTES
 from .views import _base
 from .views_nucleo import _lineas_para_pantalla, _totales
@@ -312,13 +313,20 @@ def _mm_ss(segundos):
     return None if segundos is None else f"{segundos // 60}:{segundos % 60:02d}"
 
 
+def _origen_bancario(prop):
+    """F04 · Una propuesta que nace del banco muestra su renglón del estado y el layout que la respalda (no hay XML)."""
+    claves = [prop.evento_origen] + [l.get("documento") for l in prop.contenido.get("lineas", []) if l.get("documento")]
+    movs = list(MovimientoBancario.objects.filter(mov_id__in=claves).select_related("cuenta_bancaria", "corte__fuente").order_by("fecha_op", "id"))
+    return dict(movs=movs, evidencia=prop.contenido.get("evidencia", "")) if movs or prop.evento_tipo in NOMBRE_EVENTO else None
+
+
 def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, filtro=None, editar=False):
     ctx = request.contexto
     f = _filtro(request) if filtro is None else filtro
     lista = list(_pendientes(periodo, f))
     for x in lista:
         x.tercero_nombre = (x.documento.tercero.nombre if x.documento and x.documento.tercero else
-                            (x.documento.contraparte_nombre if x.documento else "—"))
+                            (x.documento.contraparte_nombre if x.documento else NOMBRE_EVENTO.get(x.evento_tipo, "—").capitalize()))
         x.etiqueta = _etiqueta(x)
     if prop is None and lista:
         listas = [x for x in lista if not x.pendiente and (x.estado != "en_revision" or puede(ctx.rol, "responder_aclaracion"))]
@@ -343,7 +351,8 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
         ficha = dict(
             prop=prop, doc=doc, p=p, lineas=lineas, cargos=cargos, abonos=abonos, diferencia=diferencia,
             efecto=consultas.efecto_esperado(p.get("lineas", [])), tasas=_tasas(doc) if doc else [],
-            cartera=cartera.efecto_en_cartera(p), evento=preparacion.EVENTOS.get(prop.evento_tipo, ""),
+            cartera=cartera.efecto_en_cartera(p), evento=preparacion.EVENTOS.get(prop.evento_tipo) or NOMBRE_EVENTO.get(prop.evento_tipo, ""),
+            banco=_origen_bancario(prop) if doc is None else None,
             tercero=tercero, por_confirmar=por_confirmar, tipo_nombre=NOMBRES_TIPO.get(p.get("tipo"), p.get("tipo")),
             validable=(prop.estado in VIVAS and not prop.pendiente and diferencia == 0 and bool(cargos)
                        and (prop.estado != "en_revision" or puede(ctx.rol, "responder_aclaracion"))),

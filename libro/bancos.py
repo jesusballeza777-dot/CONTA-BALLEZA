@@ -28,7 +28,7 @@ from .contabilidad import (CON_LAYOUT, _aplicaciones_vivas, _decimal_estricto, c
 from .models import (AclaracionBancaria, Aplicacion, Conciliacion, CorteBancario, CorteMovimiento, Cuenta, CuentaBancaria, CuentaFuncion,
                      DocumentoCartera, DocumentoFiscal, LayoutAplicacion, LayoutVersion, MapeoBancario, MovimientoBancario, PartidaTransito,
                      Poliza, PolizaLinea, Prestamo, Propuesta, Rectificacion, Tercero)
-from .originales import guardar_original
+from .originales import celda_csv, guardar_original
 
 CERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -1057,8 +1057,9 @@ def importar_layout(lectura, fuente=None):
     """
     por_mov = {}
     for a in lectura.aplicaciones:
-        mov_id = _texto(a.get("mov_id"))
-        if mov_id:
+        mov_id = _texto(a.get("mov_id")).lstrip("'")
+        # Un renglón de la plantilla que el cliente dejó en blanco no es una instrucción: el movimiento sigue sin identificar.
+        if mov_id and any(_texto(a.get(k)) for k in ("uuid", "folio", "importe_aplicado")):
             por_mov.setdefault(mov_id, []).append(a)
     naturalezas = {r.get("mov_id"): r.get("naturaleza") for r in lectura.movimientos if isinstance(r, dict) and r.get("mov_id")}
     resultados = []
@@ -1069,6 +1070,63 @@ def importar_layout(lectura, fuente=None):
             _registrar_rechazo("LAYOUT_RECHAZADO", {"mov": mov_id, "codigo": e.codigo, "mensaje": e.mensaje})
             resultados.append(dict(mov_id=mov_id, estado="rechazado", mensaje=f"{e.codigo} · {e.mensaje}"))
     return resultados
+
+
+def leer_layout(nombre, contenido):
+    """Lee sólo la hoja «Aplicaciones» del contrato (Excel) o un CSV con esas columnas. No escribe."""
+    if contenido[:2] == b"PK":
+        import openpyxl
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
+        except Exception:
+            raise ErrorBanco("BAN-FORMATO", "El archivo no es un libro de Excel legible (.xlsx).")
+        hojas = {_normal(n): wb[n] for n in wb.sheetnames}
+        hoja = hojas.get("aplicaciones") or wb[wb.sheetnames[0]]
+        filas = [list(f) for f in hoja.iter_rows(values_only=True) if any(_texto(c) for c in f)]
+        origen = "Excel"
+    elif str(nombre or "").lower().endswith((".csv", ".txt")):
+        try:
+            texto = contenido.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            texto = contenido.decode("latin-1")
+        primera = next((l for l in texto.splitlines() if l.strip()), "")
+        filas = [f for f in csv.reader(io.StringIO(texto), delimiter=max(",;\t|", key=primera.count)) if any(_texto(c) for c in f)]
+        origen = "CSV"
+    else:
+        raise ErrorBanco("BAN-FORMATO", "El layout se recibe en Excel (.xlsx, hoja «Aplicaciones») o en CSV.")
+    filas = [f for f in filas if not _texto(f[0]).startswith("#")]          # la plantilla prellenada trae un renglón de contexto
+    campos = [_normal(c).replace(" ", "_") for c in filas[0]] if filas else []
+    if "mov_id" not in campos or "importe_aplicado" not in campos:
+        raise ErrorBanco("BAN-FORMATO", "El layout necesita al menos las columnas mov_id e importe_aplicado del contrato (§8.1).")
+    if len(filas) - 1 > MAX_RENGLONES:
+        raise ErrorBanco("BAN-FORMATO", f"El layout trae más de {MAX_RENGLONES:,} renglones: divídelo.")
+    return Lectura(origen, {}, [], [{c: f[i] for i, c in enumerate(campos) if c in COLUMNAS_APLICACION and i < len(f)} for f in filas[1:]])
+
+
+def importar_archivo_layout(nombre, contenido):
+    """El layout que manda el cliente: se conserva el original y cada movimiento se confirma, se pregunta o se rechaza por separado."""
+    _exigir("identificar_banco", "Tu función consulta: el layout lo confirma el auxiliar o el contador.")
+    lectura = leer_layout(nombre, contenido)
+    fa, _ = guardar_original(nombre, contenido, origen="layout")
+    return importar_layout(lectura, fuente=fa)
+
+
+def plantilla_layout(cb, periodo):
+    """M23 · Plantilla prellenada: un renglón por movimiento aún sin layout, con lo que el banco dijo. El cliente llena
+    folio o UUID y devuelve el archivo; el sistema nunca elige la factura por él. Devuelve (texto CSV, renglones)."""
+    salida = io.StringIO()
+    w = csv.writer(salida, lineterminator="\r\n")
+    w.writerow(["# RFC", actual().rfc, "cuenta", cb.alias, "periodo", periodo])
+    w.writerow(list(COLUMNAS_APLICACION) + ["fecha_op", "descripcion", "sentido", "importe_movimiento"])
+    n = 0
+    for f in movimientos(cb, periodo):
+        if f["estado"] not in ("sin_identificar", "aclaracion"):
+            continue
+        m = f["mov"]
+        w.writerow([celda_csv(m.mov_id), 1, "", "", "", "", m.moneda, "", "", "", "cliente", "", 1, "", m.fecha_op.isoformat(),
+                    celda_csv(m.descripcion), "abono" if m.es_abono else "cargo", f"{m.importe:.2f}"])
+        n += 1
+    return salida.getvalue(), n
 
 
 def _layout_de_archivo(mov_id, filas, naturaleza, fuente):
@@ -1288,9 +1346,11 @@ def marcar_revisada(cb, periodo):
 
 
 # ══════════════════════════════════════════════════════════════════ Tablero de la cuenta (B-18 · B-21)
-def movimientos(cb, periodo=None, estado=None):
+def movimientos(cb, periodo=None, estado=None, solo=None):
     """Los renglones del estado con lo que el sistema sabe de cada uno: layout, propuesta, póliza, aclaración."""
     q = MovimientoBancario.objects.filter(cuenta_bancaria=cb).select_related("corte")
+    if solo is not None:
+        q = q.filter(pk=solo)
     if periodo:
         ini, fin = consultas.limites(periodo)
         q = q.filter(fecha_op__range=(ini, fin))

@@ -1,0 +1,32 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Rectificación {{ rect.mov_id }}{% endblock %}{% block m_bancos %}on{% endblock %}{% block contenido %}
+<div class="kick">A36 · Rectificación de una aplicación publicada · {{ empresa.rfc }}</div>
+<h1>Rectificación de {{ rect.mov_id }} · layout v{{ rect.layout_anterior }} → v{{ rect.layout_nuevo }}</h1>
+<p><a href="{% url 'libro:bancos' empresa.rfc ctx.periodo %}#rectificaciones">← Bancos</a>{% if h and h.mov %} · <a href="{% url 'libro:banco_movimiento' empresa.rfc ctx.periodo h.mov.id %}">Movimiento</a>{% endif %} · <span id="estado_rect">{% if rect.estado == "pendiente" %}<span class="st rev">! Por aprobar</span>{% elif rect.estado == "aprobada" %}<span class="st ok">✓ Aprobada</span> por {{ rect.aprobada_por }} · {{ rect.aprobada_en|date:"d/m/Y H:i" }}{% else %}<span class="st blq">✕ Sustituida</span> por un layout más reciente{% endif %}</span></p>
+<div class="box{% if rect.clase == 'evento' %} ok{% else %} warn{% endif %}" id="clase"><b>{% if rect.clase == "evento" %}Evento sin póliza (RECTIFICA_APLICACION){% else %}Póliza de reclasificación{% endif %}.</b>
+{% if rect.clase == "evento" %}No cambian la cuenta, el tercero ni el IVA: sólo cambia a qué factura se aplicó. No se publica otra póliza; el banco, las ventas y la cuenta de clientes quedan igual (DEC-31).{% else %}Cambia el tercero, la cuenta o el IVA: se necesita una póliza que reclasifique. La cuenta de banco no se toca (RQ-30).{% endif %}
+Póliza original: <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo rect.poliza.id %}">{{ rect.poliza.folio }}</a> del {{ rect.poliza.fecha_economica|date:"d/m/Y" }}{% if rect.poliza_ajuste %} · reclasificación <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo rect.poliza_ajuste.id %}">{{ rect.poliza_ajuste.folio }}</a>{% endif %}.</div>
+<div class="cols" style="grid-template-columns:1fr 1fr"><div>
+<h2>Lo que dice cada versión</h2>
+<table id="versiones"><thead><tr><th>Versión</th><th>Se aplica a</th><th class="r">Importe</th><th>Evidencia</th></tr></thead>
+{% if f.anterior %}{% for x in f.anterior.renglones %}<tr><td>v{{ f.anterior.version }} <span class="dim">anterior</span></td><td>{% if x.documento %}{{ x.documento.folio }}{% else %}<span class="mono">{{ x.cuenta_id }}</span> {{ x.cuenta.nombre }}{% endif %}</td><td class="r mono">{{ x.importe|dinero }}</td><td class="small">{{ f.anterior.evidencia }}</td></tr>{% endfor %}{% endif %}
+{% if f.nuevo %}{% for x in f.nuevo.renglones %}<tr><td><b>v{{ f.nuevo.version }}</b> nueva</td><td>{% if x.documento %}<b>{{ x.documento.folio }}</b>{% else %}<span class="mono">{{ x.cuenta_id }}</span> {{ x.cuenta.nombre }}{% endif %}</td><td class="r mono">{{ x.importe|dinero }}</td><td class="small">{{ f.nuevo.evidencia }}</td></tr>{% endfor %}{% endif %}</table>
+<h2>Saldo de cada documento</h2>
+<table id="efecto"><thead><tr><th>Documento</th><th>Tercero</th><th class="r">{% if rect.estado == "pendiente" %}Hoy{% else %}Saldo{% endif %}</th>{% if rect.estado == "pendiente" %}<th class="r">Al aprobar</th>{% endif %}</tr></thead>
+{% for e in f.efecto %}<tr><td class="pf">{{ e.doc.folio }}</td><td>{{ e.doc.tercero.nombre }}</td><td class="r mono">{{ e.antes|dinero }}</td>{% if rect.estado == "pendiente" %}<td class="r mono"><b>{{ e.despues|dinero }}</b>{% if not e.alcanza %} <span class="st blq">✕ no alcanza</span>{% endif %}</td>{% endif %}</tr>
+{% empty %}<tr><td colspan="4">La rectificación no mueve saldos de documentos.</td></tr>{% endfor %}</table>
+</div><div>
+{% if lineas %}<h2>Póliza de reclasificación propuesta</h2>
+<table id="poliza_rect"><thead><tr><th>Cuenta</th><th>Documento</th><th class="r">Debe</th><th class="r">Haber</th></tr></thead>
+{% for l in lineas %}<tr><td><span class="mono">{{ l.cuenta }}</span> {{ l.nombre }}</td><td>{{ l.documento|default:"" }}</td><td class="r mono">{{ l.debe|dinero_nz }}</td><td class="r mono">{{ l.haber|dinero_nz }}</td></tr>{% endfor %}</table>
+<p class="small">Fecha de efecto {{ f.contenido.fecha }}. {{ f.contenido.concepto }}.</p>{% endif %}
+{% if rect.estado == "pendiente" %}
+{% if puede_rectificar %}<h2>Aprobar</h2>
+{% if cerrado %}<div class="box warn" id="periodo_cerrado">El periodo de {{ rect.poliza.folio }} está cerrado: la rectificación surte efecto en el periodo actual, con su fecha.</div>{% endif %}
+<form method="post" action="{% url 'libro:banco_rectificacion_aprobar' empresa.rfc ctx.periodo rect.id %}" id="aprobar">{% csrf_token %}<input type="hidden" name="huella" value="{{ f.huella }}">
+{% if cerrado and rect.clase == "evento" %}<p><label>Fecha de efecto en el periodo actual <input type="date" name="en_periodo_actual" value="{{ hoy|date:'Y-m-d' }}" required></label></p>{% endif %}
+<p><input type="text" name="motivo" required minlength="5" maxlength="500" placeholder="Motivo: quién corrigió el folio y con qué evidencia" style="width:100%" aria-label="Motivo"></p>
+<p><button id="btn_aprobar">{% if rect.clase == "evento" %}Aprobar la rectificación (0 pólizas){% else %}Aprobar y publicar la reclasificación{% endif %}</button> <span class="small mono" title="{{ f.huella }}">huella {{ f.huella|slice:":12" }}…</span></p></form>
+{% else %}<div class="box" id="solo_contador">La rectificación de una aplicación publicada la aprueba el contador (R01). Solicitada por {{ rect.solicitada_por }} el {{ rect.solicitada_en|date:"d/m/Y H:i" }}.</div>{% endif %}
+{% elif rect.estado == "aprobada" %}<div class="box ok"><b>Motivo.</b> {{ rect.motivo }}</div>{% endif %}
+</div></div>
+{% endblock %}

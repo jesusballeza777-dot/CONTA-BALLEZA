@@ -1,0 +1,41 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Bancos{% endblock %}{% block m_bancos %}on{% endblock %}{% block contenido %}
+<div class="kick">M07 · Bancos · {{ empresa.rfc }}</div>
+<h1>Bancos · {{ ctx.periodo }}</h1>
+<p class="small">El original bancario dice qué pasó; el layout confirmado dice a qué corresponde; la póliza la valida una persona, una por una. <a href="{% url 'libro:caja' empresa.rfc ctx.periodo %}" id="ir_caja">Caja chica</a></p>
+{% if diferencias_layout %}<div class="box err" id="c11"><b>C11 · Aplicaciones que no coinciden con su layout confirmado (RQ-29)</b>{% for d in diferencias_layout %}<br>{{ d }}{% endfor %}<br><span class="small">Mientras existan, el periodo no se puede cerrar.</span></div>{% endif %}
+<table id="cuentas"><thead><tr><th>Cuenta</th><th class="r">Saldo del banco</th><th class="r">En tránsito</th><th class="r">Saldo en libros</th><th class="r">Diferencia</th><th>Movimientos del periodo</th><th>Conciliación</th></tr></thead>
+{% for x in cuentas %}<tr id="cb_{{ x.cb.id }}"><td><a href="{% url 'libro:banco_cuenta' empresa.rfc ctx.periodo x.cb.id %}"><b>{{ x.cb.alias }}</b></a> <span class="small">{{ x.cb.banco }}{% if x.cb.terminacion %} ·· {{ x.cb.terminacion }}{% endif %} · <span class="mono">{{ x.cb.cuenta_id }}</span>{% if x.cb.tipo == "tarjeta" %} · tarjeta de crédito{% endif %}</span></td>
+<td class="r mono">{% if x.c.saldo_banco == None %}<span class="st blq">✕ sin estado</span>{% else %}{{ x.c.saldo_banco|dinero }} <span class="small">al {{ x.c.fecha_banco|date:"d/m" }}</span>{% endif %}</td>
+<td class="r mono">{% if x.c.cheques %}−{{ x.c.cheques|dinero }}{% endif %}{% if x.c.depositos %} +{{ x.c.depositos|dinero }}{% endif %}</td><td class="r mono">{{ x.c.libros|dinero }}</td>
+<td class="r mono">{% if x.c.diferencia == None %}—{% elif x.c.diferencia == 0 %}<span class="st ok">0.00</span>{% else %}<span class="st blq">{{ x.c.diferencia|dinero }}</span>{% endif %}</td>
+<td>{% if not x.movimientos %}<span class="small">Sin datos del periodo</span>{% else %}{{ x.movimientos }}{% for e in x.conteo %}{% if e.n and e.clave != "contabilizado" %} · <a href="{% url 'libro:banco_cuenta' empresa.rfc ctx.periodo x.cb.id %}?estado={{ e.clave }}">{{ e.n }} {{ e.nombre|lower }}</a>{% endif %}{% endfor %}{% if not x.pendientes %} · <span class="st ok">✓ todos en libros</span>{% endif %}{% endif %}</td>
+<td><a href="{% url 'libro:banco_conciliacion' empresa.rfc ctx.periodo x.cb.id %}">{% if x.c.revisada and x.c.vigente %}<span class="st ok">✓ Revisada</span>{% elif x.c.revisada %}<span class="st rev">! Cambió desde la revisión</span>{% elif x.c.cuadra %}<span class="st rev">Cuadra · por revisar</span>{% else %}<span class="st blq">✕ No cuadra</span>{% endif %}</a></td></tr>
+{% empty %}<tr><td colspan="7"><b>Sin cuentas bancarias.</b> El contador declara cuáles cuentas afectables son de banco o tarjeta; sin eso no hay estado que importar.</td></tr>{% endfor %}</table>
+{% if puede_mantener %}<details class="panel"><summary>Registrar una cuenta de banco o tarjeta (contador)</summary><form method="post" action="{% url 'libro:banco_alta' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:8px" id="alta_cuenta">{% csrf_token %}
+<input type="text" name="cuenta" required placeholder="Cuenta contable (102-01-000)" size="22" aria-label="Cuenta contable"> <input type="text" name="banco" required placeholder="Banco" size="14" aria-label="Banco"> <input type="text" name="alias" required placeholder="Alias (BBVA 4471)" size="16" aria-label="Alias"> <input type="text" name="terminacion" placeholder="Terminación" size="8" aria-label="Terminación">
+<select name="tipo" aria-label="Tipo"><option value="banco">Banco</option><option value="tarjeta">Tarjeta de crédito</option></select> <button>Registrar</button></form></details>{% endif %}
+<div class="cols" style="grid-template-columns:1fr 1fr"><div>
+<h2 id="rectificaciones">Rectificaciones por aprobar</h2>
+<table><thead><tr><th>Movimiento</th><th>Layout</th><th>Clase</th><th>Póliza</th><th>Solicitó</th></tr></thead>
+{% for r in rectificaciones %}<tr><td class="pf"><a href="{% url 'libro:banco_rectificacion' empresa.rfc ctx.periodo r.id %}">{{ r.mov_id }}</a></td><td>v{{ r.layout_anterior }} → v{{ r.layout_nuevo }}</td><td>{% if r.clase == "evento" %}Evento sin póliza{% else %}Póliza de reclasificación{% endif %}</td><td>{{ r.poliza.folio }}</td><td>{{ r.solicitada_por }} · {{ r.solicitada_en|date:"d/m H:i" }}</td></tr>
+{% empty %}<tr><td colspan="5">Ninguna rectificación pendiente.</td></tr>{% endfor %}</table>
+<p class="small">Un folio ya publicado se corrige con una versión nueva del layout; la aprueba el contador (R01). Nunca se crea otro depósito ni otra venta (RQ-30).</p></div><div>
+<h2 id="aclaraciones">Aclaraciones abiertas</h2>
+<table><thead><tr><th>Clave</th><th>Movimiento</th><th class="r">Importe</th><th>Vence</th><th>Motivo</th></tr></thead>
+{% for a in aclaraciones %}<tr><td class="pf"><a href="{% url 'libro:banco_movimiento' empresa.rfc ctx.periodo a.movimiento.id %}">{{ a.clave }}</a></td><td>{{ a.movimiento.cuenta_bancaria.alias }} · {{ a.movimiento.fecha_op|date:"d/m" }}</td><td class="r mono">{{ a.movimiento.importe|dinero }}</td><td>{% if a.vencida %}<span class="st blq">✕ {{ a.vence|date:"d/m" }}</span>{% else %}{{ a.vence|date:"d/m" }}{% endif %}</td><td class="small">{{ a.motivo }}</td></tr>
+{% empty %}<tr><td colspan="5">Ninguna aclaración abierta.</td></tr>{% endfor %}</table>
+<p class="small">Si dos facturas empatan en importe o el folio viene vacío, se pregunta: nunca se aplica por antigüedad (M23).</p></div></div>
+<div class="cols" style="grid-template-columns:1fr 1fr"><div>
+<h2 id="fondos">Caja chica</h2>
+<table><thead><tr><th>Fondo</th><th>Custodio</th><th class="r">Fondo fijo</th><th class="r">Saldo en libros al {{ fin|date:"d/m" }}</th><th class="r">Vales sin reponer</th></tr></thead>
+{% for x in fondos %}<tr><td class="pf"><a href="{% url 'libro:caja' empresa.rfc ctx.periodo %}#fondo_{{ x.fondo.id }}">{{ x.fondo.clave }}</a></td><td>{{ x.fondo.custodio }}</td><td class="r mono">{{ x.fondo.monto|dinero }}</td><td class="r mono">{{ x.saldo|dinero }}</td><td class="r mono">{{ x.vales }}</td></tr>
+{% empty %}<tr><td colspan="5">Sin fondos de caja chica.</td></tr>{% endfor %}</table></div><div>
+<h2 id="prestamos">Préstamos recibidos</h2>
+{% for a in alertas %}<div class="box {% if a.vencida or a.sin_parametro %}err{% else %}warn{% endif %}" id="alerta_prestamo">{% if a.vencida %}<b>Plazo vencido.</b> {% endif %}{{ a.texto }}</div>{% endfor %}
+<table><thead><tr><th>Clave</th><th>Acreedor</th><th>Fecha</th><th class="r">Importe</th><th>Contrato</th></tr></thead>
+{% for p in prestamos %}<tr><td class="pf">{{ p.clave }}</td><td>{{ p.tercero.nombre }} <span class="small mono">{{ p.cuenta_id }}</span></td><td>{{ p.fecha|date:"d/m/Y" }}</td><td class="r mono">{{ p.importe|dinero }}{% if p.en_efectivo %} <span class="st rev">efectivo</span>{% endif %}</td><td class="small">{{ p.contrato }}</td></tr>
+{% empty %}<tr><td colspan="5">Sin préstamos registrados. Un depósito sin contrato va a aclaración, no a préstamo.</td></tr>{% endfor %}</table>
+{% if puede_mantener %}<details class="panel"><summary>Registrar un préstamo con su contrato (contador)</summary><form method="post" action="{% url 'libro:prestamo_alta' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:8px" id="alta_prestamo">{% csrf_token %}
+<input type="text" name="clave" required placeholder="Clave (P-01)" size="8" aria-label="Clave"> <input type="text" name="rfc_tercero" required placeholder="RFC del acreedor" size="14" aria-label="RFC del acreedor"> <input type="text" name="importe" required placeholder="Importe" size="10" inputmode="decimal" aria-label="Importe"> <input type="date" name="fecha" required aria-label="Fecha">
+<input type="text" name="contrato" required placeholder="Contrato (referencia del documento)" size="30" aria-label="Contrato"> <label><input type="checkbox" name="en_efectivo" value="1"> en efectivo</label> <button>Registrar</button></form></details>{% endif %}</div></div>
+{% endblock %}

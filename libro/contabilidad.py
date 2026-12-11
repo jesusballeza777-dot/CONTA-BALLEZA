@@ -496,7 +496,7 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     aplicaciones = _validar_aplicaciones(p.get("aplicaciones") or [], lineas, devoluciones)
 
     # ── C11 · aplicación idéntica al renglón del layout confirmado vigente (RQ-29) y al original bancario (DEC-32) ──
-    _validar_contra_layout(aplicaciones, lineas, rect)
+    _validar_contra_layout(aplicaciones, lineas, rect, es_contrapartida=p.get("revierte_a") is not None)
 
     # ── C12 · decisión individual sobre la huella vigente, evidencia mínima y tipo permitido al rol ──────
     vigente = huella_propuesta(p)
@@ -865,7 +865,7 @@ def _verificar_control_de_cartera(c, lineas, altas, aplicaciones, revertidas):
 
 
 # ── C11 ─────────────────────────────────────────────────────────────────────────────────────────────────
-def _validar_contra_layout(aplicaciones, lineas=(), rect=None):
+def _validar_contra_layout(aplicaciones, lineas=(), rect=None, es_contrapartida=False):
     """RQ-29 · la aplicación es idéntica al layout confirmado vigente; DEC-32 · el hecho bancario lo gobierna el original."""
     por_movimiento = {}
     for a in aplicaciones:
@@ -891,13 +891,20 @@ def _validar_contra_layout(aplicaciones, lineas=(), rect=None):
     referencias = {l["documento"] for l in lineas if l["documento"]} | set(por_movimiento)
     if rect is not None:
         referencias.add(rect.mov_id)
-    hechos = [(m.mov_id, m.cuenta_bancaria.cuenta_id, m.abono - m.cargo, m.cuenta_bancaria.alias, "el original bancario")
+    hechos = [(m.mov_id, m.cuenta_bancaria.cuenta_id, m.abono - m.cargo, m.cuenta_bancaria.alias, "el original bancario", True)
               for m in MovimientoBancario.objects.filter(mov_id__in=referencias).select_related("cuenta_bancaria")]
     hechos += [(t.clave, t.cuenta_bancaria.cuenta_id, t.importe if t.tipo == "deposito" else -t.importe, t.cuenta_bancaria.alias,
-                "la partida en tránsito")
+                "la partida en tránsito", t.movimiento_id is not None)
                for t in PartidaTransito.objects.filter(clave__in=referencias).select_related("cuenta_bancaria")]
-    for clave, cuenta, neto, alias, origen in hechos:
+    for clave, cuenta, neto, alias, origen, en_el_banco in hechos:
         suyas = [l for l in lineas if l["cuenta"] == cuenta and l["documento"] == clave]
+        if es_contrapartida and suyas:
+            # Lo que el banco ya trae no se deshace con una contrapartida: se corrige a qué corresponde (A36). Un cheque o un
+            # depósito que el banco aún no refleja sí puede cancelarse: su contrapartida lo saca de tránsito.
+            if en_el_banco:
+                raise Rechazo("C11", f"{clave} es un movimiento que el banco ya refleja en {alias}: su póliza no se revierte (DEC-32).",
+                              "Si se aplicó mal, confirma una versión nueva del layout: abre la rectificación que aprueba el contador.")
+            continue
         if rect is not None:
             # RQ-30 · una rectificación nunca crea otro depósito: no toca la cuenta del banco.
             if any(l["cuenta"] == cuenta for l in lineas):

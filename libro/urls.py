@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_cartera as c, views_documentos as d, views_nucleo as n
+from . import views, views_bancos as b, views_cartera as c, views_documentos as d, views_nucleo as n
 
 app_name = "libro"
 urlpatterns = [
@@ -42,6 +42,29 @@ urlpatterns = [
     path("<str:periodo>/cartera/<str:clave>/parametro/", c.definir_parametro, name="cartera_parametro"),
     path("<str:periodo>/cartera/<str:clave>/<int:tercero_id>/", c.estado_de_cuenta, name="estado_de_cuenta"),
     path("<str:periodo>/cartera/<str:clave>/<int:tercero_id>/exportar.csv", c.exportar_estado_de_cuenta, name="exportar_estado_de_cuenta"),
+    # F04 · M07/M23/M27/M28/M29 bancos: estados, layout, rectificación (A36), conciliación (B-24), caja chica y préstamos
+    path("<str:periodo>/bancos/", b.inicio, name="bancos"),
+    path("<str:periodo>/bancos/alta/", b.cuenta_alta, name="banco_alta"),
+    path("<str:periodo>/bancos/prestamo/", b.prestamo_alta, name="prestamo_alta"),
+    path("<str:periodo>/bancos/caja/", b.caja_chica, name="caja"),
+    path("<str:periodo>/bancos/caja/abrir/", b.caja_abrir, name="caja_abrir"),
+    path("<str:periodo>/bancos/caja/<int:fondo_id>/vale/", b.caja_vale, name="caja_vale"),
+    path("<str:periodo>/bancos/caja/<int:fondo_id>/consumo/", b.caja_consumo, name="caja_consumo"),
+    path("<str:periodo>/bancos/caja/<int:fondo_id>/arqueo/", b.caja_arqueo, name="caja_arqueo"),
+    path("<str:periodo>/bancos/movimiento/<int:mov_pk>/", b.movimiento, name="banco_movimiento"),
+    path("<str:periodo>/bancos/movimiento/<int:mov_pk>/identificar/", b.identificar, name="banco_identificar"),
+    path("<str:periodo>/bancos/movimiento/<int:mov_pk>/aclarar/", b.aclarar, name="banco_aclarar"),
+    path("<str:periodo>/bancos/movimiento/<int:mov_pk>/ligar/", b.ligar, name="banco_ligar"),
+    path("<str:periodo>/bancos/aclaracion/<int:acl_id>/por-identificar/", b.por_identificar, name="banco_por_identificar"),
+    path("<str:periodo>/bancos/rectificacion/<int:rect_id>/", b.rectificacion, name="banco_rectificacion"),
+    path("<str:periodo>/bancos/rectificacion/<int:rect_id>/aprobar/", b.rectificacion_aprobar, name="banco_rectificacion_aprobar"),
+    path("<str:periodo>/bancos/<int:cb_id>/", b.cuenta, name="banco_cuenta"),
+    path("<str:periodo>/bancos/<int:cb_id>/importar/", b.importar, name="banco_importar"),
+    path("<str:periodo>/bancos/<int:cb_id>/layout/", b.importar_layout, name="banco_layout"),
+    path("<str:periodo>/bancos/<int:cb_id>/plantilla.csv", b.plantilla, name="banco_plantilla"),
+    path("<str:periodo>/bancos/<int:cb_id>/cheque/", b.cheque, name="banco_cheque"),
+    path("<str:periodo>/bancos/<int:cb_id>/conciliacion/", b.conciliacion, name="banco_conciliacion"),
+    path("<str:periodo>/bancos/<int:cb_id>/conciliacion/revisar/", b.conciliacion_revisar, name="banco_conciliacion_revisar"),
     # F01 · M05 diario
     path("<str:periodo>/polizas/", n.polizas, name="polizas"),
     path("<str:periodo>/polizas/nueva/", n.poliza_nueva, name="poliza_nueva"),
