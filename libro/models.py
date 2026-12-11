@@ -423,6 +423,8 @@ class DocumentoFiscal(models.Model):
     conceptos = models.JSONField(default=list)
     relacionados = models.JSONField(default=list)
     estado_sat = models.TextField(default="vigente")
+    cancelado_en = models.DateTimeField(null=True)                 # F02 · fecha de cancelación según metadatos (sin zona)
+    cancelacion_carga = models.ForeignKey("MetadatoCarga", on_delete=models.DO_NOTHING, null=True, related_name="+")
     tercero = models.ForeignKey(Tercero, on_delete=models.DO_NOTHING, null=True, related_name="documentos_fiscales")
     fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING)
     registrado_por = models.TextField()
@@ -452,6 +454,7 @@ class IngestaRechazo(models.Model):
     codigo = models.TextField()
     mensaje = models.TextField()
     contenedor = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, null=True)
+    lote = models.ForeignKey("IngestaLote", on_delete=models.DO_NOTHING, null=True, related_name="rechazos")
     registrado_por = models.TextField()
     registrado_en = models.DateTimeField(auto_now_add=True)
 
@@ -488,3 +491,177 @@ class Propuesta(models.Model):
         managed = False
         db_table = "propuesta"
         ordering = ["fecha", "id"]
+
+
+# ════════════════════════════════════════════════════════════════════ F02 · lotes, metadatos, cobertura y relaciones
+class IngestaLote(models.Model):
+    """Un intento de carga de un ZIP. Los contadores avanzan XML por XML; un lote terminado no se modifica."""
+    nombre = models.TextField()
+    huella = models.CharField(max_length=64)
+    tamano = models.BigIntegerField()
+    fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, null=True)
+    intento = models.IntegerField(default=1)
+    total = models.IntegerField()
+    procesados = models.IntegerField(default=0)
+    nuevos = models.IntegerField(default=0)
+    duplicados = models.IntegerField(default=0)
+    rechazados = models.IntegerField(default=0)
+    estado = models.TextField(default="en_proceso")        # en_proceso | completo | interrumpido
+    nota = models.TextField(default="")
+    iniciado_por = models.TextField()
+    iniciado_en = models.DateTimeField(auto_now_add=True)
+    terminado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "ingesta_lote"
+        ordering = ["-id"]
+
+
+class IngestaLoteItem(models.Model):
+    lote = models.ForeignKey(IngestaLote, on_delete=models.DO_NOTHING, related_name="items")
+    orden = models.IntegerField()
+    nombre = models.TextField()
+    huella = models.CharField(max_length=64)
+    resultado = models.TextField()                         # nuevo | duplicado | rechazado
+    codigo = models.TextField(default="")
+    mensaje = models.TextField(default="")
+    documento = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "ingesta_lote_item"
+        ordering = ["lote_id", "orden"]
+
+
+class DocumentoRecarga(models.Model):
+    documento = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, related_name="recargas")
+    nombre = models.TextField()
+    huella = models.CharField(max_length=64)
+    difiere = models.BooleanField(default=False)
+    lote = models.ForeignKey(IngestaLote, on_delete=models.DO_NOTHING, null=True)
+    registrado_por = models.TextField()
+    registrado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "documento_recarga"
+        ordering = ["id"]
+
+
+class MetadatoCarga(models.Model):
+    """Un archivo de metadatos del SAT con el sentido y el rango de fechas de emisión que cubre."""
+    fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING)
+    sentido = models.TextField()                           # emitido | recibido
+    desde = models.DateField()
+    hasta = models.DateField()
+    filas = models.IntegerField()
+    nuevos = models.IntegerField(default=0)
+    cancelaciones = models.IntegerField(default=0)
+    discrepancias = models.IntegerField(default=0)
+    registrado_por = models.TextField()
+    registrado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "metadato_carga"
+        ordering = ["-id"]
+
+
+class CfdiMetadato(models.Model):
+    """Lo que el SAT dice que existe: un renglón por (uuid, sentido). Se inserta con SQL (horas sin zona)."""
+    uuid = models.UUIDField()
+    sentido = models.TextField()
+    emisor_rfc = models.TextField()
+    emisor_nombre = models.TextField(default="")
+    receptor_rfc = models.TextField()
+    receptor_nombre = models.TextField(default="")
+    rfc_pac = models.TextField(default="")
+    fecha_emision = models.DateTimeField()
+    dia = models.DateField()
+    fecha_certificacion = models.DateTimeField(null=True)
+    monto = models.DecimalField(max_digits=18, decimal_places=2)
+    efecto = models.TextField(default="")
+    estatus = models.TextField()                           # vigente | cancelado
+    fecha_cancelacion = models.DateTimeField(null=True)
+    carga = models.ForeignKey(MetadatoCarga, on_delete=models.DO_NOTHING, related_name="metadatos")
+    cancelacion_carga = models.ForeignKey(MetadatoCarga, on_delete=models.DO_NOTHING, null=True, related_name="+")
+
+    class Meta:
+        managed = False
+        db_table = "cfdi_metadato"
+        ordering = ["fecha_emision", "id"]
+
+    @property
+    def contraparte_nombre(self):
+        return self.receptor_nombre if self.sentido == "emitido" else self.emisor_nombre
+
+    @property
+    def contraparte_rfc(self):
+        return self.receptor_rfc if self.sentido == "emitido" else self.emisor_rfc
+
+    @property
+    def uuid_corto(self):
+        return "…" + str(self.uuid)[-4:].upper()
+
+
+class DocumentoRelacion(models.Model):
+    """Lo que un comprobante dice de otro (REP, nota, sustitución). destino NULL = «pendiente de vinculación»."""
+    origen = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, related_name="relaciones")
+    tipo = models.TextField()                              # pago | nota | sustitucion | otra
+    clave_sat = models.TextField(default="")
+    ordinal = models.IntegerField(default=1)
+    uuid_destino = models.UUIDField()
+    destino = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, null=True, related_name="relaciones_recibidas")
+    datos = models.JSONField(default=dict)
+    registrada_en = models.DateTimeField(auto_now_add=True)
+    vinculada_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "documento_relacion"
+        ordering = ["id"]
+
+    @property
+    def uuid_corto(self):
+        return "…" + str(self.uuid_destino)[-4:].upper()
+
+
+class Hallazgo(models.Model):
+    """Un hecho que una persona debe decidir. El recorrido completo (confirmar, descartar, resolver) es F07."""
+    clave = models.TextField(unique=True)
+    tipo = models.TextField()
+    severidad = models.TextField(default="alta")
+    titulo = models.TextField()
+    detalle = models.JSONField(default=dict)
+    documento = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, null=True, related_name="hallazgos")
+    poliza = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, null=True, related_name="hallazgos")
+    estado = models.TextField(default="abierto")
+    creado_por = models.TextField()
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "hallazgo"
+        ordering = ["-id"]
+
+
+class CoberturaDia(models.Model):
+    """Resultado guardado del cruce metadatos ↔ XML por día y sentido. Lo recalcula libro/cobertura.py."""
+    pk = models.CompositePrimaryKey("fecha", "sentido")
+    fecha = models.DateField()
+    sentido = models.TextField()
+    estado = models.TextField()
+    con_metadatos = models.BooleanField()
+    esperados = models.IntegerField(default=0)
+    encontrados = models.IntegerField(default=0)
+    faltantes = models.IntegerField(default=0)
+    cancelados = models.IntegerField(default=0)
+    duplicados = models.IntegerField(default=0)
+    sin_metadato = models.IntegerField(default=0)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "cobertura_dia"
+        ordering = ["fecha", "sentido"]

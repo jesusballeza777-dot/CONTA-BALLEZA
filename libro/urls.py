@@ -10,8 +10,10 @@ urlpatterns = [
     path("<str:periodo>/originales/exportar.csv", views.exportar_originales, name="exportar_originales"),
     path("<str:periodo>/buscar/", views.buscar, name="buscar"),
     path("<str:periodo>/bitacora/", views.bitacora, name="bitacora"),
-    # F01V · M04 facturas y M06 bandeja «Por validar»
+    # F01V / F02 · M04 facturas y cobertura (B-20), hallazgos y M06 bandeja «Por validar»
     path("<str:periodo>/facturas/", d.facturas, name="facturas"),
+    path("<str:periodo>/facturas/<int:documento_id>/", d.factura, name="factura"),
+    path("<str:periodo>/hallazgos/", d.hallazgos, name="hallazgos"),
     path("<str:periodo>/bandeja/", d.bandeja, name="bandeja"),
     path("<str:periodo>/bandeja/validar/", d.bandeja_validar, name="bandeja_validar"),
     path("<str:periodo>/bandeja/confirmar-tercero/", d.bandeja_confirmar_tercero, name="bandeja_confirmar_tercero"),

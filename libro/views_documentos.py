@@ -3,7 +3,7 @@
 La ingesta registra y prepara; la bandeja muestra UNA propuesta con su origen (XML), su asiento y su efecto
 esperado, y un solo botón: «Validar esta póliza». No existe «validar todas» (regla 2).
 """
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib import messages
@@ -12,14 +12,16 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from despacho import calendario, reloj
 from despacho.bitacora import registrar
 from despacho.permisos import puede, requiere
 
-from . import consultas, ingesta, preparacion
+from . import cancelaciones, cobertura, consultas, ingesta, lotes, metadatos, preparacion, relaciones
 from . import terceros as svc_terceros
 from .cfdi import IMPUESTOS, MAX_XML, TIPOS
 from .contabilidad import NOMBRES_TIPO, Rechazo, contabilizar
-from .models import DocumentoFiscal, IngestaRechazo, Periodo, Poliza, Propuesta
+from .models import CfdiMetadato, DocumentoFiscal, DocumentoRelacion, Hallazgo, IngestaRechazo, MetadatoCarga, Periodo, Poliza, Propuesta
+from .originales import MAX_BYTES
 from .views import _base
 from .views_nucleo import _lineas_para_pantalla, _totales
 
@@ -50,7 +52,75 @@ def _tasas(doc):
     return out
 
 
-# ════════════════════════════════════════════════════════════════════════════════ M04 · Facturas
+# ════════════════════════════════════════════════════════════════════════════════ M04 · Facturas y cobertura (B-20)
+def _fecha(valor):
+    try:
+        return date.fromisoformat(valor or "")
+    except ValueError:
+        return None
+
+
+def _cargar(request, rfc, periodo):
+    """«Cargar ZIP y metadatos»: XML sueltos, ZIP de XML y el archivo de metadatos del SAT, en un solo envío."""
+    archivos = request.FILES.getlist("archivo")
+    meta = request.FILES.get("metadatos")
+    sueltos = []
+    for f in archivos:
+        nombre = f.name.lower()
+        if nombre.endswith(".zip"):
+            if f.size > MAX_BYTES:
+                messages.error(request, f"{f.name}: excede 50 MB; divídelo por días.")
+                continue
+            r = lotes.procesar_zip(f.name, f.read())
+            nivel = {"completo": messages.SUCCESS, "interrumpido": messages.WARNING, "rechazado": messages.ERROR}[r.estado]
+            messages.add_message(request, nivel, f"{r.nombre}: {r.texto}")
+            for x in [x for x in r.resultados if x.estado == "rechazado"][:10]:
+                messages.error(request, f"{r.nombre} › {x.nombre}: {x.texto}")
+        elif nombre.endswith(".xml"):
+            if f.size > MAX_XML:
+                messages.error(request, f"{f.name}: excede 5 MB; no es un comprobante.")
+                continue
+            r = ingesta.registrar_cfdi(f.name, f.read())
+            sueltos.append(r)
+            _mensaje(request, r)
+        else:
+            messages.error(request, f"{f.name}: aquí se cargan XML de CFDI o un ZIP de XML. Los metadatos van en su propio campo.")
+    if meta is not None:
+        sentido, desde, hasta = request.POST.get("sentido"), _fecha(request.POST.get("desde")), _fecha(request.POST.get("hasta"))
+        if meta.size > MAX_BYTES:
+            messages.error(request, f"{meta.name}: excede 50 MB; divídelo por rango de fechas.")
+        elif sentido not in ("emitido", "recibido") or desde is None or hasta is None:
+            messages.error(request, f"{meta.name}: indica si los metadatos son de emitidos o recibidos y el rango de fechas de emisión "
+                                    f"que cubre la descarga. Sin eso no se puede distinguir «Sin movimientos» de «Sin datos».")
+        else:
+            for r in metadatos.cargar_archivo(meta.name, meta.read(), sentido=sentido, desde=desde, hasta=hasta):
+                nivel = {"nuevo": messages.SUCCESS, "duplicado": messages.INFO, "rechazado": messages.ERROR}[r.estado]
+                messages.add_message(request, nivel, f"{r.nombre}: {r.texto}")
+    if not archivos and meta is None:
+        messages.error(request, "Elige al menos un XML, un ZIP de XML o un archivo de metadatos.")
+    if len(archivos) == 1 and meta is None and len(sueltos) == 1 and sueltos[0].documento is not None:
+        doc = sueltos[0].documento
+        prop = preparacion.propuesta_viva(doc)
+        destino = _periodo_de(doc.fecha_economica, periodo)
+        if prop is not None and prop.estado in VIVAS:
+            return redirect(f"/e/{rfc}/{destino}/bandeja/?p={prop.id}")
+        return redirect(f"/e/{rfc}/{destino}/facturas/")
+    return redirect("libro:facturas", rfc=rfc, periodo=periodo)
+
+
+def _decorar(docs):
+    props = {}
+    for p in Propuesta.objects.filter(documento_id__in=[d.id for d in docs]).exclude(estado="obsoleta").select_related("poliza"):
+        props[p.documento_id] = p
+    pendientes = set(DocumentoRelacion.objects.filter(origen_id__in=[d.id for d in docs], destino__isnull=True).values_list("origen_id", flat=True))
+    for d in docs:
+        d.propuesta = props.get(d.id)
+        d.sin_propuesta = "" if d.propuesta else preparacion.por_que_sin_propuesta(d)
+        d.tipo_nombre = TIPOS.get(d.tipo, d.tipo)
+        d.pendiente_de_vinculacion = d.id in pendientes
+    return docs
+
+
 @requiere("ver")
 def facturas(request, rfc, periodo):
     ctx = request.contexto
@@ -58,46 +128,51 @@ def facturas(request, rfc, periodo):
         if not puede(ctx.rol, "subir_original"):
             registrar("PERMISO_DENEGADO", {"permiso": "subir_original", "ruta": request.path})
             return render(request, "despacho/sin_permiso.html", {"permiso": "cargar comprobantes"}, status=403)
-        archivos = request.FILES.getlist("archivo")
-        resultados = []
-        for f in archivos:
-            if not f.name.lower().endswith(".xml"):
-                messages.error(request, f"{f.name}: en esta pantalla se cargan archivos XML de CFDI.")
-                continue
-            if f.size > MAX_XML:
-                messages.error(request, f"{f.name}: excede 5 MB; no es un comprobante.")
-                continue
-            r = ingesta.registrar_cfdi(f.name, f.read())
-            resultados.append(r)
-            _mensaje(request, r)
-        if not archivos:
-            messages.error(request, "Elige al menos un archivo XML.")
-        if len(resultados) == 1 and resultados[0].documento is not None:
-            doc = resultados[0].documento
-            prop = preparacion.propuesta_viva(doc)
-            destino = _periodo_de(doc.fecha_economica, periodo)
-            if prop is not None and prop.estado in VIVAS:
-                return redirect(f"/e/{rfc}/{destino}/bandeja/?p={prop.id}")
-            return redirect(f"/e/{rfc}/{destino}/facturas/")
-        return redirect("libro:facturas", rfc=rfc, periodo=periodo)
+        return _cargar(request, rfc, periodo)
 
     ini, fin = consultas.limites(periodo)
+    hoy = reloj.hoy()
     sentido = request.GET.get("sentido") if request.GET.get("sentido") in ("emitido", "recibido") else None
-    docs = DocumentoFiscal.objects.filter(fecha_economica__range=(ini, fin)).select_related("tercero", "fuente")
+    dia = _fecha(request.GET.get("dia"))
+    dia = dia if dia and ini <= dia <= fin else None
+    docs = DocumentoFiscal.objects.filter(fecha_economica__range=(dia, dia) if dia else (ini, fin)).select_related("tercero", "fuente")
     if sentido:
         docs = docs.filter(rol=sentido)
-    docs = list(docs)
-    props = {}
-    for p in Propuesta.objects.filter(documento_id__in=[d.id for d in docs]).exclude(estado="obsoleta").select_related("poliza"):
-        props[p.documento_id] = p
-    for d in docs:
-        d.propuesta = props.get(d.id)
-        d.sin_propuesta = "" if d.propuesta else preparacion.por_que_sin_propuesta(d)
-        d.tipo_nombre = TIPOS.get(d.tipo, d.tipo)
-    fuera = DocumentoFiscal.objects.exclude(fecha_economica__range=(ini, fin)).count()
+    docs = _decorar(list(docs))
+    dias = cobertura.mes(periodo, hoy)
+    faltan = [m for d in dias for c in (d.emitido, d.recibido) for m in c.faltan]
+    sobran = [x for d in dias for c in (d.emitido, d.recibido) for x in c.sobran]
+    esperada = calendario.habil_anterior(hoy)
     return render(request, "libro/facturas.html", _base(
-        request, docs=docs, sentido=sentido, fuera=fuera, rechazos=IngestaRechazo.objects.all()[:20],
-        ultima=DocumentoFiscal.objects.order_by("-registrado_en").first()))
+        request, docs=docs, sentido=sentido, dia=dia, dias=dias, faltan=faltan, sobran=sobran, avance=cobertura.avance(hoy), hoy=hoy,
+        sugerido=min(max(esperada, ini), fin), anio_sin_calendario=not calendario.anio_cargado(ini.year),
+        hay_cobertura=any(d.con_datos for d in dias), lotes=lotes.recientes(), cargas=list(MetadatoCarga.objects.select_related("fuente")[:6]),
+        por_vincular=relaciones.pendientes(), hallazgos=cancelaciones.abiertos().count(),
+        fuera=DocumentoFiscal.objects.exclude(fecha_economica__range=(ini, fin)).count(),
+        rechazos=IngestaRechazo.objects.select_related("lote")[:20], ultima=DocumentoFiscal.objects.order_by("-registrado_en").first()))
+
+
+@requiere("ver")
+def factura(request, rfc, periodo, documento_id):
+    """Ficha de un comprobante: sus hechos, su original, su estado en el SAT, sus relaciones y su efecto contable."""
+    doc = DocumentoFiscal.objects.select_related("tercero", "fuente", "cancelacion_carga").filter(pk=documento_id).first()
+    if doc is None:
+        raise Http404
+    _decorar([doc])
+    salientes, entrantes = relaciones.de_documento(doc)
+    return render(request, "libro/factura.html", _base(
+        request, doc=doc, tasas=_tasas(doc), salientes=salientes, entrantes=entrantes, sustitutos=relaciones.sustitutos(doc),
+        recargas=list(doc.recargas.all()), hallazgos=list(doc.hallazgos.select_related("poliza")),
+        meta=CfdiMetadato.objects.filter(uuid=doc.uuid, sentido=doc.rol).select_related("carga", "carga__fuente").first(),
+        detenidas=list(Propuesta.objects.filter(documento=doc, estado="obsoleta").order_by("-version")[:3]),
+        periodo_doc=_periodo_de(doc.fecha_economica, periodo)))
+
+
+@requiere("ver")
+def hallazgos(request, rfc, periodo):
+    """Hallazgos abiertos de la empresa. Aquí sólo se consultan; confirmar, descartar o resolver llega con F07 (A08)."""
+    lista = list(Hallazgo.objects.select_related("documento", "poliza"))
+    return render(request, "libro/hallazgos.html", _base(request, hallazgos=lista, abiertos=sum(h.estado == "abierto" for h in lista)))
 
 
 # ════════════════════════════════════════════════════════════════════════════════ M06 · Bandeja
@@ -159,6 +234,8 @@ def bandeja(request, rfc, periodo):
             if viva is not None:
                 messages.info(request, f"La propuesta de {prop.referencia} se preparó de nuevo (v{viva.version}). Estás viendo la vigente.")
                 return redirect(f"{request.path}?p={viva.id}")
+            messages.warning(request, f"La propuesta de {prop.referencia} está detenida y no se puede validar: {prop.motivo}")
+            return redirect(request.path)
         elif prop.estado in VIVAS and prop.documento is not None and puede(request.contexto.rol, "subir_original"):
             # Lo que se muestra es lo vigente: si cambió el tercero o la regla, se prepara la versión siguiente.
             vigente = preparacion.preparar(prop.documento)

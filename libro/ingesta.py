@@ -17,9 +17,9 @@ from despacho.bitacora import registrar
 from despacho.contexto import actual, candado
 from despacho.permisos import puede
 
-from . import preparacion
+from . import cancelaciones, cobertura, preparacion, relaciones
 from .cfdi import Cfdi, ErrorCfdi, leer_cfdi
-from .models import DocumentoFiscal, IngestaRechazo, Tercero
+from .models import CfdiMetadato, DocumentoFiscal, DocumentoRecarga, IngestaRechazo, Tercero
 from .originales import guardar_original
 from .terceros import alta_tercero, es_generico
 
@@ -47,12 +47,13 @@ def _exigir_permiso():
         raise PermissionError("Tu función no permite cargar comprobantes.")
 
 
-def _aislar(nombre, contenido, codigo, mensaje, contenedor=None):
+def _aislar(nombre, contenido, codigo, mensaje, contenedor=None, lote=None, huella=None):
     """Deja constancia del archivo que no se procesó: nombre, huella y motivo. El archivo no se guarda."""
-    huella = hashlib.sha256(contenido).hexdigest()
+    huella = huella or hashlib.sha256(contenido).hexdigest()
     IngestaRechazo.objects.create(nombre=nombre[:200], huella=huella, codigo=codigo, mensaje=mensaje,
-                                  contenedor=contenedor, registrado_por=actual().nombre_usuario)
-    registrar("CFDI_AISLADO", {"nombre": nombre[:200], "huella": huella, "codigo": codigo, "mensaje": mensaje})
+                                  contenedor=contenedor, lote=lote, registrado_por=actual().nombre_usuario)
+    registrar("CFDI_AISLADO", {"nombre": nombre[:200], "huella": huella, "codigo": codigo, "mensaje": mensaje,
+                               "lote": lote.id if lote else None})
     return Resultado("rechazado", nombre, codigo, mensaje)
 
 
@@ -89,20 +90,23 @@ _INSERTA = """
     RETURNING id"""
 
 
-def registrar_cfdi(nombre, contenido: bytes, contenedor=None, preparar=True):
-    """Registra UN comprobante en la empresa del contexto. Devuelve `Resultado`; nunca lanza por el contenido del XML."""
+def registrar_cfdi(nombre, contenido: bytes, contenedor=None, preparar=True, lote=None, cubrir=True):
+    """Registra UN comprobante en la empresa del contexto. Devuelve `Resultado`; nunca lanza por el contenido del XML.
+
+    `lote` es el lote (ZIP) en que venía; con `cubrir=False` el llamador recalcula la cobertura al terminar el lote.
+    """
     ctx = actual()
     _exigir_permiso()
     nombre = (nombre or "sin_nombre.xml").replace("\\", "/").rsplit("/", 1)[-1][:200]
     try:
         cfdi = leer_cfdi(contenido)
     except ErrorCfdi as e:
-        return _aislar(nombre, contenido, e.codigo, e.mensaje, contenedor)
+        return _aislar(nombre, contenido, e.codigo, e.mensaje, contenedor, lote)
     rol = rol_del_rfc(cfdi, ctx.rfc)
     if rol is None:
         return _aislar(nombre, contenido, "ING-RFC",
                        f"El XML {cfdi.referencia} (UUID …{str(cfdi.uuid)[-4:].upper()}) es de {cfdi.emisor_rfc} para {cfdi.receptor_rfc}: "
-                       f"no pertenece a {ctx.rfc}.", contenedor)
+                       f"no pertenece a {ctx.rfc}.", contenedor, lote)
 
     with transaction.atomic():
         candado(f"cfdi|{cfdi.uuid}|{rol}")           # cargas simultáneas del mismo comprobante: una registra, las demás lo reconocen
@@ -122,13 +126,27 @@ def registrar_cfdi(nombre, contenido: bytes, contenedor=None, preparar=True):
             doc = DocumentoFiscal.objects.select_related("tercero", "fuente").get(pk=fila[0])
             registrar("CFDI_REGISTRADO", {"documento": doc.id, "uuid": str(cfdi.uuid), "rol": rol, "tipo": cfdi.tipo,
                                           "referencia": doc.referencia, "total": str(cfdi.total), "moneda": cfdi.moneda,
-                                          "original": fuente.id, "huella": fuente.huella})
+                                          "original": fuente.id, "huella": fuente.huella, "lote": lote.id if lote else None})
+            # F02.3 · relaciones: las que declara y las que lo esperaban (REP o nota que llegaron antes).
+            relaciones.registrar_relaciones(doc)
+            relaciones.vincular_pendientes(doc)
+            # F02.4 · si los metadatos ya lo reportan cancelado, nace cancelado y sin propuesta.
+            meta = CfdiMetadato.objects.filter(uuid=cfdi.uuid, sentido=rol, estatus="cancelado").first()
+            if meta is not None:
+                cancelaciones.aplicar_cancelacion(doc, meta.fecha_cancelacion, meta.cancelacion_carga)
+                doc.refresh_from_db()
             prop = preparacion.preparar(doc) if preparar else None
+            if cubrir:
+                cobertura.actualizar(doc.fecha_economica, doc.fecha_economica)
             return Resultado("nuevo", nombre, documento=doc, propuesta=prop)
 
-    huella = hashlib.sha256(contenido).hexdigest()
-    difiere = huella != existente.fuente.huella
-    registrar("CFDI_DUPLICADO", {"documento": existente.id, "uuid": str(cfdi.uuid), "rol": rol, "referencia": existente.referencia,
-                                 "huella": huella, "difiere_del_original": difiere})
+        huella = hashlib.sha256(contenido).hexdigest()
+        difiere = huella != existente.fuente.huella
+        DocumentoRecarga.objects.create(documento=existente, nombre=nombre, huella=huella, difiere=difiere, lote=lote,
+                                        registrado_por=ctx.nombre_usuario)
+        registrar("CFDI_DUPLICADO", {"documento": existente.id, "uuid": str(cfdi.uuid), "rol": rol, "referencia": existente.referencia,
+                                     "huella": huella, "difiere_del_original": difiere, "lote": lote.id if lote else None})
+        if cubrir:
+            cobertura.actualizar(existente.fecha_economica, existente.fecha_economica)
     return Resultado("duplicado", nombre, documento=existente,
                      mensaje=("El archivo no es idéntico al original registrado: se conserva el primero." if difiere else ""))

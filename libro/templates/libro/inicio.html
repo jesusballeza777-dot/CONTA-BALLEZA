@@ -12,4 +12,4 @@
 <p>{% for p in permisos %}<span class="st ok">{{ p }}</span> {% endfor %}</p>
 <h2>Sucursales</h2>
 <table><thead><tr><th>Código</th><th>Nombre</th><th>Vigente desde</th></tr></thead>{% for s in sucursales %}<tr><td class="mono">{{ s.codigo }}</td><td>{{ s.nombre }}</td><td>{{ s.vigente_desde|date:"d/m/Y" }}</td></tr>{% endfor %}</table>
-<p class="small">Fases F00 a F01V: base, permisos, originales, bitácora, catálogo, terceros, diario, auxiliares, balanza y la primera factura (XML → propuesta → validar). Bancos, reportes y cierre llegan en las fases siguientes.</p>{% endblock %}
+<p class="small">Fases F00 a F02: base, permisos, originales, bitácora, catálogo, terceros, diario, auxiliares, balanza, la primera factura (XML → propuesta → validar) y la cobertura diaria de CFDI (ZIP y metadatos). Bancos, reportes y cierre llegan en las fases siguientes.</p>{% endblock %}

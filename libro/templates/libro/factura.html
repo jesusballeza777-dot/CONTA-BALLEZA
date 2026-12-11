@@ -1,0 +1,39 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}{{ doc.referencia }}{% endblock %}{% block m_fac %}on{% endblock %}{% block contenido %}
+<div class="kick">M04 · Comprobante · {{ empresa.rfc }} · {{ doc.rol }} · {{ doc.fecha_economica|date:"d/m/Y" }}</div>
+<h1>{{ doc.referencia }} {% if doc.estado_sat == "vigente" %}<span class="st ok">✓ Vigente</span>{% else %}<span class="st blq">✕ Cancelado{% if sustitutos %} · sustituido{% endif %}</span>{% endif %}</h1>
+<p><a href="{% url 'libro:facturas' empresa.rfc periodo_doc %}?dia={{ doc.fecha_economica|date:"Y-m-d" }}#documentos">← Comprobantes del {{ doc.fecha_economica|date:"d/m/Y" }}</a></p>
+{% if doc.estado_sat == "cancelado" %}<div class="box err" id="cancelacion"><b>Cancelado en el SAT{% if doc.cancelado_en %} el {{ doc.cancelado_en|date:"d/m/Y H:i" }}{% endif %}.</b>
+{% if doc.cancelacion_carga %} Lo reportan los metadatos «{{ doc.cancelacion_carga.fuente.nombre }}» cargados el {{ doc.cancelacion_carga.registrado_en|date:"d/m H:i" }} por {{ doc.cancelacion_carga.registrado_por }}.{% endif %}
+{% for s in sustitutos %} Lo sustituye <a href="{% url 'libro:factura' empresa.rfc ctx.periodo s.id %}">{{ s.referencia }}</a> ({{ s.uuid_corto }}).{% endfor %}
+{% if hallazgos %} Ya tenía póliza: <a href="{% url 'libro:hallazgos' empresa.rfc ctx.periodo %}">hay un hallazgo abierto</a>. La reversión la decide una persona.{% elif detenidas %} Su propuesta se detuvo y ya no se puede validar.{% else %} No tenía propuesta ni póliza.{% endif %}</div>{% endif %}
+<div class="cols" style="grid-template-columns:1fr 1fr"><div class="box"><dl class="kv">
+<dt>Tipo</dt><dd>{{ doc.tipo_nombre }} · CFDI {{ doc.version }}</dd>
+<dt>Emisor → receptor</dt><dd>{{ doc.emisor_nombre }} <span class="mono dim">{{ doc.emisor_rfc }}</span> → {{ doc.receptor_nombre }} <span class="mono dim">{{ doc.receptor_rfc }}</span></dd>
+<dt>Emisión · timbrado</dt><dd>{{ doc.fecha_emision|date:"d/m/Y H:i" }} · {{ doc.fecha_timbrado|date:"d/m/Y H:i"|default:"—" }} · fecha económica {{ doc.fecha_economica|date:"d/m/Y" }}</dd>
+<dt>Método · uso</dt><dd>{{ doc.metodo_pago|default:"—" }} · {{ doc.uso_cfdi|default:"—" }}</dd>
+<dt>Subtotal{% for nombre, imp in tasas %} · {{ nombre }}{% endfor %} · total</dt><dd class="mono">{{ doc.subtotal|dinero }}{% for nombre, imp in tasas %} · {% if imp %}{{ imp|dinero }}{% else %}—{% endif %}{% endfor %} · <b>{{ doc.total|dinero }}</b>{% if doc.moneda != empresa.moneda_registro and doc.tipo != "P" %} {{ doc.moneda }}{% endif %}</dd>
+<dt>UUID</dt><dd class="mono">{{ doc.uuid }}</dd>
+<dt>Original</dt><dd><a href="{% url 'libro:originales' empresa.rfc ctx.periodo %}?q={{ doc.fuente.huella|slice:":16" }}">{{ doc.fuente.nombre }}</a> <span class="mono dim" title="{{ doc.fuente.huella }}">huella {{ doc.fuente.huella|slice:":12" }}…</span> · registrado {{ doc.registrado_en|date:"d/m H:i" }} por {{ doc.registrado_por }}</dd>
+<dt>Tercero</dt><dd>{% if doc.tercero %}<a href="{% url 'libro:tercero' empresa.rfc ctx.periodo doc.tercero_id %}">{{ doc.tercero.nombre }}</a>{% if doc.tercero.estado == "propuesto" %} <span class="st rev">! Propuesto</span>{% endif %}{% else %}—{% endif %}</dd></dl></div>
+<div><h2 style="margin-top:0">Metadatos del SAT</h2>
+{% if meta %}<p id="meta">{% if meta.estatus == "vigente" %}<span class="st ok">✓ Vigente</span>{% else %}<span class="st blq">✕ Cancelado</span>{% endif %} según «{{ meta.carga.fuente.nombre }}» · monto {{ meta.monto|dinero }}{% if meta.monto != doc.total and doc.tipo != "P" %} <span class="st rev">! difiere del XML ({{ doc.total|dinero }})</span>{% endif %}</p>
+{% else %}<p id="meta"><b>Sin datos:</b> ningún archivo de metadatos cargado trae este comprobante.</p>{% endif %}
+<h2>Efecto contable</h2>
+<p id="efecto">{% if doc.propuesta %}{% if doc.propuesta.estado == "validada" %}<span class="st ok">✓ Validada</span> póliza <a href="{% url 'libro:poliza' empresa.rfc periodo_doc doc.propuesta.poliza_id %}">{{ doc.propuesta.poliza.folio }}</a> por {{ doc.propuesta.decidida_por }}.{% else %}<a href="{% url 'libro:bandeja' empresa.rfc periodo_doc %}?p={{ doc.propuesta.id }}">{% if doc.propuesta.pendiente %}<span class="st blq">✕ Requiere dato</span>{% else %}<span class="st rev">! Por validar</span>{% endif %}</a> propuesta v{{ doc.propuesta.version }}. {{ doc.propuesta.pendiente }}{% endif %}{% else %}Sin propuesta. {{ doc.sin_propuesta }}{% endif %}</p>
+{% for p in detenidas %}<p class="small">Propuesta v{{ p.version }} detenida: {{ p.motivo }}</p>{% endfor %}
+{% for h in hallazgos %}<div class="box err"><b>Hallazgo {{ h.tipo }}.</b> {{ h.titulo }}. <a href="{% url 'libro:hallazgos' empresa.rfc ctx.periodo %}#h{{ h.id }}">Ver</a></div>{% endfor %}</div></div>
+
+<h2>Relaciones</h2>
+<table id="relaciones"><thead><tr><th>Relación</th><th>Comprobante</th><th>Detalle</th><th>Estado</th></tr></thead>
+{% for r in salientes %}<tr><td>{{ r.tipo_nombre }} → {% if r.tipo == "pago" %}paga{% elif r.tipo == "nota" %}disminuye{% elif r.tipo == "sustitucion" %}sustituye a{% else %}se relaciona con{% endif %}</td>
+<td>{% if r.destino %}<a href="{% url 'libro:factura' empresa.rfc ctx.periodo r.destino_id %}">{{ r.destino.referencia }}</a>{% else %}{{ r.datos.serie }}{% if r.datos.folio %}-{{ r.datos.folio }}{% endif %}{% endif %} <span class="small mono">{{ r.uuid_destino }}</span></td>
+<td>{% if r.tipo == "pago" %}parcialidad {{ r.datos.parcialidad|default:"—" }} · saldo anterior {{ r.datos.saldo_anterior|dinero }} · pagado <b>{{ r.datos.pagado|dinero }}</b> · insoluto {{ r.datos.saldo_insoluto|dinero }} · pago del {{ r.datos.fecha_pago|slice:":10" }}{% else %}{{ r.datos.relacion }}{% if r.clave_sat %} (clave {{ r.clave_sat }}){% endif %}{% endif %}</td>
+<td>{% if r.destino %}<span class="st ok">✓ Vinculado</span>{% else %}<span class="st rev">! Pendiente de vinculación</span>{% endif %}</td></tr>{% endfor %}
+{% for r in entrantes %}<tr><td>{{ r.tipo_nombre }} ← {% if r.tipo == "pago" %}lo paga{% elif r.tipo == "nota" %}lo disminuye{% elif r.tipo == "sustitucion" %}lo sustituye{% else %}lo relaciona{% endif %}</td>
+<td><a href="{% url 'libro:factura' empresa.rfc ctx.periodo r.origen_id %}">{{ r.origen.referencia }}</a> <span class="small mono">{{ r.origen.uuid }}</span></td>
+<td>{% if r.tipo == "pago" %}parcialidad {{ r.datos.parcialidad|default:"—" }} · pagado <b>{{ r.datos.pagado|dinero }}</b> · insoluto según el REP {{ r.datos.saldo_insoluto|dinero }}{% else %}{{ r.datos.relacion }}{% endif %}</td>
+<td><span class="st ok">✓ Vinculado</span></td></tr>{% endfor %}
+{% if not salientes and not entrantes %}<tr><td colspan="4">Sin relaciones: ningún comprobante cargado lo paga, lo disminuye ni lo sustituye, y él no declara ninguna.</td></tr>{% endif %}</table>
+<p class="small">Un REP no genera póliza: confirma el efecto fiscal de una aplicación. El XML acredita la existencia fiscal del documento; no acredita el cobro.</p>
+{% if recargas %}<h2>Recargas</h2><p class="small">Este comprobante volvió a llegar {{ recargas|length }} vez{{ recargas|length|pluralize:"es" }}: «duplicado, 0 efectos».{% for r in recargas %} {{ r.registrado_en|date:"d/m H:i" }} · {{ r.nombre }}{% if r.difiere %} (archivo distinto al original){% endif %}{% if not forloop.last %};{% endif %}{% endfor %}</p>{% endif %}
+{% endblock %}

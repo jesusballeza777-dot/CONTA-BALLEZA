@@ -5,8 +5,9 @@
 | F00 · Base | ✅ Terminada (10/12/2026) | `make test`: 41 pruebas en verde · `make demo-f00`: 33 de 33 comprobaciones |
 | F01 · Núcleo contable | ✅ Terminada (11/12/2026) | `make test`: 129 pruebas en verde (41 de F00 + 88 nuevas) · `make demo-f01`: 42 de 42 comprobaciones · `make demo-f00`: 33 de 33 |
 | F01V · Primera factura | ✅ Terminada (11/12/2026) | `make test`: 156 pruebas en verde (129 anteriores + 27 nuevas) · `make demo-f01v`: 45 de 45 comprobaciones · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
-| F02 · CFDI en lote y cobertura | ⏳ Siguiente | — |
-| F03 … F12 | Pendientes | — |
+| F02 · CFDI en lote y cobertura | ✅ Terminada (11/12/2026) | `make test`: 188 pruebas en verde (156 anteriores + 32 nuevas) · `make demo-f02`: 51 de 51 comprobaciones · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
+| F03 · Propuestas | ⏳ Siguiente | — |
+| F03A … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -185,3 +186,96 @@
 - `documento_fiscal_hechos` sólo deja cambiar `tercero_id`: la cancelación posterior necesita permitir `estado_sat`
   (vigente → cancelado, sin regreso) en la migración `0004`. `preparacion.preparar()` ya detiene la propuesta de un
   documento cancelado.
+
+---
+
+## F02 · Qué quedó construido
+- **F02.1 Carga de ZIP y de metadatos del SAT (M04, DEC-03, DEC-39).** `libro/lotes.py` y `libro/metadatos.py`;
+  tablas en `despacho/sql/empresa/0004_lotes_cobertura.sql`. Los archivos se descargan del SAT fuera de la aplicación
+  y se suben en «Facturas y cobertura» (varios XML o ZIP a la vez, más un archivo de metadatos con su sentido y su
+  rango de fechas). Cada XML del ZIP pasa por `ingesta.registrar_cfdi()` en su propia transacción y deja un renglón
+  en `ingesta_lote_item`; el lote (`ingesta_lote`) lleva su cuenta de nuevos, reconocidos y aislados. Códigos de
+  rechazo: `ING-ZIP` (ilegible, vacío, con contraseña o demasiado grande), `ING-TIPO` (lo que no es XML, incluido un
+  ZIP dentro del ZIP), `ING-XML`, `ING-RFC`, `ING-META`, `ING-SENTIDO`, `ING-RANGO`. Un archivo de metadatos entra
+  completo o no entra: si un renglón no es de la empresa, no es del sentido declarado o cae fuera del rango, se
+  rechaza todo. Los originales (ZIP, XML, TXT) se guardan con su huella.
+- **F02.2 Cobertura por día y sentido (§5.3, A42, prototipo B-20).** `libro/cobertura.py`. Por cada día y sentido:
+  esperados (vigentes en metadatos), encontrados (XML), faltantes (vigente en metadatos sin XML, con UUID, tercero y
+  monto), cancelados y duplicados. Estados «Sin datos», «Sin movimientos», «Día inhábil», «Parcial» y «Completo».
+  «Sin movimientos» sólo existe cuando los metadatos del día llegaron y vienen en cero; XML sin metadatos es
+  «Parcial»; un hueco intermedio se sigue viendo aunque lleguen días posteriores. `avance()` da la fecha esperada
+  (D−1 hábil) y la fecha continua completa por sentido. El resultado se guarda en `cobertura_dia` y
+  `cobertura.verificar()` lo compara con el cruce recalculado. «Completo» habla de documentos, no de pólizas.
+- **Calendario (regla 9).** `despacho/calendario.py` y tabla común `DiaInhabil` con motivo, fuente y estado;
+  `despacho/reloj.py` da la fecha operativa (`DESPACHO_HOY=AAAA-MM-DD` la fija para demos y pruebas).
+- **F02.3 Relaciones.** `libro/relaciones.py`, tabla `documento_relacion`: pago (REP, Pagos 2.0 con parcialidad,
+  pagado e insoluto), nota de crédito, sustitución y otras. Si el destino no ha llegado queda «pendiente de
+  vinculación» y se enlaza solo cuando llega, en cualquier orden. El REP y la nota no generan póliza en esta fase.
+- **F02.4 Cancelación posterior (N-07).** `libro/cancelaciones.py`. Metadatos con estatus cancelado →
+  `documento_fiscal.estado_sat = 'cancelado'` (sin regreso, lo garantiza un disparador). Sin póliza: la propuesta
+  viva se detiene (C12 si alguien intenta validarla). Con póliza: se abre un `hallazgo` `CFDI-CANCELADO` que enlaza
+  UUID, póliza, periodos afectados (y cuáles están cerrados) y el sustituto si lo hay. Nada se revierte solo: la
+  contrapartida la decide una persona (A16). Pantalla `/e/<RFC>/<AAAA-MM>/hallazgos/` para el contador.
+- **F02.5 Lote interrumpido y reintento.** Lo procesado antes del corte queda hecho; volver a cargar el mismo ZIP
+  abre el intento siguiente, reconoce lo ya registrado («duplicado, 0 efectos») y completa el resto. El intento
+  cortado queda marcado «interrumpido». Cada recarga se anota en `documento_recarga` (columna «Duplicados»).
+- **Pantallas.** `facturas/` es ahora B-20 «Facturas y cobertura» (avance por fuente, tabla por día, faltantes
+  nombrados, por vincular, carga, lotes, metadatos, comprobantes, aislados); `facturas/<id>/` es la ficha del
+  comprobante (relaciones, cancelación, recargas, propuesta y póliza); `hallazgos/`.
+- **Barreras de la base.** Lotes terminados, renglones de lote, cargas de metadatos y recargas son inmutables; un
+  metadato sólo pasa de vigente a cancelado; una relación sólo se vincula una vez; de un hallazgo sólo cambia el
+  estado. El rol web no puede borrar ninguna de estas tablas. Las ocho tablas nuevas entran al respaldo por RFC.
+- **Corrección de F01V encontrada por las pruebas de concurrencia:** dos cargas simultáneas del mismo XML podían
+  chocar al guardar el original; ahora hay un candado por empresa (`despacho.contexto.candado`) por huella, UUID y
+  tercero.
+
+## F02 · Cifras de aceptación obtenidas
+| Caso | Resultado |
+|---|---|
+| **F1** · V-037 validada y reimportada | «V-037: duplicado, 0 efectos.» · `contabilizar()` devuelve el folio existente · 1 póliza |
+| **F2** · XML con RFC receptor ajeno en el lote de recibidos | renglón 3 aislado con `ING-RFC`, sin documento ni propuesta; el resto del lote entra; a la otra empresa no le llega nada |
+| **F9** · lote de 40 cortado en 23 | intento 1: 23 registrados, lote «en proceso» → «interrumpido» · reintento: «lote de 40 archivos (intento 2): 17 nuevos · 23 reconocidos sin efecto · 0 aislados.» · tercera carga: «40 reconocidos, 0 efectos.» |
+| GEN-VOL · ventas (100 CFDI) | subtotal 3,200,000.00 · IVA 480,000.00 · total 3,680,000.00 |
+| GEN-VOL · compras (150 CFDI) | subtotal 2,150,000.00 · IVA 343,999.94 · retenciones 22,666.67 · neto 2,471,333.27 |
+| GEN-VOL · cobertura de enero de 2027 | 100 · 150 esperados y encontrados, 0 faltantes; fecha continua completa 29/01/2027 en ambos sentidos |
+| Prototipo B-20 · 07/12 | esperados 6 · 9 · encontrados 6 · 9 · Completo |
+| Prototipo B-20 · 08/12 | 4 · 11 · 4 · 11 · 1 cancelado · 2 duplicados · Completo |
+| Prototipo B-20 · 09/12 | 5 · 13 · 5 · 12 · 1 faltante · Parcial: «Falta 1 recibido del 09/12: UUID …4C7E de Servicios Regio por 2,320.00, vigente en metadatos. Descárgalo del SAT y vuelve a cargar.» |
+| Prototipo B-20 · 10/12 (D) | Sin datos · avance: emitidos esperada 09/12 y continua 09/12; recibidos continua 08/12 |
+| Mismo ZIP dos veces | «lote de 15 archivos (intento 2): 15 reconocidos, 0 efectos.» · mismos documentos, propuestas y pólizas |
+| REP antes que su factura | P-001 «pendiente de vinculación» (pagado 5,000.00, insoluto 5,440.00) → vinculado al llegar V-002 |
+| Cancelación antes de validar | propuesta de V-011 detenida: «CFDI cancelado en el SAT el 09/12/2026 (V-011).» · V-012 la sustituye |
+| Cancelación posterior | hallazgo «V-004 fue cancelado en el SAT el 10/12/2026 y ya tiene póliza D-01» · periodo 2026-12 (abierto): D-01 · saldos intactos |
+
+## F02 · Pruebas nuevas (32, en `libro/tests/`)
+| Archivo | Pruebas | Qué cubre |
+|---|---|---|
+| `test_lotes_cobertura.py` | 21 | F9, falla inesperada a medio lote, F1 con totales de control, F2, ZIP con XML de dos empresas, XML corrupto y basura dentro del ZIP, ZIP ilegible o vacío, permisos; REP antes de su factura, nota y sustitución en cualquier orden; tabla del prototipo B-20, hueco intermedio, XML sin metadatos y metadatos en cero; rechazos y recarga de metadatos; cancelación antes y después de validar, periodos afectados y cerrados, XML que llega ya cancelado; barreras de la base; calendario; inicio de operación |
+| `test_cobertura_pantallas.py` | 8 | B-20 en el navegador: «Sin datos» antes de cargar, prototipo completo, mismo ZIP dos veces, metadatos sin sentido o ajenos, fiscalista y socio sólo consultan, ficha del comprobante, REP por vincular, el contador revisa el hallazgo |
+| `test_lotes_tx.py` | 3 | El mismo ZIP cargado dos veces a la vez; REP y factura que llegan a la vez; respaldo y restauración con las tablas nuevas |
+
+## F02 · Lo que quedó fuera y por qué
+- **Francisco no carga en la demo.** `francisco` es socio (sólo consulta); el ZIP repetido lo carga `aux_norte` y la
+  cancelación posterior la revisa `contador`. `make demo-f02` comprueba que socio y fiscalista reciben 403 al cargar.
+- **Formato de los metadatos del SAT: por confirmar con una descarga real.** Se lee texto separado por `~` con el
+  encabezado `Uuid~RfcEmisor~…~Monto~EfectoComprobante~Estatus~FechaCancelacion` (1 vigente, 0 cancelado), ubicando
+  las columnas por nombre. Hay que cotejarlo con un archivo real del despacho antes del piloto.
+- **Calendario «preliminar».** Los feriados 2025–2027 se sembraron con la regla general de la CNBV y falta cotejarlos
+  con la publicación anual del DOF. No hay pantalla para editarlos ni calendario por empresa.
+- **ZIP con XML de otra empresa: no se guarda como original** en el almacén de la empresa que lo cargó (cada XML
+  propio sí, uno por uno). Es una decisión de aislamiento que conviene confirmar con el despacho.
+- **Recorrido del hallazgo** (confirmar, descartar, resolver, y su lugar en el cierre): F07. Aquí sólo se abre y se
+  muestra. **La reversión** de una póliza con cartera aplicada: F03A.
+- **Pólizas de recibidos, notas de crédito y REP:** se registran y se relacionan, sin propuesta (F03 y F03A). El
+  cruce del REP contra el banco es de F04.
+- **Diferencia de monto entre metadatos y XML:** se ve en la ficha del comprobante; todavía no abre hallazgo.
+- **Proceso en segundo plano:** los lotes se procesan dentro de la petición; con volúmenes reales habrá que moverlos
+  a una tarea (el diseño por intento y por renglón ya lo permite).
+- **Empresas con documentos anteriores a la migración 0004:** `relaciones.reconstruir()` arma sus relaciones.
+
+## Notas para F03
+- Los recibidos ya están en `documento_fiscal` (rol `recibido`) con tercero «propuesto» y sin propuesta:
+  `preparacion.preparar()` es el punto donde entra la clasificación por concepto.
+- `documento_relacion` ya trae pagos (con parcialidad e insoluto) y notas enlazados a su factura.
+- La bandeja ya explica una propuesta detenida; «en revisión», «devuelta», Editar y Aclaración siguen apagados.
+- Toda carga nueva debe terminar llamando a `cobertura.actualizar()` para los días que toque.

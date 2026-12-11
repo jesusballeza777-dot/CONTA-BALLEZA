@@ -69,3 +69,6 @@ ORIGINALES_DIR = Path(os.environ.get("ORIGINALES_DIR", BASE_DIR / "almacen" / "o
 RESPALDOS_DIR = Path(os.environ.get("RESPALDOS_DIR", BASE_DIR / "almacen" / "respaldos"))
 # Migraciones SQL del esquema de cada empresa.
 EMPRESA_SQL_DIR = BASE_DIR / "despacho" / "sql" / "empresa"
+
+# F02 · Fecha operativa fija para demostraciones (AAAA-MM-DD). Vacía = hoy.
+FECHA_OPERATIVA = os.environ.get("DESPACHO_HOY") or None

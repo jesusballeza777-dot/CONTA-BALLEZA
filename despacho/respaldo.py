@@ -28,7 +28,10 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           "control_tercero", "evento_economico", "folio_consecutivo", "saldo_cuenta", "documento_cartera", "layout_version",
           "layout_aplicacion", "aplicacion",
           # F01V · documentos fiscales y propuestas
-          "cuenta_funcion", "documento_fiscal", "ingesta_rechazo", "propuesta"]
+          "cuenta_funcion", "documento_fiscal", "ingesta_rechazo", "propuesta",
+          # F02 · lotes, metadatos, relaciones, hallazgos y cobertura
+          "ingesta_lote", "ingesta_lote_item", "documento_recarga", "metadato_carga", "cfdi_metadato", "documento_relacion",
+          "hallazgo", "cobertura_dia"]
 
 
 class RespaldoInvalido(Exception):

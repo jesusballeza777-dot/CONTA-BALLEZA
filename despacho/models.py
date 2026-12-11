@@ -74,3 +74,18 @@ class MigracionEmpresa(models.Model):
 
     class Meta:
         unique_together = [("empresa", "version")]
+
+
+class DiaInhabil(models.Model):
+    """F02 · Calendario bancario común del despacho (regla 9: en tabla, con fuente). Sábados y domingos no se guardan."""
+    fecha = models.DateField(unique=True)
+    motivo = models.CharField(max_length=120)
+    fuente = models.CharField(max_length=240)
+    estado = models.CharField(max_length=12, default="preliminar", choices=[("vigente", "Vigente"), ("preliminar", "Preliminar")])
+    registrado_en = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["fecha"]
+
+    def __str__(self):
+        return f"{self.fecha:%d/%m/%Y} {self.motivo}"

@@ -41,6 +41,15 @@ PRIVILEGIOS = {
     "documento_fiscal": "SELECT, INSERT, UPDATE",
     "ingesta_rechazo": "SELECT, INSERT",
     "propuesta": "SELECT, INSERT, UPDATE",
+    # F02 · lotes, metadatos, relaciones, hallazgos y cobertura: los prepara la ingesta; ninguno mueve saldos.
+    "ingesta_lote": "SELECT, INSERT, UPDATE",
+    "ingesta_lote_item": "SELECT, INSERT",
+    "documento_recarga": "SELECT, INSERT",
+    "metadato_carga": "SELECT, INSERT",
+    "cfdi_metadato": "SELECT, INSERT, UPDATE",
+    "documento_relacion": "SELECT, INSERT, UPDATE",
+    "hallazgo": "SELECT, INSERT, UPDATE",
+    "cobertura_dia": "SELECT, INSERT, UPDATE",
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).

@@ -12,7 +12,7 @@ from despacho.contexto import actual, cache_delete, candado
 
 from .models import FuenteArchivo
 
-TIPOS = {".xml": "xml", ".zip": "zip", ".pdf": "pdf", ".csv": "csv", ".xlsx": "xlsx"}
+TIPOS = {".xml": "xml", ".zip": "zip", ".pdf": "pdf", ".csv": "csv", ".xlsx": "xlsx", ".txt": "txt"}
 MAX_BYTES = 50 * 1024 * 1024
 
 

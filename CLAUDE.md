@@ -59,6 +59,7 @@ make test         # todas las pruebas (despacho + libro)
 make demo-f00     # demostración de la fase F00 (reinicia los datos de demo)
 make demo-f01     # demostración de la fase F01 (reinicia los datos de demo)
 make demo-f01v    # demostración de la fase F01V: deja V-001 por validar en la bandeja
+make demo-f02     # demostración de la fase F02: deja la cobertura del prototipo B-20 (ver con DESPACHO_HOY=2026-12-10 make run)
 make run          # servidor en http://127.0.0.1:8000
 python manage.py migrar_empresas            # migra el esquema de cada empresa
 python manage.py respaldar_empresa <RFC>    # respaldo de un RFC
@@ -74,7 +75,10 @@ python manage.py restaurar_empresa <archivo>
   y sus pantallas. `libro/contabilidad.py` contiene `contabilizar()`, el único
   escritor del diario; `catalogo.py`, `terceros.py` y `consultas.py` lo rodean. `cfdi.py` lee el XML, `ingesta.py` lo
   registra (control de RFC y UUID), `preparacion.py` arma la propuesta y `views_documentos.py` trae Facturas y la
-  bandeja «Por validar»; `sintetico.py` genera CFDI sintéticos para pruebas y demos. Las tablas se crean con SQL versionado en
+  bandeja «Por validar»; `sintetico.py` genera CFDI sintéticos para pruebas y demos. `lotes.py` procesa el ZIP, `metadatos.py` lee
+  los metadatos del SAT, `cobertura.py` cruza ambos por día y sentido, `relaciones.py` enlaza REP, notas y sustituciones y
+  `cancelaciones.py` trata la cancelación posterior. `despacho/calendario.py` (días inhábiles) y `despacho/reloj.py` (fecha
+  operativa) son comunes. Las tablas se crean con SQL versionado en
   `despacho/sql/empresa/NNNN_*.sql`, aplicado empresa por empresa.
 - `docs/fases/` una ficha por fase con su prompt. `docs/fases/ESTADO.md`
   registra qué fase está terminada y con qué evidencia.

@@ -8,9 +8,18 @@ def _privilegios_comunes(sender, using="default", **kwargs):
     asegurar_rol_comun()
 
 
+def _calendario(sender, using="default", **kwargs):
+    # El calendario de días inhábiles se siembra después de migrar y después de vaciar los datos de demo.
+    from django.db import connection
+    if "despacho_diainhabil" in connection.introspection.table_names():
+        from .calendario import sembrar
+        sembrar()
+
+
 class DespachoConfig(AppConfig):
     name = "despacho"
     verbose_name = "Despacho"
 
     def ready(self):
+        post_migrate.connect(_calendario, sender=self)
         post_migrate.connect(_privilegios_comunes, sender=self)

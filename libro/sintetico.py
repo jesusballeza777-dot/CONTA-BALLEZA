@@ -142,3 +142,162 @@ def v001():
     return xml_cfdi(uuid=uuid_sintetico("MX-01/V-001"), emisor=("SNO2001019X1", NOMBRES["SNO2001019X1"]), receptor=OPERADORA_SASB,
                     fecha="2026-12-02T10:15:00", serie="V", folio="001", metodo="PPD", forma="99", uso="G03",
                     conceptos=[concepto("Servicio de mantenimiento, diciembre de 2026", "10344.83")])
+
+
+# ════════════════════════════════════════════════════════════════════ F02 · ZIP, metadatos del SAT y GEN-VOL
+def zip_de(archivos):
+    """ZIP determinista (mismo contenido → misma huella) con [(nombre, bytes), …] en ese orden."""
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for nombre, contenido in archivos:
+            info = zipfile.ZipInfo(nombre, date_time=(2026, 12, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            z.writestr(info, contenido)
+    return buf.getvalue()
+
+
+ENCABEZADO_METADATOS = ("Uuid~RfcEmisor~NombreEmisor~RfcReceptor~NombreReceptor~RfcPac~FechaEmision~FechaCertificacionSat~Monto~"
+                        "EfectoComprobante~Estatus~FechaCancelacion")
+
+
+def fila_metadatos(xml, cancelado=None):
+    """Renglón de metadatos que corresponde a un XML sintético. `cancelado`: «AAAA-MM-DD HH:MM:SS» si el SAT lo reporta cancelado."""
+    from .cfdi import leer_cfdi
+    c = leer_cfdi(xml)
+    return "~".join([str(c.uuid).upper(), c.emisor_rfc, c.emisor_nombre, c.receptor_rfc, c.receptor_nombre, "AAA010101AAA",
+                     c.fecha.strftime("%Y-%m-%d %H:%M:%S"), (c.fecha_timbrado or c.fecha).strftime("%Y-%m-%d %H:%M:%S"),
+                     f"{c.total:.2f}", c.tipo, "0" if cancelado else "1", cancelado or ""])
+
+
+def metadatos_sat(xmls=(), cancelados=None, extra=()):
+    """Archivo de metadatos (texto separado por «~») para los XML dados. `cancelados`: {uuid: fecha}. `extra`: renglones ya armados."""
+    from .cfdi import leer_cfdi
+    cancelados = {str(k).lower(): v for k, v in (cancelados or {}).items()}
+    filas = [fila_metadatos(x, cancelados.get(str(leer_cfdi(x).uuid))) for x in xmls]
+    return ("\r\n".join([ENCABEZADO_METADATOS, *filas, *extra]) + "\r\n").encode("utf8")
+
+
+RCN = "RCN1905153K7"
+DIR_GEN_VOL = "docs/anexos/casos/GEN-VOL"
+
+
+def tercero_gen_vol(codigo, persona_fisica=False):
+    """(RFC, nombre) sintético y estable para un tercero del caso GEN-VOL: «C-07» o «P-12»."""
+    n = int(codigo.split("-")[1])
+    letra = chr(65 + (n - 1) % 26)
+    fecha = f"{(80 if persona_fisica else 15) + n % 9:02d}{1 + n % 12:02d}{1 + n % 28:02d}"
+    if codigo.startswith("C"):
+        return f"CL{letra}{fecha}V{n:02d}", f"CLIENTE {n:02d} DEL NORTE"
+    if persona_fisica:
+        return f"PRF{letra}{fecha}H{n:02d}", f"PROFESIONISTA {n:02d} REGIOMONTANO"
+    return f"PR{letra}{fecha}P{n:02d}", f"PROVEEDOR {n:02d} REGIOMONTANO"
+
+
+def gen_vol(base=None):
+    """El mes a volumen del laboratorio (casos/GEN-VOL) convertido en CFDI 4.0 sintéticos de RCN1905153K7.
+
+    Devuelve {"ventas": [(folio, renglón, xml)], "compras": [(folio, renglón, xml)], "clientes": {código: (RFC, nombre)},
+    "proveedores": {…}}. Los importes son los del CSV, al centavo (el IVA se toma del CSV, no se recalcula).
+    """
+    import csv
+    from pathlib import Path
+
+    from django.conf import settings
+    carpeta = Path(base or settings.BASE_DIR) / DIR_GEN_VOL
+    ventas = list(csv.DictReader(open(carpeta / "ventas.csv", encoding="utf8")))
+    compras = list(csv.DictReader(open(carpeta / "compras.csv", encoding="utf8")))
+    empresa = (RCN, NOMBRES[RCN])
+    fisicas = {r["tercero"] for r in compras if r["tipo"] == "hon"}
+    clientes = {t: tercero_gen_vol(t) for t in sorted({r["tercero"] for r in ventas})}
+    proveedores = {t: tercero_gen_vol(t, t in fisicas) for t in sorted({r["tercero"] for r in compras})}
+    out = {"ventas": [], "compras": [], "clientes": clientes, "proveedores": proveedores}
+    tasas = {"16": "0.160000", "0": "0.000000", "EX": "exento"}
+    for i, r in enumerate(ventas):
+        hora = f"{9 + i % 9:02d}:{(i * 7) % 60:02d}:00"
+        serie, folio = r["folio"].split("-")
+        xml = xml_cfdi(uuid=uuid_sintetico(f"GEN-VOL/{r['folio']}"), emisor=empresa, receptor=clientes[r["tercero"]],
+                       fecha=f"{r['fecha']}T{hora}", serie=serie, folio=folio, metodo=r["metodo"], forma="99" if r["metodo"] == "PPD" else "03",
+                       conceptos=[concepto("Refacciones automotrices", r["subtotal"], tasas[r["tasa"]], clave="25174800",
+                                           iva=r["iva"] if r["tasa"] == "16" else None, unidad="H87")])
+        out["ventas"].append((r["folio"], r, xml))
+    descripciones = {"g16": "Mercancía y servicios generales", "hon": "Honorarios profesionales", "fle": "Servicio de flete"}
+    for i, r in enumerate(compras):
+        hora = f"{8 + i % 10:02d}:{(i * 11) % 60:02d}:00"
+        serie, folio = r["folio"].split("-")
+        xml = xml_cfdi(uuid=uuid_sintetico(f"GEN-VOL/{r['folio']}"), emisor=proveedores[r["tercero"]], receptor=empresa,
+                       fecha=f"{r['fecha']}T{hora}", serie=serie, folio=folio, metodo=r["metodo"], forma="99" if r["metodo"] == "PPD" else "03",
+                       conceptos=[concepto(descripciones[r["tipo"]], r["subtotal"], iva=r["iva"],
+                                           ret_isr=r["ret_isr"] if Decimal(r["ret_isr"]) else None,
+                                           ret_iva=r["ret_iva"] if Decimal(r["ret_iva"]) else None)])
+        out["compras"].append((r["folio"], r, xml))
+    return out
+
+
+SNO = "SNO2001019X1"
+COMERCIAL_DEL_VALLE = ("CVA180820QX4", "COMERCIAL DEL VALLE")
+PAPELERIA_MITRAS = ("PMI160311TZ2", "PAPELERIA MITRAS")
+ENERGIA_DEL_NORESTE = ("ENO150727LM8", "ENERGIA DEL NORESTE")
+
+
+def b20():
+    """Los días 07, 08 y 09 de diciembre de 2026 de Servicios Norte, como en el prototipo B-20 «Facturas y cobertura».
+
+        07/12  emitidos 6 · recibidos 9    completo
+        08/12  emitidos 4 · recibidos 11   completo · 1 cancelado (V-011) · 2 duplicados (vuelven a llegar en el ZIP del 09)
+        09/12  emitidos 5 · recibidos 13   parcial: falta el XML de G-033 (Servicios Regio, 2,320.00, UUID …4C7E)
+
+    Relaciones: NC-001 (nota de crédito de V-003), V-012 sustituye a V-011 (cancelado) y el REP P-001 paga V-002.
+    Devuelve un dict con los ZIP por día, los metadatos por sentido (rango 01–09/12, incluyen V-001 del caso MX-01),
+    un segundo corte de metadatos con V-004 cancelado después (cancelación posterior) y el XML faltante.
+    """
+    yo = (SNO, NOMBRES[SNO])
+    u = lambda ref: uuid_sintetico(f"B-20/{ref}")
+
+    def venta(n, dia, importe, cliente=OPERADORA_SASB, metodo="PPD", relacionados=(), hora="10:00:00"):
+        return (f"V-{n:03d}.xml", xml_cfdi(uuid=u(f"V-{n:03d}"), emisor=yo, receptor=cliente, fecha=f"2026-12-{dia:02d}T{hora}", serie="V",
+                                         folio=f"{n:03d}", metodo=metodo, forma="99" if metodo == "PPD" else "03", relacionados=relacionados,
+                                         conceptos=[concepto("Servicio de mantenimiento", importe)]))
+
+    def compra(n, dia, importe, proveedor, uuid=None):
+        return (f"G-{n:03d}.xml", xml_cfdi(uuid=uuid or u(f"G-{n:03d}"), emisor=proveedor, receptor=yo, fecha=f"2026-12-{dia:02d}T{8 + n % 9:02d}:30:00",
+                                         serie="G", folio=f"{n:03d}", conceptos=[concepto("Insumos y servicios", importe)]))
+
+    proveedores = (SERVICIOS_REGIO, PAPELERIA_MITRAS, ENERGIA_DEL_NORESTE)
+    e07 = [venta(n, 7, f"{8000 + 500 * n}.00", OPERADORA_SASB if n % 2 == 0 else COMERCIAL_DEL_VALLE, hora=f"{9 + n % 8:02d}:15:00")
+           for n in range(2, 8)]
+    r07 = [compra(n, 7, f"{900 + 150 * n}.00", proveedores[n % 3]) for n in range(1, 10)]
+    nota = ("NC-001.xml", xml_cfdi(uuid=u("NC-001"), emisor=yo, receptor=COMERCIAL_DEL_VALLE, fecha="2026-12-08T13:00:00", serie="NC", folio="001",
+                                    tipo="E", metodo="PUE", forma="15", relacionados=[("01", u("V-003"))],
+                                    conceptos=[concepto("Bonificación sobre V-003", "1000.00")]))
+    e08 = [venta(8, 8, "15000.00"), venta(9, 8, "7200.00", COMERCIAL_DEL_VALLE, "PUE"), venta(10, 8, "3100.00"), nota,
+           venta(11, 8, "9800.00", COMERCIAL_DEL_VALLE)]                      # V-011: se cancelará y V-012 la sustituye
+    r08 = [compra(n, 8, f"{700 + 120 * n}.00", proveedores[n % 3]) for n in range(10, 21)]
+    total_v002 = Decimal("9000.00") * Decimal("1.16")
+    rep = ("P-001.xml", xml_cfdi(uuid=u("P-001"), emisor=yo, receptor=OPERADORA_SASB, fecha="2026-12-09T12:00:00", serie="P", folio="001", tipo="P",
+                                  pagos=[dict(fecha="2026-12-09T11:40:00", monto="5000.00", forma="03", documentos=[dict(
+                                      uuid=u("V-002"), serie="V", folio="002", parcialidad=1, saldo_anterior=total_v002, pagado="5000.00",
+                                      saldo_insoluto=total_v002 - Decimal("5000.00"))])]))
+    e09 = [venta(12, 9, "9800.00", COMERCIAL_DEL_VALLE, relacionados=[("04", u("V-011"))]), venta(13, 9, "4300.00"),
+           venta(14, 9, "12750.00", COMERCIAL_DEL_VALLE), venta(15, 9, "2600.00", metodo="PUE"), rep]
+    r09 = [compra(n, 9, f"{600 + 110 * n}.00", proveedores[n % 3]) for n in range(21, 33)]
+    falta_uuid = uuidlib.UUID(str(u("G-033"))[:-4] + "4c7e")
+    falta = compra(33, 9, "2000.00", SERVICIOS_REGIO, uuid=falta_uuid)        # 2,000.00 + IVA 320.00 = 2,320.00
+    v001_xml = v001()
+    emitidos = [v001_xml] + [x for _, x in e07 + e08 + e09]
+    recibidos = [x for _, x in r07 + r08 + r09] + [falta[1]]
+    cancelada, posterior = "2026-12-09 12:30:00", "2026-12-10 16:45:00"
+    return {
+        "zips": {7: ("cfdi_2026-12-07.zip", zip_de(e07 + r07)), 8: ("cfdi_2026-12-08.zip", zip_de(e08 + r08)),
+                 9: ("cfdi_2026-12-09.zip", zip_de(e09 + r09 + [e08[0], r08[0]]))},          # el del 09 repite V-008 y G-010
+        "archivos": {7: e07 + r07, 8: e08 + r08, 9: e09 + r09},
+        "meta_emitidos": ("metadatos_emitidos_2026-12-01_09.txt", metadatos_sat(emitidos, {u("V-011"): cancelada})),
+        "meta_recibidos": ("metadatos_recibidos_2026-12-01_09.txt", metadatos_sat(recibidos)),
+        "meta_emitidos_corte2": ("metadatos_emitidos_2026-12-01_09_corte2.txt",
+                                 metadatos_sat(emitidos, {u("V-011"): cancelada, u("V-004"): posterior})),
+        "faltante": falta, "v001": ("V-001.xml", v001_xml), "desde": "2026-12-01", "hasta": "2026-12-09",
+        "clientes": (OPERADORA_SASB, COMERCIAL_DEL_VALLE), "proveedores": proveedores,
+        "uuid": {k: u(k) for k in ("V-002", "V-003", "V-004", "V-011", "V-012", "NC-001", "P-001")} | {"G-033": falta_uuid},
+    }

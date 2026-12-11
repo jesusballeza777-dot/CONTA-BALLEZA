@@ -4,8 +4,9 @@ Construcción por fases del sistema descrito en `docs/biblia/` (Plan Maestro V6)
 Las reglas para Claude Code están en `CLAUDE.md`; la hoja de ruta y un prompt por fase, en `docs/fases/`.
 
 **Estado:** F00 (base, aislamiento por empresa, permisos, bitácora, originales, respaldo), F01 (catálogo 3-2-3, terceros,
-`contabilizar()` con sus 12 comprobaciones, diario, mayor, balanza y captura manual) y F01V (primera factura: XML de venta →
-propuesta → «Validar esta póliza» → mayor y balanza → recarga sin efecto) terminadas. Sigue F02. Ver `docs/fases/ESTADO.md`.
+`contabilizar()` con sus 12 comprobaciones, diario, mayor, balanza y captura manual), F01V (primera factura: XML de venta →
+propuesta → «Validar esta póliza» → mayor y balanza → recarga sin efecto) y F02 (ZIP de CFDI y metadatos del SAT → cobertura
+por día, relaciones, cancelación posterior, lotes que se pueden repetir) terminadas. Sigue F03. Ver `docs/fases/ESTADO.md`.
 
 ## Requisitos
 - Python 3.12 o superior
@@ -19,8 +20,8 @@ propuesta → «Validar esta póliza» → mayor y balanza → recarga sin efect
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01` y `make demo-f01v` (o `python manage.py test despacho libro`,
-   `python manage.py demo_f00`, `python manage.py demo_f01` y `python manage.py demo_f01v`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v` y `make demo-f02` (o `python manage.py test despacho libro`,
+   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v` y `python manage.py demo_f02`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
 Usuarios de la demostración (contraseña `demo1234`): `francisco` (socio), `contador` (ambas empresas),
@@ -41,5 +42,14 @@ efecto esperado. **Alt+V** valida esa póliza y sólo esa (D-01). Comprueba en A
 Clientes 12,000.00 · Ventas 10,344.83 · IVA trasladado no cobrado 1,655.17. Después sube otra vez
 `docs/anexos/casos/MX-01/V-001.xml` en Facturas: «duplicado, 0 efectos». Como `contador`, Cuentas → «Cuentas de función»
 muestra de dónde salen las cuentas de la propuesta.
+
+**Facturas y cobertura (F02):** corre `make demo-f02` y `DESPACHO_HOY=2026-12-10 make run` (la demostración ocurre el
+10/12/2026; sin esa variable el sistema usa la fecha de hoy), entra como `aux_norte` y abre
+http://127.0.0.1:8000/e/SNO2001019X1/2026-12/facturas/ — la tabla dice, por día, cuántos comprobantes se esperan según los
+metadatos del SAT y cuántos XML hay: 07/12 Completo, 08/12 Completo (1 cancelado, 2 duplicados), 09/12 Parcial porque falta
+un recibido de 2,320.00. Los archivos de la jornada quedan en `almacen/demo_f02/`: sube otra vez `cfdi_2026-12-07.zip`
+(«15 reconocidos, 0 efectos») y luego `G-033.xml` (el 09/12 pasa a Completo). Para ver una cancelación posterior, valida
+V-004 en «Por validar», sube `metadatos_emitidos_2026-12-01_09_corte2.txt` como emitidos del 01 al 09/12 y entra como
+`contador` a Hallazgos. En Windows sin `make`: `set DESPACHO_HOY=2026-12-10` antes de `python manage.py runserver`.
 
 Terceros incluidos: `despacho/static/despacho/htmx.min.js` (htmx 2.0.4, licencia 0BSD, ver `htmx.LICENSE.txt`). Dependencias de Python en `requirements.txt` (Django, psycopg, openpyxl, defusedxml).
