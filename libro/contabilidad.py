@@ -753,6 +753,7 @@ def _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas, iva_devuelto=
                 raise Rechazo("C10", f"IVA del cheque {a['mov_id']} a {d.folio}: corresponde {fm(cheque.iva_transito)}, no {fm(a['iva'])} (DEC-25).",
                               "Regenera la propuesta.")
             a["iva"], a["transito"] = cheque.iva_transito, -cheque.iva_transito
+            a["layout_version"] = cheque.layout_version      # el mismo layout del cheque: el renglón completa aquella aplicación
             por_tipo[d.tipo] = por_tipo.get(d.tipo, CERO) + a["iva"]
             continue
         esperado = iva_de_aplicacion(d.total, d.iva, saldo[d.id], pendiente[d.id], a["importe"])
