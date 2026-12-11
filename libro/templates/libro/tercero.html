@@ -1,0 +1,17 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}{{ t.nombre }}{% endblock %}{% block contenido %}
+<div class="kick">M03 · Expediente del tercero · {{ empresa.rfc }}</div><h1>{{ t.nombre }}</h1>
+<p><a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}">← Terceros</a> · <span class="mono">{{ t.rfc }}</span>{% if generico %} <span class="st rev">RFC genérico: expediente propio, no se fusiona</span>{% endif %} · residencia {{ t.residencia }}{% if t.id_fiscal %} · id. fiscal {{ t.id_fiscal }}{% endif %}
+· {% if t.estado == "activo" %}<span class="st ok">✓ Activo</span>{% elif t.estado == "propuesto" %}<span class="st rev">! Propuesto</span>{% else %}<span class="st blq">✕ Inactivo</span>{% endif %}</p>
+<h2>Roles y subcuentas</h2>
+<table><thead><tr><th>Rol</th><th>Moneda</th><th>Subcuenta de control</th><th class="r">Saldo publicado</th></tr></thead>
+{% for r in sus_roles %}<tr><td>{{ r.rol|capfirst }}</td><td>{{ r.moneda }}</td><td><a class="mono" href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}?cuenta={{ r.subcuenta_id }}">{{ r.subcuenta_id }}</a> {{ r.subcuenta.nombre }}</td><td class="r mono">{{ r.saldo|saldo }}</td></tr>
+{% empty %}<tr><td colspan="4">Sin roles.</td></tr>{% endfor %}</table>
+{% if puede_editar and roles_libres %}<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="accion" value="rol"><select name="rol">{% for r in roles_libres %}<option value="{{ r }}">{{ r|capfirst }}</option>{% endfor %}</select> <button>Agregar rol y subcuenta</button></form>{% endif %}
+<h2>Alias y referencias</h2>
+<table><thead><tr><th>Alias</th><th>Tipo</th><th>Registró</th></tr></thead>{% for a in alias %}<tr><td>{{ a.alias }}</td><td>{% if a.tipo == "referencia_externa" %}Referencia externa{% elif a.tipo == "razon_social_anterior" %}Razón social anterior{% else %}Alias{% endif %}</td><td>{{ a.creado_por }} · {{ a.creado_en|date:"d/m/Y" }}</td></tr>{% empty %}<tr><td colspan="3">Sin alias.</td></tr>{% endfor %}</table>
+{% if puede_editar %}<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="accion" value="alias"><input type="text" name="alias" placeholder="Nombre comercial o número de cliente" required size="34"> <select name="tipo"><option value="alias">Alias</option><option value="referencia_externa">Referencia externa</option></select> <button>Agregar alias</button></form>{% endif %}
+{% if puede_corregir %}<h2>Correcciones del contador</h2>
+<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="accion" value="renombrar"><input type="text" name="nombre" value="{{ t.nombre }}" size="40" required> <button>Cambiar razón social</button></form>
+<form method="post" class="inline" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="estado">{% if t.estado == "inactivo" %}<input type="hidden" name="estado" value="activo"><button>Reactivar</button>{% else %}<input type="hidden" name="estado" value="inactivo"><button>Inactivar</button>{% endif %}</form>
+{% elif puede_editar and t.estado == "propuesto" %}<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="accion" value="estado"><input type="hidden" name="estado" value="activo"><button class="p">Confirmar tercero</button></form>{% endif %}
+{% endblock %}

@@ -5,7 +5,15 @@
 <nav class="menu">
 <a href="{% url 'libro:inicio' empresa.rfc ctx.periodo %}" class="{% block m_inicio %}{% endblock %}">Inicio</a>
 <a href="{% url 'libro:originales' empresa.rfc ctx.periodo %}" class="{% block m_orig %}{% endblock %}">Originales</a>
-<span class="off" title="F01V–F07">Facturas · Pólizas · Bancos · Clientes · Proveedores · Cuentas · Auxiliares · Balanza · Reportes · Cierre</span>
+<span class="off" title="F02">Facturas</span>
+<a href="{% url 'libro:polizas' empresa.rfc ctx.periodo %}" class="{% block m_pol %}{% endblock %}">Pólizas</a>
+<span class="off" title="F04">Bancos</span>
+<a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=cliente" class="{% block m_cli %}{% endblock %}">Clientes</a>
+<a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=proveedor" class="{% block m_prov %}{% endblock %}">Proveedores</a>
+<a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}" class="{% block m_ctas %}{% endblock %}">Cuentas</a>
+<a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}" class="{% block m_aux %}{% endblock %}">Auxiliares</a>
+<a href="{% url 'libro:balanza' empresa.rfc ctx.periodo %}" class="{% block m_bal %}{% endblock %}">Balanza</a>
+<span class="off" title="F06–F07">Reportes · Cierre</span>
 <a href="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" class="{% block m_buscar %}{% endblock %}">Buscar /</a>
 {% if puede_bitacora %}<a href="{% url 'libro:bitacora' empresa.rfc ctx.periodo %}" class="{% block m_bit %}{% endblock %}">Bitácora</a>{% endif %}
 </nav>
@@ -14,4 +22,4 @@
 {% endif %}
 {% if user.is_authenticated %}<form id="salir" method="post" action="{% url 'salir' %}" style="display:none">{% csrf_token %}</form>{% endif %}
 <main>{% if messages %}<ul class="msgs">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
-{% block contenido %}{% endblock %}</main></body></html>
+{% block contenido %}{% endblock %}</main>{% block scripts %}{% endblock %}</body></html>

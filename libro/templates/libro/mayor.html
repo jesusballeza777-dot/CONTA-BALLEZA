@@ -1,0 +1,18 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Auxiliares{% endblock %}{% block m_aux %}on{% endblock %}{% block contenido %}
+<div class="kick">M11 · Auxiliares y mayor · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+{% if m %}<h1><span class="mono">{{ m.cuenta.codigo_corto }}</span> {{ m.cuenta.nombre }}</h1>
+<p><a href="{% url 'libro:balanza' empresa.rfc ctx.periodo %}">← Balanza</a> · <a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}">Otra cuenta</a> · <a href="{% url 'libro:cuenta' empresa.rfc ctx.periodo m.cuenta.codigo %}">Ficha de la cuenta</a>
+· naturaleza {{ m.cuenta.naturaleza }} · {% if m.cuenta.afectable %}auxiliar{% else %}mayor (incluye sus subcuentas){% endif %}{% if tercero %} · <a href="{% url 'libro:tercero' empresa.rfc ctx.periodo tercero.id %}">{{ tercero.nombre }}</a>{% endif %}</p>
+<table><thead><tr><th>Fecha</th><th>Póliza</th><th>Concepto</th>{% if not m.cuenta.afectable %}<th>Cuenta</th>{% endif %}<th class="r">Debe</th><th class="r">Haber</th><th class="r">Saldo</th></tr></thead>
+<tr class="tot"><td colspan="{% if m.cuenta.afectable %}5{% else %}6{% endif %}">Saldo inicial</td><td class="r mono">{{ m.inicial|saldo }}</td></tr>
+{% for l in m.movimientos %}<tr><td>{{ l.poliza.fecha_economica|date:"d/m/Y" }}</td><td class="pf"><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo l.poliza_id %}">{{ l.poliza.folio }}</a></td><td>{{ l.concepto|default:l.poliza.concepto }}{% if l.documento %} <span class="dim">· {{ l.documento }}</span>{% endif %}</td>{% if not m.cuenta.afectable %}<td class="mono">{{ l.cuenta_id }}</td>{% endif %}<td class="r mono">{{ l.debe|dinero_nz }}</td><td class="r mono">{{ l.haber|dinero_nz }}</td><td class="r mono">{{ l.saldo|saldo }}</td></tr>
+{% empty %}<tr><td colspan="7">Sin movimientos en {{ ctx.periodo }}.</td></tr>{% endfor %}
+<tr class="tot"><td colspan="{% if m.cuenta.afectable %}3{% else %}4{% endif %}">Movimientos y saldo final</td><td class="r mono">{{ m.debe|dinero }}</td><td class="r mono">{{ m.haber|dinero }}</td><td class="r mono">{{ m.final|saldo }}</td></tr></table>
+<p class="small">El saldo se reconstruye desde las líneas publicadas. D = deudor · A = acreedor.</p>
+{% else %}<h1>Auxiliares</h1>
+<form method="get" class="inline"><input type="text" name="cuenta" value="{{ codigo }}" placeholder="Cuenta: 102, 102-01 o 102-01-001" autofocus> <button class="p">Ver auxiliar</button> <a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}">Buscar en el catálogo</a></form>
+{% if not hay_catalogo %}<div class="box warn"><b>Sin catálogo.</b> El contador lo define en Cuentas.</div>{% endif %}
+<h2>Cuentas con saldo o movimientos en {{ ctx.periodo }}</h2>
+<table><thead><tr><th>Cuenta</th><th>Nombre</th><th class="r">Saldo final</th></tr></thead>
+{% for r in con_movimientos %}<tr><td class="mono"><a href="?cuenta={{ r.codigo }}">{{ r.codigo }}</a></td><td>{{ r.nombre }}</td><td class="r mono">{{ r.final|saldo }}</td></tr>{% empty %}<tr><td colspan="3">Sin movimientos: no hay pólizas publicadas hasta {{ ctx.periodo }}.</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}

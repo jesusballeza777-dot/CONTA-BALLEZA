@@ -1,0 +1,39 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Cuentas{% endblock %}{% block m_ctas %}on{% endblock %}{% block contenido %}
+<div class="kick">M02 · Catálogo 3-2-3 y mapa de rubros · {{ empresa.rfc }}</div><h1>Cuentas</h1>
+{% if not total %}
+<div class="box warn"><b>Sin catálogo.</b> Esta empresa todavía no tiene cuentas: sin catálogo no hay pólizas.
+{% if puede_mantener %} Elige la plantilla o importa el catálogo de CONTPAQi.
+<form method="post" class="inline" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="plantilla"><input type="hidden" name="plantilla" value="base"><button class="p">Aplicar plantilla base (PyME de servicios y comercio)</button></form>
+{% else %} El contador elige la plantilla o importa el catálogo.{% endif %}</div>
+{% endif %}
+{% if mapa %}<p>Mapa de rubros <b>v{{ mapa.version }}</b> · <span class="st {% if mapa.estado == 'aprobado' %}ok{% else %}rev{% endif %}">{% if mapa.estado == 'aprobado' %}✓ Aprobado{% else %}! Borrador{% endif %}</span>
+{% if mapa.aprobado_por %}<span class="small">aprobó {{ mapa.aprobado_por }} · {{ mapa.aprobado_en|date:"d/m/Y H:i" }}</span>{% endif %}
+<span class="small">· presentación NIF B-3 vigente y nueva B-3 2028 en paralelo (DEC-36; la de 2028 es preliminar)</span></p>
+{% if mapa.estado == "borrador" and puede_aprobar %}<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="accion" value="aprobar_mapa"><button class="p">Aprobar mapa v{{ mapa.version }}</button></form>{% endif %}{% endif %}
+{% if sin_mapa %}<div class="box warn"><b>! {{ sin_mapa|length }} cuenta{{ sin_mapa|length|pluralize }} sin rubro («pendiente de mapeo»).</b> Bloquean la emisión formal de estados financieros:
+{% for c in sin_mapa|slice:":12" %}<a class="mono" href="{% url 'libro:cuenta' empresa.rfc ctx.periodo c.codigo %}">{{ c.codigo }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% if sin_mapa|length > 12 %}…{% endif %}</div>{% endif %}
+<form method="get" class="inline"><input type="search" name="q" value="{{ q }}" placeholder="Código o nombre (F3)" id="buscador" autofocus> <button>Buscar</button>{% if q %} <a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}">Ver todas</a>{% endif %}
+<span class="small">{{ cuentas|length }} de {{ total }} cuentas · <kbd>F3</kbd> buscar</span></form>
+{% if puede_crear and total %}<details class="panel"><summary>Nueva cuenta</summary>
+<form method="post" class="formgrid" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="alta">
+<div class="cab"><label>Código 3-2-3 <input type="text" name="codigo" placeholder="601-55-000" required></label>
+<label>Naturaleza <select name="naturaleza"><option value="">(se hereda)</option>{% for x in naturalezas %}<option>{{ x }}</option>{% endfor %}</select></label>
+<label>Nombre <input type="text" name="nombre" required></label>
+<label>Agrupador del SAT <input type="text" name="agrupador_sat" placeholder="se hereda · 601 o 601.55"></label></div>
+<div class="cab"><label>Tipo <select name="tipo"><option value="">(se hereda)</option>{% for x in tipos %}<option>{{ x }}</option>{% endfor %}</select></label>
+<label>Clase de flujo <select name="clase_flujo"><option value="">(se hereda)</option>{% for x in clases_flujo %}<option>{{ x }}</option>{% endfor %}</select></label>
+{% if puede_mantener %}<label>Rubro NIF B-3 vigente <select name="rubro_b3"><option value="">(se hereda o queda pendiente)</option>{% for r in rubros_b3 %}<option value="{{ r.clave }}">{{ r.nombre }}</option>{% endfor %}</select></label>
+<label>Rubro nueva B-3 2028 <select name="rubro_b3_2028"><option value="">(se hereda o queda pendiente)</option>{% for r in rubros_2028 %}<option value="{{ r.clave }}">{{ r.nombre }}</option>{% endfor %}</select></label>{% endif %}</div>
+<p><label style="display:inline;font-weight:500"><input type="checkbox" name="acumulativa" value="1"> Acumulativa (tendrá subcuentas; no recibe pólizas)</label></p>
+<p class="small">Una subcuenta hereda tipo y naturaleza de su cuenta superior. Las cuentas de resultados sólo las crea el contador. Una cuenta nunca se borra: se inactiva.</p>
+<button class="p">Dar de alta</button></form></details>{% endif %}
+{% if puede_mantener %}<details class="panel"><summary>Importar catálogo de CONTPAQi</summary>
+<form method="post" enctype="multipart/form-data" class="inline" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="importar"><input type="file" name="archivo" accept=".csv,.xlsx" required> <button class="p">Importar</button></form>
+<p class="small">Columnas: código, nombre, tipo, superior, agrupador (y moneda). El archivo se conserva como original; cada fila con problema se aísla y se explica, las demás entran.</p></details>{% endif %}
+{% if total %}<table><thead><tr><th>Cuenta</th><th>Nombre</th><th>Naturaleza</th><th>Agrupador SAT</th><th>Rubro NIF B-3</th><th>Flujo</th><th>Estado</th><th></th></tr></thead>
+{% for c in cuentas %}<tr class="{% if c.estado == 'inactiva' %}inact{% endif %}"><td class="mono n{{ c.nivel }}"><a href="{% url 'libro:cuenta' empresa.rfc ctx.periodo c.codigo %}">{{ c.codigo_corto }}</a></td><td class="n{{ c.nivel }}">{{ c.nombre }}{% if c.moneda != "MXN" %} <span class="st">{{ c.moneda }}</span>{% endif %}</td>
+<td>{{ c.naturaleza|capfirst }}</td><td class="mono">{{ c.agrupador_sat }}</td><td>{% if c.rubro %}{{ c.rubro }}{% else %}<span class="st rev">! Pendiente de mapeo</span>{% endif %}</td><td>{{ c.clase_flujo|capfirst }}</td>
+<td>{% if c.estado == "inactiva" %}<span class="st blq">✕ Inactiva</span>{% elif c.afectable %}<span class="st ok">✓ Afectable</span>{% else %}<span class="st">Σ Acumulativa</span>{% endif %}</td>
+<td><a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}?cuenta={{ c.codigo }}">Ver auxiliar</a></td></tr>
+{% empty %}<tr><td colspan="8">Sin cuentas con «{{ q }}».</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}{% block scripts %}<script>document.addEventListener("keydown",function(e){if(e.key==="F3"){e.preventDefault();var b=document.getElementById("buscador");b.focus();b.select();}});</script>{% endblock %}

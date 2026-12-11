@@ -1,0 +1,28 @@
+{% extends "despacho/base.html" %}{% load static contable %}{% block titulo %}Ficha de póliza{% endblock %}{% block m_pol %}on{% endblock %}{% block contenido %}
+<div class="kick">M05 · Ficha de validación · {{ empresa.rfc }} · {{ ctx.periodo }}</div><h1>{% if p.revierte_a %}Contrapartida propuesta{% else %}Póliza propuesta{% endif %} · {{ tipo_nombre }}</h1>
+{% if rechazo %}<div class="box err" role="alert" id="rechazo"><b>✕ {{ rechazo.codigo }} · {{ rechazo.mensaje }}</b><br>{{ rechazo.accion }} <span class="small">No se escribió nada.</span></div>{% endif %}
+<div class="cols"><div class="box"><b>Origen y soporte</b><dl class="ficha" style="margin-top:6px">
+<dt>Tipo</dt><dd>{{ tipo_nombre }}</dd><dt>Fecha económica</dt><dd>{{ fecha_txt }}</dd><dt>Concepto</dt><dd>{{ p.concepto|default:"—" }}</dd>
+<dt>Evidencia</dt><dd>{% if p.evidencia %}{{ p.evidencia }}{% else %}<span class="st blq">✕ Falta la evidencia</span>{% endif %}</dd>
+<dt>Origen</dt><dd>{% if p.revierte_a %}Contrapartida de una póliza publicada{% else %}Captura manual de {{ user.username }}{% endif %}</dd>
+<dt>Huella</dt><dd class="mono" title="{{ huella }}">{{ huella|slice:":16" }}…</dd></dl>
+<p class="small">La huella identifica exactamente lo que estás viendo. Si la propuesta cambia, hay que revisarla de nuevo (C12).</p></div>
+<div><b>Asiento</b>
+<table><thead><tr><th>Cuenta</th><th>Concepto</th><th class="r">Debe</th><th class="r">Haber</th></tr></thead>
+{% for l in lineas %}<tr><td><span class="mono">{{ l.cuenta }}</span> {% if l.existe %}{{ l.nombre }}{% else %}<span class="st blq">✕ no existe o es acumulativa</span>{% endif %}{% if l.tercero %} <span class="dim">· {{ l.tercero }}</span>{% endif %}{% if l.sucursal %} <span class="dim">· {{ l.sucursal }}</span>{% endif %}{% if l.extranjera %} <span class="dim">· {{ l.moneda }} {{ l.importe_original|default:"?" }} × {{ l.tipo_cambio|default:"?" }} ({{ l.tc_fuente|default:"sin fuente" }})</span>{% endif %}</td><td>{{ l.concepto }}</td><td class="r mono">{{ l.debe|dinero_nz }}</td><td class="r mono">{{ l.haber|dinero_nz }}</td></tr>
+{% empty %}<tr><td colspan="4">Sin líneas.</td></tr>{% endfor %}
+<tr class="tot"><td colspan="2">Cargos · Abonos · Diferencia <span class="{% if lista %}st ok{% else %}st blq{% endif %}">{% if diferencia is None %}importes ilegibles{% else %}{{ diferencia|dinero }}{% endif %}</span></td><td class="r mono">{{ cargos|dinero }}</td><td class="r mono">{{ abonos|dinero }}</td></tr></table>
+<b>Efecto esperado en balanza</b>
+<table><thead><tr><th>Cuenta</th><th class="r">Saldo hoy</th><th class="r">Debe</th><th class="r">Haber</th><th class="r">Saldo después</th></tr></thead>
+{% for e in efecto %}<tr><td><span class="mono">{{ e.codigo }}</span> {{ e.cuenta.nombre }}</td><td class="r mono">{{ e.antes|saldo }}</td><td class="r mono">{{ e.debe|dinero_nz }}</td><td class="r mono">{{ e.haber|dinero_nz }}</td><td class="r mono">{{ e.despues|saldo }}</td></tr>{% empty %}<tr><td colspan="5">Sin efecto calculable.</td></tr>{% endfor %}</table></div></div>
+<div class="acciones">
+<form method="post" action="{% url 'libro:poliza_validar' empresa.rfc ctx.periodo %}" id="validar">{% csrf_token %}
+<input type="hidden" name="propuesta" value="{{ propuesta_json }}"><input type="hidden" name="clave" value="{{ clave }}"><input type="hidden" name="huella_vista" value="{{ huella }}">
+<button class="p" id="btn_validar"{% if not lista %} disabled{% endif %}>Validar esta póliza · <kbd>Alt</kbd>+<kbd>V</kbd></button></form>
+{% if not p.revierte_a %}<form method="post" action="{% url 'libro:poliza_nueva' empresa.rfc ctx.periodo %}" id="editar">{% csrf_token %}
+<input type="hidden" name="accion" value="editar"><input type="hidden" name="propuesta" value="{{ propuesta_json }}"><input type="hidden" name="clave" value="{{ clave }}">
+<button id="btn_editar">Editar · <kbd>Alt</kbd>+<kbd>E</kbd></button></form>{% endif %}
+<a href="{% url 'libro:polizas' empresa.rfc ctx.periodo %}">Descartar</a>
+{% if not lista %}<span class="st blq">✕ Sólo se valida con diferencia 0.00</span>{% endif %}</div>
+<p class="small">Al validar, el servicio contable ejecuta las 12 comprobaciones (C01–C12). Si una falla no se escribe nada y verás el código, la cifra y qué hacer.</p>
+{% endblock %}{% block scripts %}<script src="{% static 'libro/captura.js' %}"></script>{% endblock %}

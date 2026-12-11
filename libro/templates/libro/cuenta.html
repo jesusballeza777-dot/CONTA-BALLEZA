@@ -1,0 +1,25 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}{{ c.codigo }}{% endblock %}{% block m_ctas %}on{% endblock %}{% block contenido %}
+<div class="kick">M02 · Cuenta · {{ empresa.rfc }}</div><h1><span class="mono">{{ c.codigo }}</span> {{ c.nombre }}</h1>
+<p><a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}">← Catálogo</a> · <a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}?cuenta={{ c.codigo }}">Ver auxiliar</a>{% if c.padre_id %} · superior <a class="mono" href="{% url 'libro:cuenta' empresa.rfc ctx.periodo c.padre_id %}">{{ c.padre_id }}</a>{% endif %}</p>
+<div class="cols"><div class="box"><dl class="ficha">
+<dt>Nivel</dt><dd>{{ c.nivel }} · {% if c.afectable %}afectable (recibe pólizas){% else %}acumulativa{% endif %}</dd>
+<dt>Tipo</dt><dd>{{ c.tipo|capfirst }}</dd><dt>Naturaleza</dt><dd>{{ c.naturaleza|capfirst }}</dd>
+<dt>Agrupador SAT</dt><dd class="mono">{{ c.agrupador_sat }}</dd><dt>Clase de flujo</dt><dd>{{ c.clase_flujo|capfirst }}</dd>
+<dt>Moneda</dt><dd>{{ c.moneda }}</dd>
+<dt>Estado</dt><dd>{% if c.estado == "activa" %}<span class="st ok">✓ Activa</span>{% else %}<span class="st blq">✕ Inactiva</span>{% endif %}</dd>
+<dt>Rubro NIF B-3</dt><dd>{% if rubro_nombres %}{{ rubro_nombres.0 }}{% else %}<span class="st rev">! Pendiente de mapeo</span>{% endif %}</dd>
+<dt>Rubro B-3 2028</dt><dd>{% if rubro_nombres %}{{ rubro_nombres.1 }} <span class="small">(preliminar)</span>{% else %}—{% endif %}</dd>
+<dt>Saldo publicado</dt><dd class="mono">{% if con_movimientos %}{{ saldo|saldo }}{% else %}Sin movimientos{% endif %}</dd>
+{% if tercero %}<dt>Tercero</dt><dd><a href="{% url 'libro:tercero' empresa.rfc ctx.periodo tercero.id %}">{{ tercero.nombre }}</a> · {{ tercero.rfc }}</dd>{% endif %}
+<dt>Alta</dt><dd>{{ c.creada_por }} · {{ c.creada_en|date:"d/m/Y H:i" }}</dd></dl></div>
+<div>{% if hijas %}<h2 style="margin-top:0">Subcuentas</h2><table><thead><tr><th>Cuenta</th><th>Nombre</th><th>Estado</th></tr></thead>{% for h in hijas %}<tr><td class="mono"><a href="{% url 'libro:cuenta' empresa.rfc ctx.periodo h.codigo %}">{{ h.codigo_corto }}</a></td><td>{{ h.nombre }}</td><td>{% if h.estado == "inactiva" %}Inactiva{% elif h.afectable %}Afectable{% else %}Acumulativa{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+{% if puede_mantener %}
+<details class="panel"><summary>Cambiar nombre</summary><form method="post" class="inline" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="renombrar"><input type="text" name="nombre" value="{{ c.nombre }}" size="40" required> <button>Guardar</button></form></details>
+<details class="panel"><summary>Rubro en el mapa (ambas presentaciones)</summary><form method="post" class="formgrid" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="rubro">
+<p><label>NIF B-3 vigente</label><select name="rubro_b3" required>{% for r in rubros_b3 %}<option value="{{ r.clave }}"{% if rubro and rubro.0 == r.clave %} selected{% endif %}>{{ r.nombre }}</option>{% endfor %}</select></p>
+<p><label>Nueva B-3 2028 (preliminar)</label><select name="rubro_b3_2028" required>{% for r in rubros_2028 %}<option value="{{ r.clave }}"{% if rubro and rubro.1 == r.clave %} selected{% endif %}>{{ r.nombre }}</option>{% endfor %}</select></p>
+<p><label>Motivo</label><input type="text" name="motivo" size="40" placeholder="Queda en la versión del mapa"></p>
+<button>Asignar rubro</button> <span class="small">Si el mapa vigente ya está aprobado se abre una versión nueva en borrador.</span></form></details>
+<form method="post" class="acciones">{% csrf_token %}{% if c.estado == "activa" %}<input type="hidden" name="accion" value="inactivar"><button>Inactivar cuenta</button>{% else %}<input type="hidden" name="accion" value="reactivar"><button>Reactivar cuenta</button>{% endif %}
+<span class="small">Una cuenta no se borra: se inactiva y conserva su historia.</span></form>{% endif %}</div></div>
+{% endblock %}

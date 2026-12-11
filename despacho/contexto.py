@@ -9,9 +9,9 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, transaction
 
-from .esquemas import ident, rol_empresa
+from .esquemas import ident, rol_empresa, rol_servicio
 
 _actual = contextvars.ContextVar("empresa_actual", default=None)
 
@@ -68,6 +68,23 @@ def contexto_empresa(empresa, usuario=None, rol="", periodo=None):
         except Exception:
             # Si la conexión quedó en mal estado, se cierra para que ningún rol ni esquema se herede.
             connection.close()
+
+
+@contextmanager
+def como_servicio_contable():
+    """Una transacción con el rol del servicio contable de la empresa en contexto (regla 1 · F01.3).
+
+    Sólo lo usan `libro.contabilidad.contabilizar()` y el control del periodo. El rol se fija con SET LOCAL:
+    termina con la transacción; si algo falla, el ROLLBACK lo devuelve al rol web sin dejar nada escrito.
+    """
+    ctx = actual()
+    web, svc = ident(rol_empresa(ctx.empresa)), ident(rol_servicio(ctx.empresa))
+    with transaction.atomic():
+        with connection.cursor() as c:
+            c.execute(f"SET LOCAL ROLE {svc}")
+        yield ctx
+        with connection.cursor() as c:
+            c.execute(f"SET LOCAL ROLE {web}")
 
 
 # ---- Caché con llave por empresa (V-42) --------------------------------------------------------------

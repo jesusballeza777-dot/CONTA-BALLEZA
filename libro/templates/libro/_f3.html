@@ -1,0 +1,1 @@
+{% for c in cuentas %}<button type="button" data-codigo="{{ c.codigo }}" data-nombre="{{ c.nombre }}" data-moneda="{{ c.moneda }}"><span class="c">{{ c.codigo }}</span><span>{{ c.nombre }}{% if c.moneda != "MXN" %} · {{ c.moneda }}{% endif %}</span></button>{% empty %}<p class="small">Sin cuentas afectables{% if q %} con «{{ q }}»{% endif %}.</p>{% endfor %}

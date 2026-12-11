@@ -1,0 +1,19 @@
+{% extends "despacho/base.html" %}{% block titulo %}{% if rol == "cliente" %}Clientes{% elif rol == "proveedor" %}Proveedores{% else %}Terceros{% endif %}{% endblock %}{% block m_cli %}{% if rol == "cliente" %}on{% endif %}{% endblock %}{% block m_prov %}{% if rol == "proveedor" %}on{% endif %}{% endblock %}{% block contenido %}
+<div class="kick">M03 · Terceros · {{ empresa.rfc }}</div><h1>{% if rol == "cliente" %}Clientes{% elif rol == "proveedor" %}Proveedores{% elif rol == "socio" %}Socios{% else %}Terceros{% endif %}</h1>
+<p>Un expediente por RFC, con sus roles, alias y una subcuenta por rol. El RFC genérico (público en general o extranjero) no se fusiona.</p>
+<form method="get" class="inline">{% if rol %}<input type="hidden" name="rol" value="{{ rol }}">{% endif %}<input type="search" name="q" value="{{ q }}" placeholder="RFC, nombre o alias" autofocus> <button>Buscar</button>
+<a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}">Todos</a> · <a href="?rol=cliente">Clientes</a> · <a href="?rol=proveedor">Proveedores</a> · <a href="?rol=socio">Socios</a></form>
+{% if puede_editar %}<details class="panel"><summary>Nuevo tercero</summary><form method="post" style="margin-top:8px">{% csrf_token %}
+<div class="cab"><label>RFC <input type="text" name="rfc" maxlength="13" required placeholder="RCN1905153K7"></label>
+<label>Residencia <input type="text" name="residencia" value="MEX" maxlength="3"></label>
+<label>Nombre o razón social <input type="text" name="nombre" required></label>
+<label>Alias o referencia externa <input type="text" name="alias" placeholder="opcional"></label></div>
+<p>Roles: {% for r in roles %}<label style="margin-right:12px"><input type="checkbox" name="roles" value="{{ r }}"{% if r == rol or not rol and r == "cliente" %} checked{% endif %}> {{ r|capfirst }}</label>{% endfor %}
+<label>Identificación fiscal (extranjero sin RFC) <input type="text" name="id_fiscal" placeholder="opcional"></label></p>
+<button class="p">Dar de alta</button> <span class="small">Cada rol recibe su subcuenta: cliente 105-01-nnn, proveedor 201-01-nnn, socio 205-02-nnn.</span></form></details>{% endif %}
+<table><thead><tr><th>RFC</th><th>Nombre</th><th>Roles y subcuentas</th><th>Estado</th></tr></thead>
+{% for t in terceros %}<tr><td class="mono">{{ t.rfc }}{% if t.generico %} <span class="st rev">genérico</span>{% endif %}</td><td><a href="{% url 'libro:tercero' empresa.rfc ctx.periodo t.id %}">{{ t.nombre }}</a></td>
+<td>{% for r in t.sus_roles %}{{ r.rol|capfirst }} <a class="mono" href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}?cuenta={{ r.subcuenta_id }}">{{ r.subcuenta_id }}</a>{% if not forloop.last %} · {% endif %}{% empty %}<span class="small">Sin rol</span>{% endfor %}</td>
+<td>{% if t.estado == "activo" %}<span class="st ok">✓ Activo</span>{% elif t.estado == "propuesto" %}<span class="st rev">! Propuesto</span>{% else %}<span class="st blq">✕ Inactivo</span>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="4">{% if q %}Sin resultados con «{{ q }}».{% else %}Sin terceros registrados{% if rol %} con rol de {{ rol }}{% endif %}.{% endif %}</td></tr>{% endfor %}</table>
+{% endblock %}

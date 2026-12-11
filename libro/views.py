@@ -103,7 +103,16 @@ def buscar(request, rfc, periodo):
     eventos = []
     if q and puede(request.contexto.rol, "ver_bitacora"):
         eventos = Bitacora.objects.filter(Q(evento__icontains=q) | Q(usuario__icontains=q))[:50]
-    return render(request, "libro/buscar.html", _base(request, q=q, originales=originales_, eventos=eventos))
+    polizas_, cuentas_, terceros_ = [], [], []
+    if q:
+        from .catalogo import buscar_cuentas
+        from .models import Poliza
+        from .terceros import buscar_terceros
+        polizas_ = Poliza.objects.filter(Q(folio__iexact=q) | Q(concepto__icontains=q))[:50]
+        cuentas_ = buscar_cuentas(q, limite=50)
+        terceros_ = buscar_terceros(q, limite=50)
+    return render(request, "libro/buscar.html", _base(request, q=q, originales=originales_, eventos=eventos, polizas=polizas_,
+                                                      cuentas=cuentas_, terceros=terceros_))
 
 
 @requiere("ver_bitacora")

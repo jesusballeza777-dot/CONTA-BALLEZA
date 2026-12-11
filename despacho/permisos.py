@@ -15,6 +15,18 @@ PERMISOS = {
     "subir_original": {"auxiliar", "contador"},
     "ver_bitacora": {"contador"},
     "confirmar_perfil": {"contador"},
+    # F01 · M02 catálogo: lo mantiene el contador; el auxiliar abre subcuentas que no sean de resultados.
+    "crear_cuenta": {"auxiliar", "contador"},
+    "crear_cuenta_resultados": {"contador"},
+    "mantener_catalogo": {"contador"},        # plantilla, importación, renombrar, inactivar, rubros
+    "aprobar_mapa": {"contador"},
+    # F01 · M03 terceros: el auxiliar confirma; el contador corrige.
+    "editar_terceros": {"auxiliar", "contador"},
+    "corregir_terceros": {"contador"},
+    # F01 · M05 diario: cada póliza la valida una persona; los tipos reservados y la contrapartida, el contador.
+    "contabilizar": {"auxiliar", "contador"},
+    "contabilizar_reservada": {"contador"},
+    "controlar_periodo": {"contador"},
 }
 
 # Quién puede entrar según el estado de la empresa.

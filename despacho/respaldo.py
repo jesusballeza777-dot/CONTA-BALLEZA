@@ -19,10 +19,14 @@ from django.db import connection
 from django.utils import timezone
 
 from .bitacora import registrar_despacho, verificar_cadena
-from .esquemas import ident, migrar_empresa, otorgar_privilegios, rol_empresa
+from .esquemas import ident, migrar_empresa, otorgar_privilegios, revocar_privilegios
 from .models import Empresa, MigracionEmpresa
 
-TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", "bitacora", "poliza", "poliza_linea"]
+TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", "bitacora", "poliza", "poliza_linea",
+          # F01 · catálogo, terceros, diario y submayor mínimo
+          "rubro", "cuenta", "equivalencia_externa", "mapa_version", "mapa_rubro", "tercero", "tercero_rol", "tercero_alias",
+          "control_tercero", "evento_economico", "folio_consecutivo", "saldo_cuenta", "documento_cartera", "layout_version",
+          "layout_aplicacion", "aplicacion"]
 
 
 class RespaldoInvalido(Exception):
@@ -149,15 +153,14 @@ def restaurar(archivo, usuario="sistema"):
     with tempfile.TemporaryDirectory() as tmp:
         man, _ = _extraer(archivo, tmp)
         empresa = Empresa.objects.get(rfc=man["rfc"])
-        esq, rol = empresa.esquema, rol_empresa(empresa)
+        esq = empresa.esquema
         previo = None
         with connection.cursor() as c:
             c.execute("SELECT 1 FROM pg_namespace WHERE nspname = %s", [esq])
             if c.fetchone():
                 previo = f"{esq}_previo_{timezone.now().strftime('%H%M%S')}"[:63]
                 c.execute(f"ALTER SCHEMA {ident(esq)} RENAME TO {ident(previo)}")
-                c.execute(f"REVOKE ALL ON SCHEMA {ident(previo)} FROM {ident(rol)}")
-                c.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA {ident(previo)} FROM {ident(rol)}")
+                revocar_privilegios(empresa, previo)
         r = subprocess.run(["pg_restore", "--no-owner", "--no-privileges", "-d", _db()["dbname"], str(Path(tmp) / "esquema.dump")],
                            env=_env(), capture_output=True, text=True)
         with connection.cursor() as c:

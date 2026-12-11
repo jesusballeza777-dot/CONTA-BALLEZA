@@ -1,0 +1,9 @@
+<tr{% if l.extranjera %} class="ext"{% endif %}><td class="num"></td>
+<td><input type="text" name="cuenta" class="cta" value="{{ l.cuenta|default:'' }}" placeholder="102-01-001" maxlength="12" aria-label="Cuenta"></td>
+<td class="nom small">{{ l.nombre|default:'' }}{% if l.tercero %} · {{ l.tercero }}{% endif %}</td>
+<td><input type="text" name="concepto_linea" value="{{ l.concepto|default:'' }}" maxlength="200" aria-label="Concepto de la línea">
+<div class="fx"><input type="text" name="importe_original" class="imp" value="{{ l.importe_original|default:'' }}" placeholder="Importe original" aria-label="Importe en moneda original"><input type="text" name="tipo_cambio" class="imp" value="{{ l.tipo_cambio|default:'' }}" placeholder="Tipo de cambio" aria-label="Tipo de cambio"><select name="tc_fuente" aria-label="Fuente del tipo de cambio"><option value="">Fuente…</option>{% for f in tc_fuentes %}<option value="{{ f }}"{% if f == l.tc_fuente %} selected{% endif %}>{{ f }}</option>{% endfor %}</select></div></td>
+{% if varias_sucursales %}<td><select name="sucursal" aria-label="Sucursal"><option value=""></option>{% for s in sucursales %}<option value="{{ s.codigo }}"{% if s.codigo == l.sucursal %} selected{% endif %}>{{ s.codigo }}</option>{% endfor %}</select></td>{% endif %}
+<td><input type="text" name="debe" class="imp" inputmode="decimal" value="{{ l.debe_txt|default:'' }}" aria-label="Cargo"></td>
+<td><input type="text" name="haber" class="imp" inputmode="decimal" value="{{ l.haber_txt|default:'' }}" aria-label="Abono"></td>
+<td><button type="button" class="quitar" title="Quitar línea" tabindex="-1" aria-label="Quitar línea">×</button></td></tr>

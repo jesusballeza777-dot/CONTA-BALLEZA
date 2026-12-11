@@ -1,0 +1,23 @@
+{% extends "despacho/base.html" %}{% load static contable %}{% block titulo %}Nueva póliza{% endblock %}{% block m_pol %}on{% endblock %}{% block contenido %}
+<div class="kick">M05 · Captura manual (B-23) · {{ empresa.rfc }} · {{ ctx.periodo }}</div><h1>Nueva póliza manual</h1>
+{% if rechazo %}<div class="box err" role="alert" id="rechazo"><b>✕ {{ rechazo.codigo }} · {{ rechazo.mensaje }}</b><br>{{ rechazo.accion }} <span class="small">No se escribió nada.</span></div>{% endif %}
+<form method="post" action="{% url 'libro:poliza_nueva' empresa.rfc ctx.periodo %}" id="captura" autocomplete="off"
+      data-consulta="{% url 'libro:cuenta_consulta' empresa.rfc ctx.periodo %}">{% csrf_token %}
+<input type="hidden" name="clave" value="{{ clave }}">
+<div class="cab">
+<label>Tipo <select name="tipo">{% for t, n in tipos %}<option value="{{ t }}"{% if t == p.tipo %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+<label>Fecha <input type="date" name="fecha" value="{{ p.fecha }}" required></label>
+<label>Concepto <input type="text" name="concepto" value="{{ p.concepto }}" required maxlength="300"></label>
+<label>Evidencia (soporte) <input type="text" name="evidencia" value="{{ p.evidencia }}" placeholder="Contrato, estado de cuenta, acta…" maxlength="300"></label>
+</div>
+<table class="cap" id="lineas"><thead><tr><th></th><th style="width:130px">Cuenta <kbd>F3</kbd></th><th>Nombre · tercero</th><th>Concepto de la línea</th>{% if varias_sucursales %}<th style="width:90px">Sucursal</th>{% endif %}<th class="r" style="width:140px">Cargo</th><th class="r" style="width:140px">Abono</th><th></th></tr></thead>
+<tbody>{% for l in lineas %}{% include "libro/_linea_captura.html" %}{% endfor %}</tbody></table>
+<template id="fila">{% include "libro/_linea_captura.html" with l=None %}</template>
+<div class="pie"><span>Cargos <b id="t_cargos">0.00</b> · Abonos <b id="t_abonos">0.00</b> · Diferencia <b id="t_dif">0.00</b></span>
+<span><button type="button" id="agregar">Nueva línea · <kbd>Ins</kbd></button> <button class="p" id="revisar" disabled>Revisar y validar · <kbd>Alt</kbd>+<kbd>V</kbd></button></span></div>
+<p class="small" id="aviso">Sólo se puede validar con diferencia 0.00. <kbd>Ins</kbd> nueva línea · <kbd>F3</kbd> buscar cuenta · <kbd>Tab</kbd> siguiente campo · <kbd>Alt</kbd>+<kbd>V</kbd> revisar y validar.</p>
+</form>
+<dialog id="f3"><b>Buscar cuenta</b> <span class="small">· <kbd>↓</kbd> <kbd>Enter</kbd> elegir · <kbd>Esc</kbd> cerrar</span>
+<input type="search" name="q" id="f3_q" placeholder="Código o nombre" hx-get="{% url 'libro:cuentas_f3' empresa.rfc ctx.periodo %}" hx-trigger="input changed delay:150ms, buscar" hx-target="#f3_res">
+<div id="f3_res"></div></dialog>
+{% endblock %}{% block scripts %}<script src="{% static 'despacho/htmx.min.js' %}"></script><script src="{% static 'libro/captura.js' %}"></script>{% endblock %}

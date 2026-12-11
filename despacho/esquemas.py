@@ -11,17 +11,45 @@ from .models import Empresa, MigracionEmpresa
 RFC_RE = re.compile(r"^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$")
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
-# Privilegios del rol web de cada empresa por tabla. Sin DELETE en ninguna.
-# Originales y bitácora: sólo se agregan. Pólizas: sólo lectura hasta F01.
+# Privilegios del rol web de cada empresa por tabla. Sin DELETE en ninguna; lo que no aparece es sólo lectura.
+# Originales y bitácora: sólo se agregan. El diario y sus efectos (póliza, líneas, eventos, aplicaciones,
+# cartera, folios, saldos) son de sólo lectura: los escribe únicamente el rol del servicio contable (F01).
+# El estado del periodo tampoco lo cambia el rol web: lo bloquea y lo cierra el servicio (RQ-40).
 PRIVILEGIOS = {
     "moneda": "SELECT",
     "sucursal": "SELECT, INSERT, UPDATE",
-    "periodo": "SELECT, INSERT, UPDATE",
+    "periodo": "SELECT, INSERT",
     "perfil_vigencia": "SELECT, INSERT, UPDATE",
     "fuente_archivo": "SELECT, INSERT",
     "bitacora": "SELECT, INSERT",
-    "poliza": "SELECT",
-    "poliza_linea": "SELECT",
+    # M02 · catálogo y mapa de rubros
+    "rubro": "SELECT, INSERT",
+    "cuenta": "SELECT, INSERT, UPDATE",
+    "equivalencia_externa": "SELECT, INSERT",
+    "mapa_version": "SELECT, INSERT, UPDATE",
+    "mapa_rubro": "SELECT, INSERT, UPDATE",
+    # M03 · terceros
+    "tercero": "SELECT, INSERT, UPDATE",
+    "tercero_rol": "SELECT, INSERT",
+    "tercero_alias": "SELECT, INSERT",
+    "control_tercero": "SELECT, INSERT, UPDATE",
+    # Capa de propuesta: el layout lo preparan importadores y personas (F04).
+    "layout_version": "SELECT, INSERT, UPDATE",
+    "layout_aplicacion": "SELECT, INSERT",
+}
+
+# Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
+# Lo que no aparece es sólo lectura. Sólo contabilizar() y el control del periodo cambian a este rol.
+PRIVILEGIOS_SERVICIO = {
+    "poliza": "SELECT, INSERT",
+    "poliza_linea": "SELECT, INSERT",
+    "evento_economico": "SELECT, INSERT",
+    "aplicacion": "SELECT, INSERT",
+    "documento_cartera": "SELECT, INSERT, UPDATE",
+    "folio_consecutivo": "SELECT, INSERT, UPDATE",
+    "saldo_cuenta": "SELECT, INSERT, UPDATE, DELETE",
+    "periodo": "SELECT, INSERT, UPDATE",
+    "bitacora": "SELECT, INSERT",
 }
 
 
@@ -56,6 +84,11 @@ def rol_empresa(empresa):
     return f"r_{_base_bd()}_{empresa.esquema[2:]}"
 
 
+def rol_servicio(empresa):
+    """Rol de base de datos del servicio contable de la empresa: el único con INSERT en el diario (F01.3)."""
+    return f"{rol_empresa(empresa)}_svc"
+
+
 def rol_comun():
     return f"r_{_base_bd()}_comun"
 
@@ -80,18 +113,42 @@ def asegurar_rol_comun():
     return rol
 
 
-def otorgar_privilegios(empresa):
-    """Privilegios mínimos del rol de la empresa sobre SU esquema. Ningún otro esquema de empresa."""
-    rol, esq = rol_empresa(empresa), empresa.esquema
+def asegurar_roles(empresa):
+    """Crea, si faltan, el rol web y el rol del servicio contable de la empresa. Idempotente."""
+    comun = asegurar_rol_comun()
+    web, svc = rol_empresa(empresa), rol_servicio(empresa)
     with connection.cursor() as c:
-        c.execute(f"GRANT USAGE ON SCHEMA {ident(esq)} TO {ident(rol)}")
-        c.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA {ident(esq)} FROM {ident(rol)}")
+        for rol in (web, svc):
+            if not _rol_existe(c, rol):
+                c.execute(f"CREATE ROLE {ident(rol)} NOLOGIN")
+            c.execute(f"GRANT {ident(rol)} TO CURRENT_USER")
+        c.execute(f"GRANT {ident(comun)} TO {ident(web)}")
+    return web, svc
+
+
+def otorgar_privilegios(empresa):
+    """Privilegios mínimos de los dos roles de la empresa sobre SU esquema. Ningún otro esquema de empresa."""
+    web, svc = asegurar_roles(empresa)
+    esq = empresa.esquema
+    with connection.cursor() as c:
         c.execute("SELECT tablename FROM pg_tables WHERE schemaname = %s", [esq])
         tablas = [r[0] for r in c.fetchall()]
-        for t in tablas:
-            priv = PRIVILEGIOS.get(t, "SELECT")
-            c.execute(f"GRANT {priv} ON {ident(esq)}.{ident(t)} TO {ident(rol)}")
-        c.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {ident(esq)} TO {ident(rol)}")
+        for rol, privilegios in ((web, PRIVILEGIOS), (svc, PRIVILEGIOS_SERVICIO)):
+            c.execute(f"GRANT USAGE ON SCHEMA {ident(esq)} TO {ident(rol)}")
+            c.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA {ident(esq)} FROM {ident(rol)}")
+            for t in tablas:
+                c.execute(f"GRANT {privilegios.get(t, 'SELECT')} ON {ident(esq)}.{ident(t)} TO {ident(rol)}")
+            c.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {ident(esq)} TO {ident(rol)}")
+
+
+def revocar_privilegios(empresa, esquema):
+    """Retira a los dos roles de la empresa todo acceso a un esquema (p. ej. el conservado tras restaurar)."""
+    with connection.cursor() as c:
+        for rol in (rol_empresa(empresa), rol_servicio(empresa)):
+            if _rol_existe(c, rol):
+                c.execute(f"REVOKE ALL ON SCHEMA {ident(esquema)} FROM {ident(rol)}")
+                c.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA {ident(esquema)} FROM {ident(rol)}")
+                c.execute(f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA {ident(esquema)} FROM {ident(rol)}")
 
 
 def archivos_migracion():
@@ -136,14 +193,9 @@ def esquema_al_dia(empresa):
 
 
 def crear_estructura(empresa):
-    """Crea rol y esquema de la empresa, aplica migraciones y privilegios. Debe llamarse dentro de una transacción."""
-    comun = asegurar_rol_comun()
-    rol = rol_empresa(empresa)
+    """Crea roles y esquema de la empresa, aplica migraciones y privilegios. Debe llamarse dentro de una transacción."""
+    asegurar_roles(empresa)
     with connection.cursor() as c:
-        if not _rol_existe(c, rol):
-            c.execute(f"CREATE ROLE {ident(rol)} NOLOGIN")
-        c.execute(f"GRANT {ident(rol)} TO CURRENT_USER")
-        c.execute(f"GRANT {ident(comun)} TO {ident(rol)}")
         c.execute(f"CREATE SCHEMA {ident(empresa.esquema)}")
     migrar_empresa(empresa, estricto=True)
 
@@ -151,12 +203,13 @@ def crear_estructura(empresa):
 def eliminar_estructura(empresa_o_esquema):
     """Sólo para demostración y pruebas: borra esquema y rol físicamente."""
     esq = empresa_o_esquema if isinstance(empresa_o_esquema, str) else empresa_o_esquema.esquema
-    rol = f"r_{_base_bd()}_{esq[2:]}"
+    web = f"r_{_base_bd()}_{esq[2:]}"
     with connection.cursor() as c:
         c.execute(f"DROP SCHEMA IF EXISTS {ident(esq)} CASCADE")
-        if _rol_existe(c, rol):
-            c.execute(f"DROP OWNED BY {ident(rol)}")
-            c.execute(f"DROP ROLE {ident(rol)}")
+        for rol in (f"{web}_svc", web):
+            if _rol_existe(c, rol):
+                c.execute(f"DROP OWNED BY {ident(rol)}")
+                c.execute(f"DROP ROLE {ident(rol)}")
 
 
 def eliminar_todas_las_estructuras():

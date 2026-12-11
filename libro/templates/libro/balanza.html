@@ -1,0 +1,14 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Balanza{% endblock %}{% block m_bal %}on{% endblock %}{% block contenido %}
+<div class="kick">M11 · Balanza de comprobación · {{ empresa.rfc }} · {{ ctx.periodo }}</div><h1>Balanza · nivel {{ nivel }}</h1>
+<p class="acciones">Nivel: {% for n in niveles %}<a class="btn{% if n == nivel %} p{% endif %}" href="?nivel={{ n }}">{{ n }}</a>{% endfor %}
+<a class="btn" href="{% url 'libro:exportar_balanza' empresa.rfc ctx.periodo %}?nivel={{ nivel }}">Exportar CSV</a>
+{% if not b.sin_movimientos %}{% if b.cuadra %}<span class="st ok">✓ Cuadrada</span>{% else %}<span class="st blq">✕ Descuadrada</span>{% endif %}{% endif %}</p>
+{% if diferencias %}<div class="box err"><b>✕ La caché de saldos difiere de las líneas en {{ diferencias|length }} renglón{{ diferencias|length|pluralize:"es" }}.</b> La balanza se calcula desde las líneas; avisa al contador para reconstruir la caché.</div>{% endif %}
+{% if not hay_catalogo %}<div class="box warn"><b>Sin catálogo.</b> El contador lo define en Cuentas.</div>{% endif %}
+<table><thead><tr><th>Cuenta</th><th>Nombre</th><th class="r">Inicial</th><th class="r">Debe</th><th class="r">Haber</th><th class="r">Final</th></tr></thead>
+{% for r in b.renglones %}<tr><td class="mono"><a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}?cuenta={{ r.codigo }}">{{ r.corto }}</a></td><td>{{ r.nombre }}{% if r.contra_naturaleza %} <span class="st rev" title="Saldo contrario a la naturaleza {{ r.naturaleza }} de la cuenta">! contrario a su naturaleza</span>{% endif %}</td>
+<td class="r mono">{{ r.inicial|saldo }}</td><td class="r mono">{{ r.debe|dinero }}</td><td class="r mono">{{ r.haber|dinero }}</td><td class="r mono">{{ r.final|saldo }}</td></tr>
+{% empty %}<tr><td colspan="6">Sin movimientos: no hay pólizas publicadas hasta {{ ctx.periodo }}. (No es lo mismo que saldos en cero.)</td></tr>{% endfor %}
+{% if b.renglones %}<tr class="tot"><td colspan="2">Totales</td><td class="r mono">{{ b.inicial_d|dinero }} = {{ b.inicial_a|dinero }}</td><td class="r mono">{{ b.debe|dinero }}</td><td class="r mono">{{ b.haber|dinero }}</td><td class="r mono">{{ b.final_d|dinero }} = {{ b.final_a|dinero }}</td></tr>{% endif %}</table>
+<p class="small">Saldos reconstruidos desde las líneas publicadas. D = deudor · A = acreedor. La apertura del periodo forma parte del saldo inicial. Abre una cuenta para ver su auxiliar y de ahí la póliza.</p>
+{% endblock %}

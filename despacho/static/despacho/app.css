@@ -19,3 +19,26 @@ td{padding:6px 9px;border-bottom:1px solid #e3ece8}tr:nth-child(even) td{backgro
 form.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}input[type=text],input[type=search],input[type=date],input[type=password],select{padding:6px 8px;border:1px solid #9fb9b2;border-radius:5px;font-size:13px}
 .formgrid p{margin:0 0 10px}.formgrid label{display:block;font-weight:600;font-size:12.5px;margin-bottom:3px}.errorlist{color:var(--red);margin:3px 0;padding-left:16px}
 .small{font-size:12px;color:var(--dim)}
+/* F01 · catálogo, pólizas, auxiliares y balanza */
+td.n1{font-weight:700}td.n2{padding-left:24px}td.n3{padding-left:44px}tr.inact td{color:#8b9a97;text-decoration:line-through}
+tr.tot td{font-weight:700;border-top:2px solid var(--head);background:#fff!important}tr.g td{border-top:1px solid #b9cfc8}
+td.pf{font:700 13px ui-monospace,monospace;color:var(--deep);white-space:nowrap}.dim{color:var(--dim)}
+.cols{display:grid;grid-template-columns:minmax(240px,1fr) 2fr;gap:16px;align-items:start}@media(max-width:800px){.cols{grid-template-columns:1fr}}
+.cab{display:grid;grid-template-columns:150px 160px 1fr 1fr;gap:10px;margin:8px 0}.cab label{font-weight:600;font-size:12.5px;display:block}.cab input,.cab select{width:100%;margin-top:3px}
+@media(max-width:800px){.cab{grid-template-columns:1fr 1fr}}
+table.cap td{padding:3px 4px}table.cap input,table.cap select{width:100%;padding:5px 6px;border:1px solid #9fb9b2;border-radius:4px;font-size:13px}
+table.cap input.imp{text-align:right;font-family:ui-monospace,monospace}table.cap input.cta{font-family:ui-monospace,monospace}
+table.cap input.mal{border-color:var(--red);background:var(--redbg)}table.cap td.nom{min-width:150px}table.cap td.nom.err{color:var(--red)}
+table.cap .fx{display:none;gap:4px;margin-top:3px}table.cap tr.ext .fx{display:flex}table.cap td.num{width:28px;color:var(--dim);text-align:right}
+table.cap button.quitar{border:0;background:none;color:var(--dim);padding:2px 6px;font-size:15px}
+.pie{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid var(--rule);border-radius:8px;padding:9px 13px;font-family:ui-monospace,monospace}
+.pie b.mal{color:var(--red)}.pie b.bien{color:#14622d}
+button:disabled{opacity:.45;cursor:not-allowed}
+kbd{font:600 11px ui-monospace,monospace;border:1px solid #9fb9b2;border-bottom-width:2px;border-radius:4px;padding:0 5px;background:#fff;color:var(--ink)}
+dialog#f3{border:1px solid var(--head);border-radius:10px;padding:14px;width:min(560px,94vw)}dialog#f3::backdrop{background:rgba(16,58,55,.35)}
+dialog#f3 input{width:100%;margin-bottom:8px}#f3_res button{display:flex;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid #e3ece8;border-radius:0;font-weight:500;color:var(--ink);padding:6px 8px}
+#f3_res button:focus,#f3_res button:hover{background:var(--box);outline:none}#f3_res .c{font-family:ui-monospace,monospace;font-weight:700;white-space:nowrap}
+dl.ficha{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0}dl.ficha dt{color:var(--dim);font-size:12.5px}dl.ficha dd{margin:0}
+.acciones{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
+details.panel{background:#fff;border:1px solid var(--rule);border-radius:8px;padding:8px 12px;margin:8px 0}details.panel summary{cursor:pointer;font-weight:700;color:var(--head)}
+input[type=number],textarea{padding:6px 8px;border:1px solid #9fb9b2;border-radius:5px;font-size:13px}
