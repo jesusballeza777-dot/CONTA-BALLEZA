@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_nucleo as n
+from . import views, views_documentos as d, views_nucleo as n
 
 app_name = "libro"
 urlpatterns = [
@@ -10,6 +10,11 @@ urlpatterns = [
     path("<str:periodo>/originales/exportar.csv", views.exportar_originales, name="exportar_originales"),
     path("<str:periodo>/buscar/", views.buscar, name="buscar"),
     path("<str:periodo>/bitacora/", views.bitacora, name="bitacora"),
+    # F01V · M04 facturas y M06 bandeja «Por validar»
+    path("<str:periodo>/facturas/", d.facturas, name="facturas"),
+    path("<str:periodo>/bandeja/", d.bandeja, name="bandeja"),
+    path("<str:periodo>/bandeja/validar/", d.bandeja_validar, name="bandeja_validar"),
+    path("<str:periodo>/bandeja/confirmar-tercero/", d.bandeja_confirmar_tercero, name="bandeja_confirmar_tercero"),
     # F01 · M02 catálogo
     path("<str:periodo>/cuentas/", n.cuentas, name="cuentas"),
     path("<str:periodo>/cuentas/f3/", n.cuentas_f3, name="cuentas_f3"),

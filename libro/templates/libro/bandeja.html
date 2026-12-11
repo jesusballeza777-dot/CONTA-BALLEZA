@@ -1,0 +1,45 @@
+{% extends "despacho/base.html" %}{% load static contable %}{% block titulo %}Por validar{% endblock %}{% block m_ban %}on{% endblock %}{% block contenido %}
+<div class="kick">M06 · Bandeja «Por validar» · {{ empresa.rfc }} · {{ ctx.periodo }}</div><h1>Por validar</h1>
+<p><b id="n_pendientes">{{ lista|length }}</b> pendiente{{ lista|length|pluralize }} · <b>{{ validadas_hoy }}</b> validada{{ validadas_hoy|pluralize }} hoy · orden: fecha del documento</p>
+{% if hecha %}<div class="box ok" id="hecha"><b>✓ Póliza {{ hecha.folio }} publicada.</b> Compruébala: <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo hecha.id %}">póliza</a>{% if hecha.cuenta_cartera %} · <a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}?cuenta={{ hecha.cuenta_cartera }}">auxiliar del cliente</a>{% endif %} · <a href="{% url 'libro:balanza' empresa.rfc ctx.periodo %}">balanza</a>.</div>{% endif %}
+{% if rechazo %}<div class="box err" role="alert" id="rechazo"><b>✕ {{ rechazo.codigo }} · {{ rechazo.mensaje }}</b><br>{{ rechazo.accion }} <span class="small">No se escribió nada.</span></div>{% endif %}
+{% if periodo.estado != "abierto" %}<div class="box warn"><b>Periodo {{ periodo.estado|upper }}.</b> No recibe pólizas (C03).</div>{% endif %}
+<div class="cols bandeja"><div><b>Bandeja</b>
+<table id="bandeja"><thead><tr><th>Doc.</th><th>Tercero</th><th class="r">Total</th><th>Nivel</th><th>Estado</th></tr></thead>
+{% for x in lista %}<tr{% if ficha and ficha.prop.id == x.id %} class="sel"{% endif %}><td class="pf"><a href="?p={{ x.id }}">{{ x.referencia }}</a></td><td>{{ x.tercero_nombre }}</td><td class="r mono">{{ x.total|dinero }}</td><td>{{ x.regla_version|slice:":2" }}</td>
+<td>{% if x.pendiente %}<span class="st blq">✕ Requiere dato</span>{% elif x.error %}<span class="st blq" title="{{ x.error }}">✕ {{ x.error|slice:":3" }}</span>{% else %}<span class="st rev">! Revisar</span>{% endif %}</td></tr>{% endfor %}
+{% for r in rechazos %}<tr><td class="pf">{{ r.nombre }}</td><td>—</td><td class="r">—</td><td>—</td><td><span class="st blq" title="{{ r.mensaje }}">✕ {% if r.codigo == "ING-RFC" %}RFC ajeno{% elif r.codigo == "ING-XML" %}XML ilegible{% else %}{{ r.codigo }}{% endif %}</span></td></tr>{% endfor %}
+{% if not lista and not rechazos %}<tr><td colspan="5">No hay facturas por validar.{% if ultima %} Última carga: {{ ultima.registrado_en|date:"d/m H:i" }}.{% else %} <b>Sin datos:</b> aún no se carga ningún CFDI.{% endif %}</td></tr>{% endif %}</table>
+<p class="small">Una póliza a la vez. No existe «validar todas».</p>
+<p class="small"><a href="{% url 'libro:facturas' empresa.rfc ctx.periodo %}">Cargar XML en Facturas</a></p></div>
+<div>{% if ficha %}{% with f=ficha d=ficha.doc %}
+<b id="titulo_ficha">{{ f.prop.referencia }} · Origen (XML) y asiento propuesto</b> <span class="small">propuesta v{{ f.prop.version }}{% if f.prop.estado == "validada" %} · <span class="st ok">✓ Validada</span> <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo f.prop.poliza_id %}">{{ f.prop.poliza.folio }}</a>{% elif f.prop.estado == "obsoleta" %} · <span class="st blq">✕ Detenida</span> {{ f.prop.motivo }}{% endif %}</span>
+{% if d %}<div class="box" style="margin-top:6px"><dl class="ficha">
+<dt>Subtotal{% for nombre, importe in f.tasas %} · {{ nombre }}{% endfor %} · total</dt><dd class="mono">{{ d.subtotal|dinero }}{% for nombre, importe in f.tasas %} · {% if importe %}{{ importe|dinero }}{% else %}—{% endif %}{% endfor %} · <b>{{ d.total|dinero }}</b>{% if d.moneda != empresa.moneda_registro %} {{ d.moneda }}{% endif %}{% if d.descuento %} <span class="dim">(descuento {{ d.descuento|dinero }})</span>{% endif %}</dd>
+<dt>Método · uso</dt><dd>{{ d.metodo_pago|default:"—" }} · {{ d.uso_cfdi|default:"—" }}</dd>
+<dt>Emisor → receptor</dt><dd>{{ d.emisor_nombre }} <span class="mono dim">{{ d.emisor_rfc }}</span> → {{ d.receptor_nombre }} <span class="mono dim">{{ d.receptor_rfc }}</span></dd>
+<dt>Emisión · timbrado</dt><dd>{{ d.fecha_emision|date:"d/m/Y H:i" }} · {{ d.fecha_timbrado|date:"d/m/Y H:i"|default:"—" }} · fecha económica {{ d.fecha_economica|date:"d/m/Y" }}</dd>
+<dt>UUID</dt><dd class="mono">{{ d.uuid }} · {% if d.estado_sat == "vigente" %}vigente{% else %}<span class="st blq">✕ cancelado</span>{% endif %}</dd>
+<dt>Conceptos</dt><dd>{% for c in d.conceptos %}{{ c.descripcion }} <span class="dim mono">· {{ c.clave }} · {{ c.importe|dinero }}</span>{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd>
+<dt>Original</dt><dd><a href="{% url 'libro:originales' empresa.rfc ctx.periodo %}?q={{ d.fuente.huella|slice:":16" }}">{{ d.fuente.nombre }}</a> <span class="mono dim" title="{{ d.fuente.huella }}">huella {{ d.fuente.huella|slice:":12" }}…</span></dd></dl></div>{% endif %}
+{% if f.prop.pendiente and f.prop.estado != "validada" %}<div class="box warn" id="pendiente"><b>Requiere dato.</b> {{ f.prop.pendiente }}
+{% if f.por_confirmar and puede_confirmar %}<form method="post" action="{% url 'libro:bandeja_confirmar_tercero' empresa.rfc ctx.periodo %}" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="propuesta_id" value="{{ f.prop.id }}">
+<button id="btn_confirmar">Confirmar a {{ f.por_confirmar.tercero.nombre }} como cliente{% if f.por_confirmar.subcuenta %} · subcuenta {{ f.por_confirmar.subcuenta }}{% endif %}</button></form>{% endif %}</div>{% endif %}
+{% if f.fuera_de_periodo %}<div class="box warn">Este documento es de {{ f.prop.fecha|date:"m/Y" }}: se valida desde su periodo (C04).</div>{% endif %}
+<table id="asiento"><thead><tr><th>Cuenta</th><th class="r">Debe</th><th class="r">Haber</th></tr></thead>
+{% for l in f.lineas %}<tr><td>{% if l.cuenta %}<span class="mono">{{ l.cuenta }}</span> {% if l.existe %}{{ l.nombre }}{% else %}<span class="st blq">✕ no existe o es acumulativa</span>{% endif %}{% else %}<span class="st blq">✕ cuenta por definir</span>{% endif %}{% if l.documento %} <span class="dim">· {{ l.documento }}</span>{% endif %}</td><td class="r mono">{{ l.debe|dinero_nz }}</td><td class="r mono">{{ l.haber|dinero_nz }}</td></tr>
+{% empty %}<tr><td colspan="3">Sin asiento: falta un dato para proponerlo.</td></tr>{% endfor %}
+{% if f.lineas %}<tr class="tot"><td>Cargos · Abonos · Diferencia <span class="st {% if f.diferencia == 0 %}ok{% else %}blq{% endif %}">{{ f.diferencia|dinero }}</span></td><td class="r mono">{{ f.cargos|dinero }}</td><td class="r mono">{{ f.abonos|dinero }}</td></tr>{% endif %}</table>
+<b>Efecto esperado en balanza</b>
+<table id="efecto"><thead><tr><th>Cuenta</th><th class="r">Saldo hoy</th><th class="r">Debe</th><th class="r">Haber</th><th class="r">Saldo después</th></tr></thead>
+{% for e in f.efecto %}<tr><td><span class="mono">{{ e.codigo }}</span> {{ e.cuenta.nombre }}</td><td class="r mono">{{ e.antes|saldo }}</td><td class="r mono">{{ e.debe|dinero_nz }}</td><td class="r mono">{{ e.haber|dinero_nz }}</td><td class="r mono">{{ e.despues|saldo }}</td></tr>{% empty %}<tr><td colspan="5">Sin efecto calculable.</td></tr>{% endfor %}</table>
+<p class="small">Regla: {{ f.prop.regla_version }}. Preparar no autoriza: hasta que valides, la balanza no cambia. Huella <span class="mono" title="{{ f.prop.hash }}">{{ f.prop.hash|slice:":16" }}…</span></p>
+{% if f.prop.estado != "validada" and f.prop.estado != "obsoleta" %}<div class="acciones">
+<form method="post" action="{% url 'libro:bandeja_validar' empresa.rfc ctx.periodo %}" id="validar">{% csrf_token %}
+<input type="hidden" name="propuesta_id" value="{{ f.prop.id }}"><input type="hidden" name="huella_vista" value="{{ f.prop.hash }}">
+<button class="p" id="btn_validar"{% if not f.validable or not puede_validar or periodo.estado != "abierto" or f.fuera_de_periodo %} disabled{% endif %}>Validar esta póliza · <kbd>Alt</kbd>+<kbd>V</kbd></button></form>
+<button disabled title="Llega con F03">Editar · <kbd>Alt</kbd>+<kbd>E</kbd></button> <button disabled title="Llega con F03">Aclaración · <kbd>Alt</kbd>+<kbd>A</kbd></button>
+{% if not puede_validar %}<span class="small">Tu función consulta; valida el auxiliar o el contador.</span>{% endif %}</div>
+<p class="small">Al validar, el servicio contable ejecuta las 12 comprobaciones (C01–C12) sobre esta sola propuesta. Si una falla no se escribe nada.</p>{% endif %}
+{% endwith %}{% else %}<div class="box">Elige un documento de la bandeja para ver su origen, su asiento y su efecto esperado.</div>{% endif %}</div></div>
+{% endblock %}{% block scripts %}<script src="{% static 'libro/captura.js' %}"></script>{% endblock %}

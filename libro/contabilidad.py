@@ -31,7 +31,7 @@ from despacho.permisos import puede, rol_vigente
 
 from .catalogo import ErrorCatalogo, normalizar_codigo, rubro_efectivo
 from .models import (Cuenta, DocumentoCartera, EventoEconomico, FuenteArchivo, LayoutVersion, Moneda, Poliza, PolizaLinea,
-                     Sucursal, Tercero, TerceroRol)
+                     Propuesta, Sucursal, Tercero, TerceroRol)
 
 CENT = Decimal("0.01")
 CERO = Decimal("0.00")
@@ -411,8 +411,20 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     vigente = huella_propuesta(p)
     if not huella_vista:
         raise Rechazo("C12", "Falta la huella de la propuesta que revisaste.", "Abre la ficha de la póliza y valida desde ahí.")
+    # Propuesta preparada (M06): sólo se valida su versión vigente. La fila queda bloqueada hasta el COMMIT.
+    preparada = Propuesta.objects.select_for_update().filter(clave_idem=clave).order_by("-version").first()
     if huella_vista != vigente:
+        vista = Propuesta.objects.filter(clave_idem=clave, hash=huella_vista).first()
+        if preparada is not None and vista is not None and vista.version != preparada.version:
+            raise Rechazo("C12", f"La propuesta v{preparada.version} difiere de la que viste (v{vista.version}). Recarga.",
+                          "Recarga la ficha, revisa de nuevo y valida.")
         raise Rechazo("C12", "La propuesta cambió desde que la viste. Recarga.", "Recarga la ficha, revisa de nuevo y valida.")
+    if preparada is not None:
+        if preparada.hash != vigente:
+            raise Rechazo("C12", "La propuesta cambió desde que la viste. Recarga.", "Recarga la ficha, revisa de nuevo y valida.")
+        if preparada.estado == "obsoleta":
+            raise Rechazo("C12", f"La propuesta de {preparada.referencia} está detenida: {preparada.motivo or 'su origen cambió.'}",
+                          "Abre el documento y revisa por qué se detuvo.")
     evidencia = str(p.get("evidencia") or "").strip()
     fuente_id = p.get("fuente_id")
     if fuente_id is not None and not FuenteArchivo.objects.filter(pk=fuente_id).exists():
@@ -458,6 +470,10 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
             c.execute("INSERT INTO saldo_cuenta (periodo, cuenta, apertura, debe, haber) VALUES (%s, %s, %s, %s, %s) "
                       "ON CONFLICT (periodo, cuenta, apertura) DO UPDATE SET debe = saldo_cuenta.debe + EXCLUDED.debe, "
                       "haber = saldo_cuenta.haber + EXCLUDED.haber", [per, l["cuenta"], tipo == "apertura", l["debe"], l["haber"]])
+        if preparada is not None:
+            # La propuesta queda validada en la misma transacción que su póliza: nunca una sin la otra.
+            c.execute("UPDATE propuesta SET estado = 'validada', poliza_id = %s, decidida_por = %s, decidida_en = now(), error = '' "
+                      "WHERE id = %s", [poliza_id, ctx.nombre_usuario, preparada.id])
         # El disparador diferido de cuadre se ejecuta aquí, dentro de la transacción del servicio.
         c.execute("SET CONSTRAINTS ALL IMMEDIATE")
         c.execute("SET CONSTRAINTS ALL DEFERRED")
@@ -466,6 +482,7 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                                        "evento": [ev["tipo"], ev["origen"], ev["version"]],
                                        "revierte_a": revierte.folio if revierte else None,
                                        "documentos": [a["folio"] for a in altas],
+                                       "propuesta": preparada.id if preparada is not None else None,
                                        "aplicaciones": [[a["folio"], str(a["importe"])] for a in aplicaciones]})
     return Resultado(folio, poliza_id, True, ejercicio)
 

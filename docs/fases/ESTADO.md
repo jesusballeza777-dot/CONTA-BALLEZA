@@ -4,8 +4,9 @@
 |---|---|---|
 | F00 · Base | ✅ Terminada (10/12/2026) | `make test`: 41 pruebas en verde · `make demo-f00`: 33 de 33 comprobaciones |
 | F01 · Núcleo contable | ✅ Terminada (11/12/2026) | `make test`: 129 pruebas en verde (41 de F00 + 88 nuevas) · `make demo-f01`: 42 de 42 comprobaciones · `make demo-f00`: 33 de 33 |
-| F01V · Primera factura | ⏳ Siguiente | — |
-| F02 … F12 | Pendientes | — |
+| F01V · Primera factura | ✅ Terminada (11/12/2026) | `make test`: 156 pruebas en verde (129 anteriores + 27 nuevas) · `make demo-f01v`: 45 de 45 comprobaciones · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
+| F02 · CFDI en lote y cobertura | ⏳ Siguiente | — |
+| F03 … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -110,3 +111,77 @@
 - El cliente «Operadora SASB» se crea con `alta_tercero()`; su subcuenta sale de `control_tercero`.
 - En F01 la póliza de provisión de la demo es D-02 porque D-01 es la renta manual; en `make demo-f01v` la provisión
   de V-001 debe ser D-01 (apertura + D-01 = 2 pólizas), como pide la ficha.
+
+---
+
+## F01V · Qué quedó construido
+- **F01V.1 Importar un CFDI 4.0 (M04).** `libro/cfdi.py` lee el XML con `defusedxml` (sin DTD ni entidades, tope de
+  5 MB, importes sólo en notación decimal) y `libro/ingesta.py` lo registra: ¿se puede leer? → ¿es de esta empresa?
+  → ¿UUID ya registrado? → registrar → proponer. El RFC sale de la ruta: si la empresa no es emisor ni receptor, el
+  archivo se aísla con **ING-RFC** (no entra al almacén de originales de la empresa; queda nombre, huella y motivo
+  en `ingesta_rechazo` y `CFDI_AISLADO` en bitácora). Otros rechazos: ING-XML, ING-VERSION (sólo CFDI 4.0),
+  ING-UUID, ING-DATO. `documento_fiscal` con `UNIQUE(uuid, rol)`, su original inmutable (F00) y un disparador que
+  sólo deja cambiar el tercero. Un RFC nuevo crea el tercero en estado «propuesto».
+- **F01V.2 Propuesta de provisión (M06, B-16).** `libro/preparacion.py` y la tabla `propuesta`: una propuesta viva
+  por evento económico, con versión, huella, regla aplicada y lo que le falta (`pendiente`). Venta PPD o PUE
+  (DEC-38): Clientes (subcuenta del tercero) = total · Ventas por tasa = subtotal − descuento · IVA trasladado no
+  cobrado (209) = IVA del XML; alta de la cuenta por cobrar con su UUID. Las cuentas salen de `cuenta_funcion`
+  (función → cuenta, con versión y fuente; las siembra la plantilla y las redefine el contador en
+  Cuentas → «Cuentas de función»), nunca del código. Pantalla `/e/<RFC>/<AAAA-MM>/bandeja/`: origen (XML) a la
+  izquierda del asiento, efecto esperado en balanza, regla y huella.
+- **F01V.3 «Validar esta póliza» (Alt+V).** Un solo botón que envía la propuesta de la ficha y la huella vista a
+  `contabilizar()`; en la misma transacción la propuesta queda «validada» con su póliza. **No existe «validar
+  todas»**: no hay ruta ni parámetro que valide más de una. Un rechazo responde 422 con código, mensaje y acción, y
+  queda anotado en la propuesta.
+- **F01V.4 Recarga y C12.** El mismo XML otra vez → «duplicado, 0 efectos» (`CFDI_DUPLICADO`; si el archivo no es
+  idéntico al registrado, se avisa y se conserva el primero). Si el origen cambia después de verla (tercero
+  confirmado, cuenta de función redefinida), la propuesta se prepara de nuevo (v2) y la anterior queda «obsoleta»:
+  validar la vieja responde **C12** «La propuesta v2 difiere de la que viste (v1). Recarga.»
+- **Barreras en la base** (`despacho/sql/empresa/0003_documentos.sql`): contenido de la propuesta inmutable, sin
+  borrado, «validada» sólo si existe la póliza con la misma clave y huella; el rol web no puede marcarla validada.
+- **Cargas simultáneas.** Candado por empresa (`despacho.contexto.candado`) al registrar un original, un UUID o un
+  RFC nuevo: cinco cargas a la vez del mismo XML dejan un documento, una propuesta y un original.
+- **Fixture** `docs/anexos/casos/MX-01/V-001.xml`, generado por `libro/sintetico.py` (CFDI 4.0 sintéticos para
+  pruebas y demos). Pantallas nuevas: **Facturas** y **Por validar**; el buscador encuentra facturas por folio,
+  nombre, RFC o UUID.
+
+## F01V · Cifras de aceptación obtenidas (laboratorio MX-01)
+- Antes de validar: **Clientes 0.00 · Ventas 0.00 · IVA no cobrado 0.00**, 1 póliza (AP-00). Preparar no cambia la balanza.
+- Después de validar sólo V-001: **105 = 12,000.00 · 401 = 10,344.83 · 209 = 1,655.17**; 2 pólizas (AP-00 + D-01);
+  D-01 «V-001 Operadora SASB (PPD)», fecha económica 02/12/2026; diario 42,000.00 = 42,000.00; balanza
+  42,000.00 = 42,000.00; 208 (IVA cobrado) = 0.00.
+- Segunda carga: «V-001: duplicado, 0 efectos.»; siguen 2 pólizas y las mismas tres cifras.
+- **H-66:** 10 propuestas preparadas no cambian la balanza; validar una la cambia por una sola póliza.
+- Rechazos: **C12** «La propuesta v2 difiere de la que viste (v1). Recarga.» · **C05** «V-001 ya tiene provisión:
+  D-01.» · **C03** desde la bandeja · **ING-RFC** con el XML de otra empresa.
+
+## F01V · Pruebas nuevas (27, en `libro/tests/`)
+| Archivo | Pruebas | Qué cubre |
+|---|---|---|
+| `test_primera_factura.py` | 23 | Fixture y lector (XML ilegible, DTD, versión, sin timbre); cifras antes y después; duplicado; regresión MX-01; H-66; no existe «validar todas»; doble clic; C12, C05 y C03; ING-RFC; aislamiento entre empresas; recibidos sin propuesta; RFC nuevo → confirmar → v2; ventas por tasa y PUE; función sin cuenta → «por clasificar»; USD y retenciones pendientes; permisos; barreras de la base; cuentas de función en pantalla; documento de otro periodo |
+| `test_primera_factura_tx.py` | 4 | Cinco cargas simultáneas del mismo XML → un documento; cuatro facturas del mismo RFC nuevo → un expediente; seis validaciones simultáneas → una póliza; respaldo y restauración con documentos, propuestas y sus disparadores |
+
+## F01V · Lo que quedó fuera y por qué
+- **Francisco no valida en la demo.** `francisco` es socio y la biblia le da sólo consulta; los seis pasos de §16.3
+  se recorren como `aux_norte` (o `contador`). `make demo-f01v` deja la propuesta lista para ese recorrido.
+- **Sello y estado en el SAT:** no se verifica el sello digital ni se consulta al SAT (no se custodian credenciales,
+  DEC-03). El estado nace «vigente»; la cancelación posterior llega con los metadatos de F02.
+- **Facturas recibidas, egresos (notas), pagos (REP), nómina y traslados:** se registran con su original pero sin
+  propuesta; cada una dice por qué (compras y gastos: F03; notas y REP: F02/F03A).
+- **Ventas en moneda extranjera** (F04FX) **y con retenciones o IEPS** (F03): la propuesta se prepara pero queda
+  «requiere dato» y no se puede validar.
+- **Estados «en revisión» y «devuelta», Editar y Aclaración:** los botones están apagados; llegan con F03.
+- **Carga por lote (ZIP), metadatos y cobertura por día:** F02.
+- **RFC sintéticos de terceros** que no están en la lista de RFC de prueba de empresas: Operadora SASB
+  `OSA190312AB1` y Servicios Regio `SRE170605KL9` (inventados para el laboratorio).
+- **Cuentas de función:** la plantilla propone 401-01 (16 %), 401-04 (0 %), 401-07 (exento) y 209-01; el contador
+  debe confirmarlas por empresa.
+
+## Notas para F02
+- El lote debe llamar a `ingesta.registrar_cfdi(nombre, contenido, contenedor=<original del ZIP>)` por cada XML, cada
+  uno en su propia transacción: ya es idempotente por `(uuid, rol)` y aísla con código lo que no entra.
+- `documento_fiscal.relacionados` ya guarda `{cfdi: [...], pagos: [...]}` (CfdiRelacionados y Pagos 2.0) para
+  construir `documento_relacion` sin volver a leer el XML.
+- `documento_fiscal_hechos` sólo deja cambiar `tercero_id`: la cancelación posterior necesita permitir `estado_sat`
+  (vigente → cancelado, sin regreso) en la migración `0004`. `preparacion.preparar()` ya detiene la propuesta de un
+  documento cancelado.

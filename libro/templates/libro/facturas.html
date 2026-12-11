@@ -1,0 +1,19 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Facturas{% endblock %}{% block m_fac %}on{% endblock %}{% block contenido %}
+<div class="kick">M04 · Documentos fiscales · {{ empresa.rfc }} · {{ ctx.periodo }}</div><h1>Facturas</h1>
+{% if puede_subir %}<form method="post" enctype="multipart/form-data" class="inline" id="carga">{% csrf_token %}
+<input type="file" name="archivo" accept=".xml" multiple required> <button class="p">Cargar XML</button>
+<span class="small">CFDI 4.0 descargado del SAT fuera de la aplicación (DEC-03). El original se guarda con su huella y no se edita.</span></form>{% endif %}
+<form method="get" class="inline" style="margin-top:8px"><select name="sentido"><option value="">Emitidos y recibidos</option><option value="emitido"{% if sentido == "emitido" %} selected{% endif %}>Emitidos</option><option value="recibido"{% if sentido == "recibido" %} selected{% endif %}>Recibidos</option></select> <button>Filtrar</button></form>
+<table><thead><tr><th>Doc.</th><th>Sentido</th><th>Tipo</th><th>Fecha</th><th>Tercero</th><th>Método</th><th class="r">Total</th><th>SAT</th><th>Propuesta y póliza</th></tr></thead>
+{% for d in docs %}<tr><td class="pf" title="UUID {{ d.uuid }}">{{ d.referencia }}<div class="small mono">{{ d.uuid_corto }}</div></td><td>{{ d.rol|capfirst }}</td><td>{{ d.tipo_nombre }}</td><td>{{ d.fecha_emision|date:"d/m/Y" }}</td>
+<td>{% if d.tercero %}<a href="{% url 'libro:tercero' empresa.rfc ctx.periodo d.tercero_id %}">{{ d.tercero.nombre }}</a>{% if d.tercero.estado == "propuesto" %} <span class="st rev">! Propuesto</span>{% endif %}{% else %}{{ d.contraparte_nombre|default:"—" }}{% endif %}<div class="small mono">{{ d.contraparte_rfc }}</div></td>
+<td>{{ d.metodo_pago|default:"—" }}</td><td class="r mono">{{ d.total|dinero }}{% if d.moneda != empresa.moneda_registro %} <span class="dim">{{ d.moneda }}</span>{% endif %}</td>
+<td>{% if d.estado_sat == "vigente" %}<span class="st ok">✓ Vigente</span>{% else %}<span class="st blq">✕ Cancelado</span>{% endif %}</td>
+<td>{% if d.propuesta %}{% if d.propuesta.estado == "validada" %}<span class="st ok">✓ Validada</span> <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo d.propuesta.poliza_id %}">{{ d.propuesta.poliza.folio }}</a>{% elif d.propuesta.pendiente %}<a href="{% url 'libro:bandeja' empresa.rfc ctx.periodo %}?p={{ d.propuesta.id }}"><span class="st blq">✕ Requiere dato</span></a>{% else %}<a href="{% url 'libro:bandeja' empresa.rfc ctx.periodo %}?p={{ d.propuesta.id }}"><span class="st rev">! Por validar</span></a>{% endif %}{% else %}<span class="small">Sin propuesta. {{ d.sin_propuesta }}</span>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="9"><b>Sin datos:</b> no se ha cargado ningún CFDI {% if sentido %}{{ sentido }} {% endif %}con fecha de {{ ctx.periodo }}. Esto no significa que no haya habido operaciones.{% if fuera %} Hay {{ fuera }} comprobante{{ fuera|pluralize }} en otros periodos.{% endif %}</td></tr>{% endfor %}</table>
+{% if ultima %}<p class="small">Última carga: {{ ultima.registrado_en|date:"d/m H:i" }} por {{ ultima.registrado_por }}. Cada comprobante se registra una sola vez por UUID: volver a cargarlo responde «duplicado, 0 efectos».</p>{% endif %}
+{% if rechazos %}<h2>Archivos aislados</h2>
+<table><thead><tr><th>Archivo</th><th>Motivo</th><th>Huella</th><th>Cuándo</th></tr></thead>
+{% for r in rechazos %}<tr><td>{{ r.nombre }}</td><td><span class="st blq">✕ {{ r.codigo }}</span> {{ r.mensaje }}</td><td class="mono" title="{{ r.huella }}">{{ r.huella|slice:":12" }}…</td><td>{{ r.registrado_en|date:"d/m H:i" }} · {{ r.registrado_por }}</td></tr>{% endfor %}</table>
+<p class="small">Un archivo aislado no entra al almacén de esta empresa y no genera propuesta: queda su nombre, su huella y el motivo.</p>{% endif %}
+{% endblock %}

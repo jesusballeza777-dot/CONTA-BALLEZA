@@ -23,8 +23,8 @@ from despacho.bitacora import registrar
 from despacho.contexto import actual
 from despacho.permisos import puede
 
-from .models import ControlTercero, Cuenta, EquivalenciaExterna, MapaRubro, MapaVersion, PolizaLinea, Rubro
-from .plantillas import CONTROL_TERCEROS, PLANTILLAS, RUBROS, cuentas_de_plantilla
+from .models import ControlTercero, Cuenta, CuentaFuncion, EquivalenciaExterna, MapaRubro, MapaVersion, PolizaLinea, Rubro
+from .plantillas import CONTROL_TERCEROS, FUNCIONES, PLANTILLAS, RUBROS, cuentas_de_plantilla
 
 MASCARA = re.compile(r"^(\d{3})-(\d{2})-(\d{3})$")
 AGRUPADOR = re.compile(r"^\d{3}(\.\d{2})?$")
@@ -329,7 +329,10 @@ def aplicar_plantilla(nombre="base"):
                                    for f in filas if f["rubro"]])
     for rol, moneda, cuenta, prefijo in CONTROL_TERCEROS:
         ControlTercero.objects.create(rol=rol, moneda=moneda, cuenta_padre_id=cuenta, prefijo=prefijo)
-    registrar("CATALOGO_PLANTILLA", {"plantilla": nombre, "cuentas": len(filas), "mapa_version": 1})
+    ahora = timezone.now()
+    CuentaFuncion.objects.bulk_create([CuentaFuncion(funcion=f, cuenta_id=cta, version=1, fuente=f"Plantilla «{nombre}»",
+                                                     definida_por=ctx.nombre_usuario, definida_en=ahora) for f, cta in FUNCIONES])
+    registrar("CATALOGO_PLANTILLA", {"plantilla": nombre, "cuentas": len(filas), "mapa_version": 1, "funciones": len(FUNCIONES)})
     return len(filas)
 
 

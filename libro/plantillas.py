@@ -133,6 +133,15 @@ CONTROL_TERCEROS = [
     ("socio", "MXN", "205-02-000", "Préstamo de socio"),
 ]
 
+# ── Cuentas de función (F01V · M06): qué cuenta usa la preparación automática. Van a la tabla `cuenta_funcion`
+#    con fuente y versión; el contador las redefine ahí, nunca en el código. La tasa es la del XML (TasaOCuota).
+FUNCIONES = [
+    ("venta.tasa.0.160000", "401-01-000"),
+    ("venta.tasa.0.000000", "401-04-000"),
+    ("venta.exento", "401-07-000"),
+    ("iva.trasladado.no_cobrado", "209-01-000"),
+]
+
 PLANTILLAS = {"base": "Base de servicios y comercio (catálogo del laboratorio, biblia §6.7)"}
 
 

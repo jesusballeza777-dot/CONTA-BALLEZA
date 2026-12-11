@@ -36,6 +36,11 @@ PRIVILEGIOS = {
     # Capa de propuesta: el layout lo preparan importadores y personas (F04).
     "layout_version": "SELECT, INSERT, UPDATE",
     "layout_aplicacion": "SELECT, INSERT",
+    # F01V · M04 documentos y M06 propuestas: los prepara la ingesta; ninguno mueve saldos.
+    "cuenta_funcion": "SELECT, INSERT, UPDATE",
+    "documento_fiscal": "SELECT, INSERT, UPDATE",
+    "ingesta_rechazo": "SELECT, INSERT",
+    "propuesta": "SELECT, INSERT, UPDATE",
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
@@ -50,6 +55,7 @@ PRIVILEGIOS_SERVICIO = {
     "saldo_cuenta": "SELECT, INSERT, UPDATE, DELETE",
     "periodo": "SELECT, INSERT, UPDATE",
     "bitacora": "SELECT, INSERT",
+    "propuesta": "SELECT, UPDATE",          # sólo para marcarla validada junto con su póliza
 }
 
 

@@ -77,6 +77,26 @@ def agregar_rol(tercero, rol, moneda="MXN"):
     return tr
 
 
+def subcuenta_propuesta(rol, moneda="MXN"):
+    """La subcuenta que recibiría el siguiente tercero con ese rol (se muestra antes de confirmar). None si no hay control."""
+    control = ControlTercero.objects.filter(rol=rol, moneda=moneda).first()
+    if control is None:
+        return None
+    try:
+        return _siguiente_subcuenta(Cuenta.objects.get(codigo=control.cuenta_padre_id))
+    except ErrorTercero:
+        return None
+
+
+@transaction.atomic
+def confirmar_tercero(tercero, rol, moneda="MXN"):
+    """Un clic del auxiliar: el tercero propuesto desde un CFDI queda activo con su rol y su subcuenta (M03)."""
+    tr = agregar_rol(tercero, rol, moneda)
+    if tercero.estado == "propuesto":
+        cambiar_estado_tercero(tercero, "activo")
+    return tr
+
+
 @transaction.atomic
 def alta_tercero(*, rfc, nombre, roles=("cliente",), alias=(), residencia="MEX", id_fiscal=None, estado="activo"):
     """Alta de un tercero con sus roles y subcuentas. Un RFC no genérico que ya existe no se duplica."""

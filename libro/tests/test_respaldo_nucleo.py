@@ -7,7 +7,7 @@ from django.db import DatabaseError, connection, transaction
 from django.test import TransactionTestCase
 
 from despacho.contexto import contexto_empresa
-from despacho.esquemas import eliminar_todas_las_estructuras, esquema_al_dia, ident, migrar_empresa
+from despacho.esquemas import archivos_migracion, eliminar_todas_las_estructuras, esquema_al_dia, ident, migrar_empresa
 from despacho.models import MigracionEmpresa
 from despacho.respaldo import respaldar, restaurar, verificar_respaldo
 from libro import consultas
@@ -64,7 +64,8 @@ class RespaldoDelNucleo(Nucleo, TransactionTestCase):
 
     def test_migracion_0002_se_aplica_a_una_empresa_que_venia_de_f00(self):
         """V-32 · Una empresa con sólo 0001_base recibe 0002_nucleo sin perder nada."""
-        self.assertEqual(sorted(MigracionEmpresa.objects.filter(empresa=self.a, estado="ok").values_list("version", flat=True)),
-                         ["0001_base", "0002_nucleo"])
+        aplicadas = sorted(MigracionEmpresa.objects.filter(empresa=self.a, estado="ok").values_list("version", flat=True))
+        self.assertEqual(aplicadas[:2], ["0001_base", "0002_nucleo"])
+        self.assertEqual(aplicadas, [a.stem for a in archivos_migracion()], "Todas las migraciones de empresa, en orden")
         ok, detalle = migrar_empresa(self.a)                                        # repetir no hace nada
         self.assertEqual((ok, detalle), (True, "al día"))

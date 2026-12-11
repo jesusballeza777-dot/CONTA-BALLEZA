@@ -374,3 +374,117 @@ class Aplicacion(models.Model):
         managed = False
         db_table = "aplicacion"
         ordering = ["id"]
+
+
+# ════════════════════════════════════════════════════════════════════ F01V · documento fiscal y propuesta
+class CuentaFuncion(models.Model):
+    """Cuenta que usa la preparación automática para una función contable. La define el contador, con versión."""
+    funcion = models.TextField(primary_key=True)
+    cuenta = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta")
+    version = models.IntegerField(default=1)
+    fuente = models.TextField()
+    definida_por = models.TextField()
+    definida_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "cuenta_funcion"
+        ordering = ["funcion"]
+
+
+class DocumentoFiscal(models.Model):
+    """Un CFDI registrado una sola vez por (uuid, rol). Se inserta con SQL para conservar la hora tal como viene."""
+    uuid = models.UUIDField()
+    rol = models.TextField()                       # emitido | recibido
+    tipo = models.TextField()                      # I | E | P | T | N
+    version = models.TextField()
+    serie = models.TextField(default="")
+    folio = models.TextField(default="")
+    referencia = models.TextField()
+    fecha_emision = models.DateTimeField()         # columna sin zona: hora local del lugar de expedición
+    fecha_timbrado = models.DateTimeField(null=True)
+    fecha_economica = models.DateField()
+    emisor_rfc = models.TextField()
+    emisor_nombre = models.TextField(default="")
+    receptor_rfc = models.TextField()
+    receptor_nombre = models.TextField(default="")
+    uso_cfdi = models.TextField(default="")
+    metodo_pago = models.TextField(null=True)
+    forma_pago = models.TextField(default="")
+    moneda = models.CharField(max_length=3)
+    tipo_cambio = models.DecimalField(max_digits=18, decimal_places=6, null=True)
+    subtotal = models.DecimalField(max_digits=18, decimal_places=2)
+    descuento = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=18, decimal_places=2)
+    iva_trasladado = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    iva_retenido = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    isr_retenido = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    impuestos = models.JSONField(default=dict)
+    conceptos = models.JSONField(default=list)
+    relacionados = models.JSONField(default=list)
+    estado_sat = models.TextField(default="vigente")
+    tercero = models.ForeignKey(Tercero, on_delete=models.DO_NOTHING, null=True, related_name="documentos_fiscales")
+    fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING)
+    registrado_por = models.TextField()
+    registrado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "documento_fiscal"
+        ordering = ["fecha_emision", "id"]
+
+    @property
+    def contraparte_nombre(self):
+        return self.receptor_nombre if self.rol == "emitido" else self.emisor_nombre
+
+    @property
+    def contraparte_rfc(self):
+        return self.receptor_rfc if self.rol == "emitido" else self.emisor_rfc
+
+    @property
+    def uuid_corto(self):
+        return "…" + str(self.uuid)[-4:].upper()
+
+
+class IngestaRechazo(models.Model):
+    nombre = models.TextField()
+    huella = models.CharField(max_length=64)
+    codigo = models.TextField()
+    mensaje = models.TextField()
+    contenedor = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, null=True)
+    registrado_por = models.TextField()
+    registrado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "ingesta_rechazo"
+        ordering = ["-id"]
+
+
+class Propuesta(models.Model):
+    """Borrador de póliza con la huella de lo que se muestra (C12). No mueve saldos: lo hace contabilizar()."""
+    documento = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, null=True, related_name="propuestas")
+    evento_tipo = models.TextField()
+    evento_origen = models.TextField()
+    version = models.IntegerField(default=1)
+    clave_idem = models.TextField()
+    hash = models.CharField(max_length=64)
+    contenido = models.JSONField()
+    regla_version = models.TextField()
+    referencia = models.TextField()
+    fecha = models.DateField()
+    total = models.DecimalField(max_digits=18, decimal_places=2)
+    estado = models.TextField(default="preparada")
+    pendiente = models.TextField(default="")
+    error = models.TextField(default="")
+    motivo = models.TextField(default="")
+    poliza = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, null=True, related_name="propuestas")
+    preparada_por = models.TextField()
+    preparada_en = models.DateTimeField(auto_now_add=True)
+    decidida_por = models.TextField(null=True)
+    decidida_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "propuesta"
+        ordering = ["fecha", "id"]

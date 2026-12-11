@@ -5,7 +5,8 @@
 <nav class="menu">
 <a href="{% url 'libro:inicio' empresa.rfc ctx.periodo %}" class="{% block m_inicio %}{% endblock %}">Inicio</a>
 <a href="{% url 'libro:originales' empresa.rfc ctx.periodo %}" class="{% block m_orig %}{% endblock %}">Originales</a>
-<span class="off" title="F02">Facturas</span>
+<a href="{% url 'libro:facturas' empresa.rfc ctx.periodo %}" class="{% block m_fac %}{% endblock %}">Facturas</a>
+<a href="{% url 'libro:bandeja' empresa.rfc ctx.periodo %}" class="{% block m_ban %}{% endblock %}">Por validar</a>
 <a href="{% url 'libro:polizas' empresa.rfc ctx.periodo %}" class="{% block m_pol %}{% endblock %}">Pólizas</a>
 <span class="off" title="F04">Bancos</span>
 <a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=cliente" class="{% block m_cli %}{% endblock %}">Clientes</a>

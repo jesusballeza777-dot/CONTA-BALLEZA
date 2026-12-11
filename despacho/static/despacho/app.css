@@ -42,3 +42,6 @@ dl.ficha{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:
 .acciones{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
 details.panel{background:#fff;border:1px solid var(--rule);border-radius:8px;padding:8px 12px;margin:8px 0}details.panel summary{cursor:pointer;font-weight:700;color:var(--head)}
 input[type=number],textarea{padding:6px 8px;border:1px solid #9fb9b2;border-radius:5px;font-size:13px}
+/* F01V · bandeja «Por validar» (B-16) */
+.cols.bandeja{grid-template-columns:minmax(300px,5fr) 7fr}@media(max-width:900px){.cols.bandeja{grid-template-columns:1fr}}
+#bandeja tr.sel td{background:var(--box);font-weight:600}.box.ok{border-left:3px solid #1b7a3a;background:#e9f6ec}

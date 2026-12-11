@@ -1,13 +1,14 @@
 """F00.4 · Almacén de originales: archivo inmutable direccionado por su huella SHA-256 (M04, M18)."""
 import hashlib
 import os
+import secrets
 from pathlib import Path
 
 from django.conf import settings
 from django.db import transaction
 
 from despacho.bitacora import registrar
-from despacho.contexto import actual, cache_delete
+from despacho.contexto import actual, cache_delete, candado
 
 from .models import FuenteArchivo
 
@@ -29,20 +30,21 @@ def guardar_original(nombre, contenido: bytes, origen="carga"):
         raise ValueError("El archivo excede 50 MB.")
     nombre = os.path.basename(nombre or "sin_nombre")[:200]
     huella = hashlib.sha256(contenido).hexdigest()
-    existente = FuenteArchivo.objects.filter(huella=huella).first()
-    if existente:
-        registrar("ORIGINAL_DUPLICADO", {"nombre": nombre, "huella": huella, "registro": existente.id})
-        return existente, False
-
-    relativa = f"{huella[:2]}/{huella}"
-    destino = ruta_absoluta(ctx.empresa, relativa)
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    if not destino.exists():
-        tmp = destino.with_suffix(".tmp")
-        tmp.write_bytes(contenido)
-        os.chmod(tmp, 0o444)
-        os.replace(tmp, destino)
     with transaction.atomic():
+        candado(f"original|{huella}")                # dos cargas simultáneas del mismo archivo: una registra, la otra lo reconoce
+        existente = FuenteArchivo.objects.filter(huella=huella).first()
+        if existente:
+            registrar("ORIGINAL_DUPLICADO", {"nombre": nombre, "huella": huella, "registro": existente.id})
+            return existente, False
+
+        relativa = f"{huella[:2]}/{huella}"
+        destino = ruta_absoluta(ctx.empresa, relativa)
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        if not destino.exists():
+            tmp = destino.with_name(f"{huella}.{secrets.token_hex(6)}.tmp")
+            tmp.write_bytes(contenido)
+            os.chmod(tmp, 0o444)
+            os.replace(tmp, destino)
         fa = FuenteArchivo.objects.create(huella=huella, nombre=nombre, tipo=TIPOS.get(Path(nombre).suffix.lower(), "otro"),
                                           tamano=len(contenido), ruta=relativa, origen=origen, recibido_por=ctx.nombre_usuario)
         registrar("ORIGINAL_REGISTRADO", {"id": fa.id, "nombre": nombre, "huella": huella, "tamano": len(contenido)})

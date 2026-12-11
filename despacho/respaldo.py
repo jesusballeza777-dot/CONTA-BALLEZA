@@ -26,7 +26,9 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           # F01 · catálogo, terceros, diario y submayor mínimo
           "rubro", "cuenta", "equivalencia_externa", "mapa_version", "mapa_rubro", "tercero", "tercero_rol", "tercero_alias",
           "control_tercero", "evento_economico", "folio_consecutivo", "saldo_cuenta", "documento_cartera", "layout_version",
-          "layout_aplicacion", "aplicacion"]
+          "layout_aplicacion", "aplicacion",
+          # F01V · documentos fiscales y propuestas
+          "cuenta_funcion", "documento_fiscal", "ingesta_rechazo", "propuesta"]
 
 
 class RespaldoInvalido(Exception):

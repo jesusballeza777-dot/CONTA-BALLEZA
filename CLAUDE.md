@@ -58,6 +58,7 @@ make setup        # dependencias, base de datos y migraciones
 make test         # todas las pruebas (despacho + libro)
 make demo-f00     # demostración de la fase F00 (reinicia los datos de demo)
 make demo-f01     # demostración de la fase F01 (reinicia los datos de demo)
+make demo-f01v    # demostración de la fase F01V: deja V-001 por validar en la bandeja
 make run          # servidor en http://127.0.0.1:8000
 python manage.py migrar_empresas            # migra el esquema de cada empresa
 python manage.py respaldar_empresa <RFC>    # respaldo de un RFC
@@ -71,7 +72,9 @@ python manage.py restaurar_empresa <archivo>
   bitácora del despacho, creación de esquemas, contexto, respaldo, tareas.
 - `libro/` lo que vive en el esquema de cada empresa (modelos `managed=False`)
   y sus pantallas. `libro/contabilidad.py` contiene `contabilizar()`, el único
-  escritor del diario; `catalogo.py`, `terceros.py` y `consultas.py` lo rodean. Las tablas se crean con SQL versionado en
+  escritor del diario; `catalogo.py`, `terceros.py` y `consultas.py` lo rodean. `cfdi.py` lee el XML, `ingesta.py` lo
+  registra (control de RFC y UUID), `preparacion.py` arma la propuesta y `views_documentos.py` trae Facturas y la
+  bandeja «Por validar»; `sintetico.py` genera CFDI sintéticos para pruebas y demos. Las tablas se crean con SQL versionado en
   `despacho/sql/empresa/NNNN_*.sql`, aplicado empresa por empresa.
 - `docs/fases/` una ficha por fase con su prompt. `docs/fases/ESTADO.md`
   registra qué fase está terminada y con qué evidencia.

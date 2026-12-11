@@ -19,7 +19,7 @@ from django.views.decorators.http import require_GET, require_POST
 from despacho.bitacora import registrar
 from despacho.permisos import puede, requiere
 
-from . import catalogo, consultas
+from . import catalogo, consultas, preparacion
 from . import terceros as svc_terceros
 from .contabilidad import (NOMBRES_TIPO, PREFIJOS, RESERVADOS, TC_FUENTES, Rechazo, canonica, contabilizar, huella_propuesta,
                            proponer_contrapartida)
@@ -69,6 +69,15 @@ def cuentas(request, rfc, periodo):
             elif accion == "aprobar_mapa":
                 v = catalogo.aprobar_mapa()
                 messages.success(request, f"Mapa de rubros v{v.version} aprobado.")
+            elif accion == "funcion":
+                f = preparacion.definir_funcion(P.get("funcion"), P.get("cuenta"), P.get("fuente"))
+                messages.success(request, f"{preparacion.nombre_funcion(f.funcion)}: {f.cuenta_id} (v{f.version}). "
+                                          f"Las propuestas sin validar se prepararon de nuevo.")
+            elif accion == "funciones_plantilla":
+                faltantes = preparacion.funciones_de_plantilla_faltantes()
+                for funcion, cuenta_ in faltantes:
+                    preparacion.definir_funcion(funcion, cuenta_, "Plantilla «base»")
+                messages.success(request, f"{len(faltantes)} cuentas de función tomadas de la plantilla.")
             else:
                 return HttpResponseBadRequest("Acción no reconocida.")
         except catalogo.ErrorCatalogo as e:
@@ -89,7 +98,9 @@ def cuentas(request, rfc, periodo):
         rubros_b3=Rubro.objects.filter(presentacion="B3"), rubros_2028=Rubro.objects.filter(presentacion="B3_2028"),
         tipos=catalogo.TIPOS, naturalezas=catalogo.NATURALEZAS, clases_flujo=catalogo.CLASES_FLUJO,
         puede_crear=puede(ctx.rol, "crear_cuenta"), puede_mantener=puede(ctx.rol, "mantener_catalogo"),
-        puede_aprobar=puede(ctx.rol, "aprobar_mapa")))
+        puede_aprobar=puede(ctx.rol, "aprobar_mapa"),
+        funciones=[dict(f=f, nombre=preparacion.nombre_funcion(f.funcion)) for f in preparacion.funciones().values()],
+        funciones_faltantes=preparacion.funciones_de_plantilla_faltantes()))
 
 
 @requiere("ver")
@@ -205,12 +216,14 @@ def tercero(request, rfc, periodo, tercero_id):
             elif accion == "rol":
                 r = svc_terceros.agregar_rol(t, P.get("rol"))
                 messages.success(request, f"Rol {r.rol} con subcuenta {r.subcuenta_id}.")
+                preparacion.actualizar_del_tercero(t)
             elif accion == "renombrar":
                 svc_terceros.renombrar_tercero(t, P.get("nombre"))
                 messages.success(request, "Razón social actualizada; la anterior queda en el historial.")
             elif accion == "estado":
                 svc_terceros.cambiar_estado_tercero(t, P.get("estado"))
                 messages.success(request, "Estado actualizado.")
+                preparacion.actualizar_del_tercero(t)
             else:
                 return HttpResponseBadRequest("Acción no reconocida.")
         except svc_terceros.ErrorTercero as e:

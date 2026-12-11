@@ -88,6 +88,15 @@ def como_servicio_contable():
 
 
 # ---- Caché con llave por empresa (V-42) --------------------------------------------------------------
+def candado(nombre):
+    """Candado de la transacción en curso, propio de la empresa del contexto: serializa a quien pida el mismo nombre.
+
+    Se suelta solo al terminar la transacción. Úsalo dentro de `transaction.atomic()`.
+    """
+    with connection.cursor() as c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"{actual().empresa.esquema}|{nombre}"])
+
+
 def clave_cache(nombre):
     ctx = actual()
     return f"empresa:{ctx.empresa.rfc}:{nombre}"
