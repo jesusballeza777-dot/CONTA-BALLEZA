@@ -52,4 +52,14 @@ un recibido de 2,320.00. Los archivos de la jornada quedan en `almacen/demo_f02/
 V-004 en «Por validar», sube `metadatos_emitidos_2026-12-01_09_corte2.txt` como emitidos del 01 al 09/12 y entra como
 `contador` a Hallazgos. En Windows sin `make`: `set DESPACHO_HOY=2026-12-10` antes de `python manage.py runserver`.
 
+**Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
+`DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los
+respaldos van firmados con `RESPALDO_LLAVE` (o la llave del sistema): guarda esa llave aparte, porque `restaurar_empresa`
+rechaza un respaldo sin firma o alterado (`--aceptar-sin-firma` acepta uno anterior a la firma, bajo tu responsabilidad).
+Las demostraciones se niegan a reiniciar una base que tenga empresas con RFC que no son de prueba.
+
+**Metadatos del SAT:** se declaran sólo días terminados (hasta el día anterior a la fecha operativa) y rangos de hasta 366
+días. Si se cargó un rango equivocado, el contador lo anula en Facturas → «Metadatos recibidos» con un motivo; la carga
+queda a la vista como anulada y la cobertura se recalcula.
+
 Terceros incluidos: `despacho/static/despacho/htmx.min.js` (htmx 2.0.4, licencia 0BSD, ver `htmx.LICENSE.txt`). Dependencias de Python en `requirements.txt` (Django, psycopg, openpyxl, defusedxml).

@@ -11,6 +11,7 @@ import hashlib
 from dataclasses import dataclass
 
 from django.db import connection, transaction
+from django.db.models import F, Q
 from psycopg.types.json import Jsonb
 
 from despacho.bitacora import registrar
@@ -19,7 +20,7 @@ from despacho.permisos import puede
 
 from . import cancelaciones, cobertura, preparacion, relaciones
 from .cfdi import Cfdi, ErrorCfdi, leer_cfdi
-from .models import CfdiMetadato, DocumentoFiscal, DocumentoRecarga, IngestaRechazo, Tercero
+from .models import CfdiMetadato, DocumentoFiscal, DocumentoRecarga, Hallazgo, IngestaRechazo, Tercero
 from .originales import guardar_original
 from .terceros import alta_tercero, es_generico
 
@@ -90,6 +91,37 @@ _INSERTA = """
     RETURNING id"""
 
 
+# Campos que una persona compara cuando llegan dos XML distintos con el mismo UUID.
+_COMPARADOS = (("total", "Total"), ("subtotal", "Subtotal"), ("descuento", "Descuento"), ("iva_trasladado", "IVA trasladado"),
+               ("moneda", "Moneda"), ("metodo_pago", "Método de pago"), ("receptor_rfc", "RFC del receptor"),
+               ("emisor_rfc", "RFC del emisor"), ("tipo", "Tipo de comprobante"))
+
+
+def _hallazgo_por_contenido_distinto(existente, cfdi, nombre, contenido, huella):
+    """Mismo UUID, otro contenido: se conserva el primero, se guarda el segundo como original y una persona decide.
+
+    Un UUID timbrado no cambia de contenido; si llegan dos versiones, una está alterada o dañada. Callarlo sería
+    conservar la primera sin que nadie sepa que existe otra (regla 7).
+    """
+    fuente, _ = guardar_original(nombre, contenido, origen="cfdi_distinto")
+    difs = {}
+    for campo, etiqueta in _COMPARADOS:
+        antes, ahora = getattr(existente, campo), getattr(cfdi, campo)
+        if str(antes if antes is not None else "") != str(ahora if ahora is not None else ""):
+            difs[etiqueta] = [str(antes), str(ahora)]
+    if existente.fecha_emision != cfdi.fecha:
+        difs["Fecha de emisión"] = [existente.fecha_emision.isoformat(), cfdi.fecha.isoformat()]
+    Hallazgo.objects.get_or_create(
+        clave=f"CFDI-DIFERENTE|{existente.uuid}|{existente.rol}|{huella}",
+        defaults=dict(tipo="CFDI-DIFERENTE", severidad="alta" if difs else "baja", documento=existente, creado_por=actual().nombre_usuario,
+                      titulo=f"{existente.referencia}: llegó otro XML con el mismo UUID y contenido distinto",
+                      detalle={"uuid": str(existente.uuid), "rol": existente.rol, "referencia": existente.referencia,
+                               "huella_registrada": existente.fuente.huella, "huella_nueva": huella, "original_nuevo": fuente.id,
+                               "archivo": nombre, "diferencias": difs,
+                               "accion": "Se conserva el primer XML. Compara ambos originales y pide el comprobante correcto "
+                                         "al emisor o descárgalo de nuevo del SAT."}))
+
+
 def registrar_cfdi(nombre, contenido: bytes, contenedor=None, preparar=True, lote=None, cubrir=True):
     """Registra UN comprobante en la empresa del contexto. Devuelve `Resultado`; nunca lanza por el contenido del XML.
 
@@ -104,9 +136,11 @@ def registrar_cfdi(nombre, contenido: bytes, contenedor=None, preparar=True, lot
         return _aislar(nombre, contenido, e.codigo, e.mensaje, contenedor, lote)
     rol = rol_del_rfc(cfdi, ctx.rfc)
     if rol is None:
+        # El motivo no copia el RFC, el nombre ni el folio de terceros ajenos: el expediente de una empresa no guarda datos
+        # de otra (DEC-19). Quedan el nombre del archivo, su huella y los últimos cuatro caracteres del UUID.
         return _aislar(nombre, contenido, "ING-RFC",
-                       f"El XML {cfdi.referencia} (UUID …{str(cfdi.uuid)[-4:].upper()}) es de {cfdi.emisor_rfc} para {cfdi.receptor_rfc}: "
-                       f"no pertenece a {ctx.rfc}.", contenedor, lote)
+                       f"El XML (UUID …{str(cfdi.uuid)[-4:].upper()}) no es de {ctx.rfc} ni para {ctx.rfc}: no pertenece a esta empresa.",
+                       contenedor, lote)
 
     with transaction.atomic():
         candado(f"cfdi|{cfdi.uuid}|{rol}")           # cargas simultáneas del mismo comprobante: una registra, las demás lo reconocen
@@ -131,7 +165,8 @@ def registrar_cfdi(nombre, contenido: bytes, contenedor=None, preparar=True, lot
             relaciones.registrar_relaciones(doc)
             relaciones.vincular_pendientes(doc)
             # F02.4 · si los metadatos ya lo reportan cancelado, nace cancelado y sin propuesta.
-            meta = CfdiMetadato.objects.filter(uuid=cfdi.uuid, sentido=rol, estatus="cancelado").first()
+            meta = CfdiMetadato.objects.filter(uuid=cfdi.uuid, estatus="cancelado").filter(
+                Q(sentido=rol) | Q(emisor_rfc=F("receptor_rfc"))).first()
             if meta is not None:
                 cancelaciones.aplicar_cancelacion(doc, meta.fecha_cancelacion, meta.cancelacion_carga)
                 doc.refresh_from_db()
@@ -146,7 +181,10 @@ def registrar_cfdi(nombre, contenido: bytes, contenedor=None, preparar=True, lot
                                         registrado_por=ctx.nombre_usuario)
         registrar("CFDI_DUPLICADO", {"documento": existente.id, "uuid": str(cfdi.uuid), "rol": rol, "referencia": existente.referencia,
                                      "huella": huella, "difiere_del_original": difiere, "lote": lote.id if lote else None})
+        if difiere:
+            _hallazgo_por_contenido_distinto(existente, cfdi, nombre, contenido, huella)
         if cubrir:
             cobertura.actualizar(existente.fecha_economica, existente.fecha_economica)
     return Resultado("duplicado", nombre, documento=existente,
-                     mensaje=("El archivo no es idéntico al original registrado: se conserva el primero." if difiere else ""))
+                     mensaje=("El archivo no es idéntico al original registrado: se conserva el primero y se abrió un hallazgo "
+                              "para que una persona compare ambos." if difiere else ""))

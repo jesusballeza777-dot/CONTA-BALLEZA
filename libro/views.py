@@ -14,7 +14,7 @@ from despacho.permisos import PERMISOS, puede, requiere
 from despacho.servicios import perfil_en
 
 from .models import Bitacora, FuenteArchivo, Periodo, Sucursal
-from .originales import guardar_original
+from .originales import celda_csv, guardar_original, leer_carga
 
 
 def _periodo_actual():
@@ -57,7 +57,11 @@ def originales(request, rfc, periodo):
             return render(request, "despacho/sin_permiso.html", {"permiso": "subir originales"}, status=403)
         archivos = request.FILES.getlist("archivo")
         for f in archivos:
-            fa, nuevo = guardar_original(f.name, f.read())
+            contenido = leer_carga(f)
+            if contenido is None:
+                messages.error(request, f"{f.name}: excede 50 MB y no se cargó.")
+                continue
+            fa, nuevo = guardar_original(f.name, contenido)
             if nuevo:
                 messages.success(request, f"{fa.nombre} registrado · huella {fa.huella[:12]}…")
             else:
@@ -87,7 +91,7 @@ def exportar_originales(request, rfc, periodo):
     w.writerow(["id", "nombre", "tipo", "tamano", "huella", "recibido_por", "recibido_en"])
     n = 0
     for f in filas.order_by("id"):
-        w.writerow([f.id, f.nombre, f.tipo, f.tamano, f.huella, f.recibido_por, timezone.localtime(f.recibido_en).isoformat()])
+        w.writerow([f.id, celda_csv(f.nombre), f.tipo, f.tamano, f.huella, f.recibido_por, timezone.localtime(f.recibido_en).isoformat()])
         n += 1
     registrar("EXPORTACION", {"reporte": "originales", "filtros": {"q": q}, "renglones": n})
     resp = HttpResponse(buf.getvalue().encode("utf-8-sig"), content_type="text/csv; charset=utf-8")

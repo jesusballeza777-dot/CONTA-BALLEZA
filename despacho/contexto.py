@@ -82,6 +82,8 @@ def como_servicio_contable():
     with transaction.atomic():
         with connection.cursor() as c:
             c.execute(f"SET LOCAL ROLE {svc}")
+            # Orden único de candados: quien escribe lo publicado toma primero la cadena de la bitácora de la empresa.
+            c.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema() || 'bitacora'))")
         yield ctx
         with connection.cursor() as c:
             c.execute(f"SET LOCAL ROLE {web}")
@@ -91,9 +93,11 @@ def como_servicio_contable():
 def candado(nombre):
     """Candado de la transacción en curso, propio de la empresa del contexto: serializa a quien pida el mismo nombre.
 
-    Se suelta solo al terminar la transacción. Úsalo dentro de `transaction.atomic()`.
+    Se suelta solo al terminar la transacción. Úsalo dentro de `transaction.atomic()`. Antes toma el candado de la
+    cadena de la bitácora (el mismo de `bitacora.reservar_cadena`): así todos los candados se piden en el mismo orden.
     """
     with connection.cursor() as c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema() || 'bitacora'))")
         c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"{actual().empresa.esquema}|{nombre}"])
 
 

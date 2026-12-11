@@ -3,6 +3,7 @@
 Cada registro guarda la huella del anterior; alterar o borrar uno rompe la cadena desde ese punto.
 Un disparador impide UPDATE y DELETE. `verificar_cadena` recalcula todo y dice dónde se rompió.
 """
+import functools
 import hashlib
 import json
 from datetime import timezone as tz
@@ -41,6 +42,27 @@ def _registrar(tabla, evento, detalle, usuario, rol):
                 "VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s) RETURNING id",
                 [momento, usuario, rol or "", evento, json.dumps(detalle, ensure_ascii=False), prev, h])
             return c.fetchone()[0]
+
+
+def reservar_cadena():
+    """Toma, antes que cualquier otro candado, el de la cadena de la empresa en contexto.
+
+    Toda transacción que escribe en una empresa termina registrando en su bitácora. Si cada una toma primero este
+    candado, ninguna espera a otra con candados cruzados (validar ↔ preparar ↔ cancelar): las escrituras de una
+    empresa se atienden una tras otra y las de empresas distintas no se estorban. Se suelta al terminar la transacción.
+    """
+    with connection.cursor() as c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema() || %s))", ["bitacora"])
+
+
+def transaccion_empresa(funcion):
+    """Decorador: una transacción de escritura de la empresa en contexto, con la cadena reservada desde el principio."""
+    @functools.wraps(funcion)
+    def envoltura(*args, **kwargs):
+        with transaction.atomic():
+            reservar_cadena()
+            return funcion(*args, **kwargs)
+    return envoltura
 
 
 def registrar(evento, detalle=None, usuario=None, rol=None):

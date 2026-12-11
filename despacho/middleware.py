@@ -10,7 +10,8 @@ from .esquemas import esquema_al_dia, normalizar_rfc
 from .models import Empresa
 from .permisos import entrada_permitida, rol_vigente
 
-PATRON = re.compile(r"^/e/(?P<rfc>[^/]+)/(?:(?P<periodo>\d{4}-\d{2})/)?")
+PATRON = re.compile(r"^/e/(?P<rfc>[^/]+)/(?:(?P<segundo>[^/]+)/)?")
+PERIODO = re.compile(r"\d{4}-(0[1-9]|1[0-2])\Z")
 
 
 def no_existe(request):
@@ -39,11 +40,14 @@ class EmpresaMiddleware:
         if not esquema_al_dia(empresa):
             return render(request, "despacho/mantenimiento.html", {"empresa": empresa}, status=503)
 
-        with contexto_empresa(empresa, request.user, rol, m["periodo"]) as ctx:
+        periodo = m["segundo"]
+        if periodo is not None and not PERIODO.match(periodo):
+            return no_existe(request)                      # /e/<RFC>/<algo>/…: sólo existe con un periodo AAAA-MM
+        with contexto_empresa(empresa, request.user, rol, periodo) as ctx:
             request.contexto = ctx
-            if m["periodo"]:
+            if periodo:
                 from libro.models import Periodo
-                if not Periodo.objects.filter(anio_mes=m["periodo"]).exists():
+                if not Periodo.objects.filter(anio_mes=periodo).exists():
                     return no_existe(request)
             respuesta = self.get_response(request)
             if getattr(respuesta, "streaming", False):

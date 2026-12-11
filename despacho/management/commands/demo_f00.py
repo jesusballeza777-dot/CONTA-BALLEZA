@@ -1,13 +1,11 @@
 """make demo-f00 · Recorre la fase F00 de punta a punta con datos sintéticos e imprime ✓ o ✗ por comprobación."""
 import os
 import re
-import shutil
 from datetime import date
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.db import IntegrityError, connection, transaction
 from django.db.utils import DatabaseError
@@ -15,7 +13,7 @@ from django.test import Client
 
 from despacho import bitacora as bit
 from despacho.contexto import contexto_empresa
-from despacho.esquemas import eliminar_todas_las_estructuras, esquema_al_dia, ident
+from despacho.esquemas import reiniciar_datos_de_demostracion, esquema_al_dia, ident
 from despacho.models import BitacoraDespacho, Empresa, PerfilUsuario
 from despacho.respaldo import respaldar, restaurar, verificar_respaldo
 from despacho.servicios import confirmar_perfil, crear_empresa, nueva_vigencia_perfil, perfil_en, revocar
@@ -52,10 +50,7 @@ class Command(BaseCommand):
         U = get_user_model()
 
         self.titulo("0 · Reinicio de los datos de demostración")
-        eliminar_todas_las_estructuras()
-        call_command("flush", interactive=False, verbosity=0)
-        for d in (settings.ORIGINALES_DIR, settings.RESPALDOS_DIR):
-            shutil.rmtree(d, ignore_errors=True)
+        reiniciar_datos_de_demostracion()
         self.stdout.write("  Base, esquemas de empresa, roles y archivos de demo eliminados.")
 
         self.titulo("1 · Usuarios (F00.2)")

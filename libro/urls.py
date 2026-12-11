@@ -14,6 +14,7 @@ urlpatterns = [
     path("<str:periodo>/facturas/", d.facturas, name="facturas"),
     path("<str:periodo>/facturas/<int:documento_id>/", d.factura, name="factura"),
     path("<str:periodo>/hallazgos/", d.hallazgos, name="hallazgos"),
+    path("<str:periodo>/facturas/metadatos/<int:carga_id>/anular/", d.metadatos_anular, name="metadatos_anular"),
     path("<str:periodo>/bandeja/", d.bandeja, name="bandeja"),
     path("<str:periodo>/bandeja/validar/", d.bandeja_validar, name="bandeja_validar"),
     path("<str:periodo>/bandeja/confirmar-tercero/", d.bandeja_confirmar_tercero, name="bandeja_confirmar_tercero"),

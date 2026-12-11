@@ -8,8 +8,13 @@ from django.utils import timezone
 
 from .models import Empresa, MigracionEmpresa
 
-RFC_RE = re.compile(r"^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$")
-_IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+RFC_RE = re.compile(r"^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}\Z")
+_IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}\Z")
+# RFC sintéticos de las demostraciones y pruebas (CLAUDE.md). Una base con cualquier otra empresa no se reinicia.
+RFC_DE_PRUEBA = frozenset({"SNO2001019X1", "MIC180522AB3", "RCN1905153K7", "TEC2103087Q2"})
+# Lo único del esquema común que se lee con el rol de una empresa: su propia asignación y estado, y el calendario.
+TABLAS_COMUNES_LEGIBLES = ("despacho_empresa", "despacho_asignacion", "despacho_perfilusuario", "despacho_diainhabil",
+                           "despacho_migracionempresa")
 
 # Privilegios del rol web de cada empresa por tabla. Sin DELETE en ninguna; lo que no aparece es sólo lectura.
 # Originales y bitácora: sólo se agregan. El diario y sus efectos (póliza, líneas, eventos, aplicaciones,
@@ -45,7 +50,7 @@ PRIVILEGIOS = {
     "ingesta_lote": "SELECT, INSERT, UPDATE",
     "ingesta_lote_item": "SELECT, INSERT",
     "documento_recarga": "SELECT, INSERT",
-    "metadato_carga": "SELECT, INSERT",
+    "metadato_carga": "SELECT, INSERT, UPDATE",        # UPDATE sólo anula (lo vigila su disparador)
     "cfdi_metadato": "SELECT, INSERT, UPDATE",
     "documento_relacion": "SELECT, INSERT, UPDATE",
     "hallazgo": "SELECT, INSERT, UPDATE",
@@ -121,10 +126,13 @@ def asegurar_rol_comun():
             c.execute(f"CREATE ROLE {ident(rol)} NOLOGIN")
         c.execute(f"GRANT {ident(rol)} TO CURRENT_USER")
         c.execute(f"GRANT USAGE ON SCHEMA public TO {ident(rol)}")
-        c.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {ident(rol)}")
-        c.execute("SELECT to_regclass('public.django_session') IS NOT NULL")
-        if c.fetchone()[0]:
-            c.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON public.django_session TO {ident(rol)}")
+        # Mínimo privilegio: ni usuarios, ni sesiones, ni la bitácora del despacho se leen con el rol de una empresa.
+        c.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {ident(rol)}")
+        c.execute(f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {ident(rol)}")
+        for tabla in TABLAS_COMUNES_LEGIBLES:
+            c.execute("SELECT to_regclass(%s) IS NOT NULL", [f"public.{tabla}"])
+            if c.fetchone()[0]:
+                c.execute(f"GRANT SELECT ON public.{ident(tabla)} TO {ident(rol)}")
     return rol
 
 
@@ -151,9 +159,16 @@ def otorgar_privilegios(empresa):
         for rol, privilegios in ((web, PRIVILEGIOS), (svc, PRIVILEGIOS_SERVICIO)):
             c.execute(f"GRANT USAGE ON SCHEMA {ident(esq)} TO {ident(rol)}")
             c.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA {ident(esq)} FROM {ident(rol)}")
+            c.execute(f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA {ident(esq)} FROM {ident(rol)}")
             for t in tablas:
                 c.execute(f"GRANT {privilegios.get(t, 'SELECT')} ON {ident(esq)}.{ident(t)} TO {ident(rol)}")
-            c.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {ident(esq)} TO {ident(rol)}")
+                if "INSERT" in privilegios.get(t, ""):
+                    # La secuencia sólo se usa donde el rol inserta: nadie más consume consecutivos de otra tabla.
+                    c.execute("SELECT pg_get_serial_sequence(%s, a.attname) FROM pg_attribute a WHERE a.attrelid = %s::regclass "
+                              "AND a.attnum > 0 AND NOT a.attisdropped", [f"{esq}.{t}", f"{esq}.{t}"])
+                    for (seq,) in c.fetchall():
+                        if seq:
+                            c.execute(f"GRANT USAGE, SELECT ON SEQUENCE {seq} TO {ident(rol)}")
 
 
 def revocar_privilegios(empresa, esquema):
@@ -182,20 +197,23 @@ def migrar_empresa(empresa, estricto=False):
         try:
             with transaction.atomic():
                 with connection.cursor() as c:
-                    try:
-                        c.execute(f"SET search_path TO {ident(empresa.esquema)}")
-                        c.execute(archivo.read_text(encoding="utf8"))
-                    finally:
-                        c.execute("SET search_path TO public")
+                    # Dos procesos migrando la misma empresa se atienden uno tras otro; el segundo ya la encuentra aplicada.
+                    c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"migracion|{empresa.esquema}"])
+                    if MigracionEmpresa.objects.filter(empresa=empresa, version=version, estado="ok").exists():
+                        continue
+                    c.execute(f"SET LOCAL search_path TO {ident(empresa.esquema)}")     # termina con la transacción, falle o no
+                    c.execute(archivo.read_text(encoding="utf8"))
+                    c.execute("SET LOCAL search_path TO public")
                 MigracionEmpresa.objects.update_or_create(
                     empresa=empresa, version=version,
                     defaults=dict(estado="ok", detalle="", aplicada_en=timezone.now()))
         except Exception as exc:  # se registra y se sigue con la siguiente empresa
             if estricto:
                 raise
-            MigracionEmpresa.objects.update_or_create(
-                empresa=empresa, version=version,
-                defaults=dict(estado="error", detalle=str(exc)[:1000], aplicada_en=timezone.now()))
+            if not MigracionEmpresa.objects.filter(empresa=empresa, version=version, estado="ok").exists():   # un «ok» no se degrada
+                MigracionEmpresa.objects.update_or_create(
+                    empresa=empresa, version=version,
+                    defaults=dict(estado="error", detalle=str(exc)[:1000], aplicada_en=timezone.now()))
             return False, f"{version}: {exc}"
     otorgar_privilegios(empresa)
     return True, "al día"
@@ -227,13 +245,31 @@ def eliminar_estructura(empresa_o_esquema):
                 c.execute(f"DROP ROLE {ident(rol)}")
 
 
+class BaseConDatosReales(RuntimeError):
+    pass
+
+
+def exigir_base_de_demostracion():
+    """Las demostraciones borran todo. Sólo corren en la base de pruebas o si no hay más que empresas sintéticas."""
+    import os
+    if connection.settings_dict["NAME"].startswith("test_") or os.environ.get("DESPACHO_DEMO_FORZAR") == "1":
+        return
+    ajenas = sorted(set(Empresa.objects.values_list("rfc", flat=True)) - RFC_DE_PRUEBA)
+    if ajenas:
+        raise BaseConDatosReales(
+            f"Esta base tiene empresas que no son de demostración ({', '.join(ajenas[:5])}): la demostración borraría sus datos y no "
+            "se ejecuta aquí. Usa otra base (variable DB_NAME).")
+
+
 def eliminar_todas_las_estructuras():
-    """Sólo para demostración y pruebas: borra todos los esquemas e_* y roles de empresa de esta base."""
+    """Sólo para demostración y pruebas: borra todos los esquemas e_* y sus roles de empresa en esta base."""
+    exigir_base_de_demostracion()
     with connection.cursor() as c:
         c.execute("SELECT nspname FROM pg_namespace WHERE nspname LIKE 'e\\_%'")
         esquemas = [r[0] for r in c.fetchall()]
-        c.execute("SELECT rolname FROM pg_roles WHERE rolname LIKE %s AND rolname <> %s",
-                  [f"r\\_{_base_bd()}\\_%", rol_comun()])
+        # Sólo los roles de esos esquemas (web y servicio): un patrón por nombre de base alcanzaría los de otra base parecida.
+        posibles = [f"r_{_base_bd()}_{e.split('_previo_')[0][2:]}{sufijo}" for e in esquemas for sufijo in ("", "_svc")]
+        c.execute("SELECT rolname FROM pg_roles WHERE rolname = ANY(%s)", [posibles])
         roles = [r[0] for r in c.fetchall()]
         for e in esquemas:
             c.execute(f"DROP SCHEMA IF EXISTS {ident(e)} CASCADE")
@@ -241,3 +277,19 @@ def eliminar_todas_las_estructuras():
             c.execute(f"DROP OWNED BY {ident(r)}")
             c.execute(f"DROP ROLE {ident(r)}")
     return esquemas, roles
+
+
+def reiniciar_datos_de_demostracion():
+    """Lo que hace cada `make demo-*` antes de empezar: deja la base vacía. Nunca toca una base con empresas reales."""
+    import shutil
+    from django.core.management import call_command
+    exigir_base_de_demostracion()
+    eliminar_todas_las_estructuras()
+    call_command("flush", interactive=False, verbosity=0)
+    shutil.rmtree(settings.ORIGINALES_DIR, ignore_errors=True)
+    # De los respaldos sólo se quitan los de las empresas sintéticas: un respaldo ajeno no se borra jamás.
+    carpeta = Path(settings.RESPALDOS_DIR)
+    if carpeta.is_dir():
+        for rfc in RFC_DE_PRUEBA:
+            for archivo in carpeta.glob(f"respaldo_{rfc}_*.tar.gz"):
+                archivo.unlink()

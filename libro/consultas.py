@@ -49,9 +49,18 @@ def _clave_nivel(nivel):
 
 # ── Diario ──────────────────────────────────────────────────────────────────────────────────────────────
 def diario(periodo, tipo=None, q=None):
-    """Pólizas del periodo con sus líneas. Incluye la apertura fechada el último día del mes anterior."""
+    """Pólizas del periodo con sus líneas.
+
+    El primer periodo de trabajo muestra también la apertura fechada el último día del mes anterior (los saldos con que
+    se recibe la empresa), siempre que ese mes no tenga ninguna otra póliza. Una apertura fechada dentro de un mes con
+    operaciones pertenece sólo a ese mes: no se repite en el diario del siguiente.
+    """
     ini, _ = limites(periodo)
-    qs = Poliza.objects.filter(Q(periodo=periodo) | Q(tipo="apertura", periodo=periodo_anterior(periodo)))
+    filtro = Q(periodo=periodo)
+    anterior = periodo_anterior(periodo)
+    if not Poliza.objects.filter(periodo=anterior).exclude(tipo="apertura").exists():
+        filtro |= Q(tipo="apertura", periodo=anterior, fecha_economica=limites(anterior)[1])
+    qs = Poliza.objects.filter(filtro)
     if tipo:
         qs = qs.filter(tipo=tipo)
     if q:

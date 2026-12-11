@@ -5,9 +5,10 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect, render
 from django.utils import timezone
 
+from .bitacora import registrar_despacho
 from .models import Asignacion, Empresa
 from .permisos import rol_vigente
 from .servicios import REGIMENES, ErrorAlta, confirmar_perfil, crear_empresa
@@ -33,7 +34,7 @@ class NuevaEmpresaForm(forms.Form):
     regimen = forms.ChoiceField(label="Régimen", choices=REGIMENES)
     vigente_desde = forms.DateField(label="Inicio de la contabilidad en el sistema", initial=date(date.today().year, 1, 1),
                                     widget=forms.DateInput(attrs={"type": "date"}))
-    moneda = forms.ChoiceField(label="Moneda de registro", choices=[("MXN", "MXN · Peso mexicano"), ("USD", "USD · Dólar")])
+    moneda = forms.ChoiceField(label="Moneda de registro", choices=[("MXN", "MXN · Peso mexicano")])
     sucursales = forms.CharField(label="Sucursales (CÓDIGO:Nombre, separadas por coma)", initial="MTZ:Matriz", max_length=300)
     contador = forms.ModelChoiceField(label="Contador responsable", queryset=get_user_model().objects.none())
     auxiliares = forms.ModelMultipleChoiceField(label="Auxiliares", queryset=get_user_model().objects.none(), required=False,
@@ -78,8 +79,10 @@ def nueva_empresa(request):
 
 @login_required
 def confirmar(request, rfc):
-    empresa = get_object_or_404(Empresa, rfc=rfc.upper())
-    if request.method != "POST" or rol_vigente(request.user, empresa) != "contador":
+    empresa = Empresa.objects.filter(rfc=rfc.upper()).first()
+    if empresa is None or request.method != "POST" or rol_vigente(request.user, empresa) != "contador":
+        # Misma respuesta para «no existe» y «no es tuya»: no se enumeran los RFC del despacho.
+        registrar_despacho("ACCESO_DENEGADO", {"rfc_solicitado": rfc.upper()[:20], "ruta": request.path}, usuario=request.user.username)
         return render(request, "despacho/no_existe.html", status=404)
     try:
         confirmar_perfil(empresa, request.user)

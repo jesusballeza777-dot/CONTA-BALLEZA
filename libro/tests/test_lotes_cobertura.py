@@ -176,7 +176,9 @@ class Lotes(Nucleo, TestCase):
             self.assertEqual((r.estado, r.lote.total, r.lote.nuevos, r.lote.rechazados), ("completo", 6, 5, 1))
             item = IngestaLoteItem.objects.get(resultado="rechazado")
             self.assertEqual((item.orden, item.nombre, item.codigo, item.documento_id), (3, "C-999.xml", "ING-RFC", None))
-            self.assertIn(f"es de {prov[0]} para {MIC}: no pertenece a {RCN}.", item.mensaje)
+            self.assertIn(f"no es de {RCN} ni para {RCN}: no pertenece a esta empresa.", item.mensaje)
+            self.assertNotIn(prov[0], item.mensaje, "Auditoría: el motivo no copia el RFC de terceros ajenos al expediente de esta empresa")
+            self.assertNotIn(MIC, item.mensaje)
             self.assertEqual(IngestaRechazo.objects.get().lote_id, r.lote.id)
             self.assertFalse(DocumentoFiscal.objects.filter(uuid=uuid_sintetico("F2/ajeno")).exists())
             self.assertEqual(Propuesta.objects.count(), 0)
@@ -350,7 +352,7 @@ class Lotes(Nucleo, TestCase):
         ajena = fila_metadatos(xml_cfdi(uuid=uuid_sintetico("meta/ajena"), emisor=(MIC, NOMBRES[MIC]), receptor=COMERCIAL_DEL_VALLE,
                                         fecha="2026-12-07T10:00:00", conceptos=[concepto("x", "10.00")]))
         casos = [
-            ("ING-RFC", metadatos_sat(e7, extra=[ajena]), "emitido", d7, d7, f"Estos metadatos no pertenecen a {SNO}."),
+            ("ING-RFC", metadatos_sat(e7, extra=[ajena]), "emitido", d7, d7, "Estos metadatos no pertenecen a esta empresa."),
             ("ING-SENTIDO", metadatos_sat(r7), "emitido", d7, d7, "es recibido y declaraste metadatos de emitidos"),
             ("ING-RANGO", metadatos_sat(e7), "emitido", date(2026, 12, 8), D9, "fuera del rango declarado (08/12/2026 a 09/12/2026)"),
             ("ING-RANGO", metadatos_sat(e7), "emitido", D9, d7, "desde ≤ hasta"),
@@ -510,7 +512,8 @@ class Lotes(Nucleo, TestCase):
             e, r = cobertura.avance(hoy=date(2026, 12, 10))                   # antes del inicio no se espera nada
             self.assertEqual((e.esperada, e.continua, e.al_dia, r.al_dia), (None, None, True, True))
             e, r = cobertura.avance(hoy=date(2027, 1, 5))
-            self.assertEqual((e.esperada, e.continua, e.hueco.fecha, e.hueco.nombre), (date(2027, 1, 4), date(2027, 1, 3), date(2027, 1, 4), "Sin datos"),
-                             "01/01 es feriado y 02–03 fin de semana (nada que esperar): el primer hueco es el lunes 04/01")
+            self.assertEqual((e.esperada, e.continua, e.hueco.fecha, e.hueco.nombre, e.hueco.con_metadatos),
+                             (date(2027, 1, 4), None, date(2027, 1, 1), "Día inhábil", False),
+                             "Auditoría: un feriado sin metadatos no prueba nada; la continuidad empieza cuando los metadatos lo cubren")
         with self.ctx():
             self.assertEqual(cobertura.inicio_operacion(), date(2026, 1, 1))

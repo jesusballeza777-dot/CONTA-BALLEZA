@@ -19,7 +19,7 @@ import unicodedata
 from django.db import connection, transaction
 from django.utils import timezone
 
-from despacho.bitacora import registrar
+from despacho.bitacora import registrar, reservar_cadena, transaccion_empresa
 from despacho.contexto import actual
 from despacho.permisos import puede
 
@@ -157,7 +157,7 @@ def _validar_rubros(rubro_b3, rubro_b3_2028):
         raise ErrorCatalogo("CAT-MAPA", f"«{rubro_b3_2028}» no es un rubro de la nueva NIF B-3 (2028).")
 
 
-@transaction.atomic
+@transaccion_empresa
 def asignar_rubro(codigo, rubro_b3, rubro_b3_2028, motivo="Cambio de rubro"):
     """El contador asigna el rubro en ambas presentaciones. Si el mapa vigente ya está aprobado se abre otra versión."""
     _exigir("mantener_catalogo", "CAT-MAPA", "El mapa de rubros lo mantiene el contador.")
@@ -177,7 +177,7 @@ def asignar_rubro(codigo, rubro_b3, rubro_b3_2028, motivo="Cambio de rubro"):
     return v
 
 
-@transaction.atomic
+@transaccion_empresa
 def aprobar_mapa():
     """M02 · El contador aprueba la versión en borrador: Borrador → Aprobado vN; la anterior queda Sustituida."""
     _exigir("aprobar_mapa", "CAT-MAPA", "El mapa de rubros lo aprueba el contador.")
@@ -204,7 +204,7 @@ def tiene_movimientos(codigo):
     return PolizaLinea.objects.filter(cuenta_id=codigo).exists()
 
 
-@transaction.atomic
+@transaccion_empresa
 def crear_cuenta(*, codigo, nombre, tipo=None, naturaleza=None, agrupador_sat=None, clase_flujo=None, afectable=True,
                  moneda=None, rubro_b3=None, rubro_b3_2028=None, _plantilla=False):
     """Alta de una cuenta con las siete reglas. Devuelve la cuenta creada."""
@@ -276,7 +276,7 @@ def crear_cuenta(*, codigo, nombre, tipo=None, naturaleza=None, agrupador_sat=No
     return cuenta
 
 
-@transaction.atomic
+@transaccion_empresa
 def renombrar_cuenta(codigo, nombre):
     _exigir("mantener_catalogo", "CAT-7", "El catálogo lo mantiene el contador.")
     cuenta = Cuenta.objects.select_for_update().get(codigo=codigo)
@@ -291,11 +291,11 @@ def renombrar_cuenta(codigo, nombre):
     registrar("CUENTA_RENOMBRADA", {"codigo": codigo, "antes": anterior, "despues": nombre})
 
 
-@transaction.atomic
+@transaccion_empresa
 def cambiar_estado_cuenta(codigo, activa):
     """CAT-5 · Una cuenta nunca se borra: Activa ⇄ Inactiva. Una inactiva no recibe pólizas (C06)."""
     _exigir("mantener_catalogo", "CAT-5", "Sólo el contador inactiva o reactiva cuentas.")
-    cuenta = Cuenta.objects.select_for_update().get(codigo=codigo)
+    Cuenta.objects.select_for_update().get(codigo=codigo)       # candado de renglón
     if not activa and Cuenta.objects.filter(padre_id=codigo, estado="activa").exists():
         raise ErrorCatalogo("CAT-5", f"{codigo} tiene subcuentas activas: inactívalas primero.")
     Cuenta.objects.filter(codigo=codigo).update(estado="activa" if activa else "inactiva")
@@ -308,7 +308,7 @@ def borrar_cuenta(codigo):
 
 
 # ── Plantilla e importación ─────────────────────────────────────────────────────────────────────────────
-@transaction.atomic
+@transaccion_empresa
 def aplicar_plantilla(nombre="base"):
     """El contador elige la plantilla. Crea rubros, cuentas, mapa v1 (en borrador) y cuentas de control de terceros."""
     _exigir("mantener_catalogo", "CAT-7", "La plantilla del catálogo la elige el contador.")
@@ -416,6 +416,7 @@ def importar_contpaqi(nombre, contenido):
     for _, codigo, f in sorted(preparadas, key=lambda x: (x[0], x[1])):
         try:
             with transaction.atomic():
+                reservar_cadena()
                 tipo, naturaleza = _tipo_contpaqi(f.get("tipo", ""))
                 agrupador = f.get("agrupador", "")
                 if not AGRUPADOR.match(agrupador):

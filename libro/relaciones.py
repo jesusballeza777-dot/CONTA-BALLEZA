@@ -4,10 +4,9 @@ Una relación es lo que un comprobante dice de otro. Se registra al llegar el co
 destino todavía no está, queda «pendiente de vinculación» y se vincula cuando llega, aunque sea en otra carga.
 Un REP no genera póliza: confirma el efecto fiscal de una aplicación (biblia §5.5). Aquí sólo se enlaza.
 """
-from django.db import transaction
 from django.utils import timezone
 
-from despacho.bitacora import registrar
+from despacho.bitacora import registrar, transaccion_empresa
 from despacho.contexto import candado
 
 from .cfdi import NOMBRES_RELACION, RELACIONES
@@ -32,7 +31,7 @@ def _declaradas(doc):
     return out
 
 
-@transaction.atomic
+@transaccion_empresa
 def registrar_relaciones(doc):
     """Crea las relaciones que declara `doc`. Idempotente. Devuelve (vinculadas, pendientes)."""
     vinculadas = pendientes = 0
@@ -54,7 +53,7 @@ def registrar_relaciones(doc):
     return vinculadas, pendientes
 
 
-@transaction.atomic
+@transaccion_empresa
 def vincular_pendientes(doc):
     """Al llegar `doc`, vincula las relaciones que lo esperaban (el REP o la nota llegaron antes). Devuelve cuántas."""
     candado(f"relacion|{doc.uuid}|{doc.rol}")

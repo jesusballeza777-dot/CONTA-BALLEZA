@@ -23,7 +23,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.db import connection
 
-from despacho.bitacora import registrar
+from despacho.bitacora import registrar, reservar_cadena
 from despacho.contexto import actual, como_servicio_contable
 from despacho.esquemas import RFC_RE
 from despacho.models import Empresa
@@ -44,6 +44,10 @@ NOMBRES_TIPO = {"diario": "Diario", "ingreso": "Ingreso", "egreso": "Egreso", "a
 RESERVADOS = ("ajuste", "valuacion", "cierre")          # C12 · los valida el contador
 FECHA_AL_CIERRE = ("valuacion", "cierre")               # C04 · regla de fecha del tipo: último día del periodo
 TC_FUENTES = ("FIX", "banco", "pactado")                # RQ-35
+PROPUESTAS_VIVAS = ("preparada", "en_revision", "devuelta")
+# Un importe se escribe con punto decimal; la coma sólo se admite como separador de miles bien puesto (1,500.50).
+NUMERO_RE = re.compile(r"^[+-]?([0-9]{1,3}(,[0-9]{3})+|[0-9]+)(\.[0-9]+)?$|^[+-]?\.[0-9]+$")       # sólo dígitos 0-9
+TOPE = Decimal("100000000000000")                       # 10^14: cabe holgado en NUMERIC(18,2) y NUMERIC(18,6)
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
          "noviembre", "diciembre")
 
@@ -62,6 +66,7 @@ class Resultado:
     poliza_id: int
     nuevo: bool          # False = la clave ya existía: mismo folio, 0 efectos
     ejercicio: int
+    identica: bool = True   # False = la clave ya existía y lo enviado ahora NO es lo que se publicó (no se registró)
 
 
 # ── Formato ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -101,16 +106,33 @@ def propuesta(tipo, fecha, concepto, evento, lineas, evidencia="", **extra):
     return d
 
 
+def _decimal_estricto(v):
+    """Decimal exacto de lo que escribió la persona, o None si no es un número escrito de forma inequívoca.
+
+    «1500,50» no es 150050: la coma sólo vale como separador de miles (1,500.50). Sin notación científica.
+    """
+    if isinstance(v, bool) or isinstance(v, float):
+        return None
+    if isinstance(v, int):
+        return Decimal(v)
+    if isinstance(v, Decimal):
+        return v if v.is_finite() else None
+    texto = str(v).strip()
+    if not NUMERO_RE.match(texto):
+        return None
+    try:
+        return Decimal(texto.replace(",", ""))
+    except InvalidOperation:
+        return None
+
+
 def _canon_importe(v):
     if v is None or v == "":
         return None
     if isinstance(v, float):
         return f"float:{v!r}"
-    try:
-        d = Decimal(str(v).replace(",", "").strip())
-    except InvalidOperation:
-        return str(v)
-    if not d.is_finite():
+    d = _decimal_estricto(v)
+    if d is None or abs(d) >= TOPE:
         return str(v)
     return f"{d:.2f}" if d == d.quantize(CENT) else format(d.normalize(), "f")
 
@@ -178,12 +200,11 @@ def _importe(v, donde, decimales=2, codigo="C07"):
         return CERO
     if isinstance(v, (float, bool)):
         raise Rechazo(codigo, f"Importe no decimal en {donde}: {v!r}. Los importes se capturan como decimales exactos.", accion)
-    try:
-        d = Decimal(str(v).replace(",", "").strip())
-    except InvalidOperation:
-        raise Rechazo(codigo, f"Importe ilegible en {donde}: «{v}».", accion)
-    if not d.is_finite():
-        raise Rechazo(codigo, f"Importe ilegible en {donde}: «{v}».", accion)
+    d = _decimal_estricto(v)
+    if d is None:
+        raise Rechazo(codigo, f"Importe ilegible en {donde}: «{str(v)[:40]}». Escríbelo con punto decimal, por ejemplo 1500.50.", accion)
+    if abs(d) >= TOPE:
+        raise Rechazo(codigo, f"El importe de {donde} es demasiado grande para registrarse.", accion)
     if d != d.quantize(Decimal(1).scaleb(-decimales)):
         raise Rechazo(codigo, f"El importe {d} de {donde} tiene más de {decimales} decimales.", accion)
     if d < 0:
@@ -245,14 +266,19 @@ def contabilizar(p, *, clave_idem, huella_vista, rfc_ruta, periodo=None):
         raise Rechazo("C02", "La clave pertenece a otra empresa.", "Recarga la pantalla de esta empresa y vuelve a validar.")
 
     with como_servicio_contable():
+        # Orden único de candados: primero la cadena de la bitácora, después la clave, el periodo y las partidas.
+        reservar_cadena()
         with connection.cursor() as c:
             # Dos envíos con la misma clave se atienden uno tras otro.
             c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"{empresa.esquema}|idem|{clave}"])
         # ── C02 (segunda parte) · si ya existe, devuelve el mismo folio sin efecto ───────────────────────
         existente = Poliza.objects.filter(clave_idem=clave).first()
         if existente is not None:
-            registrar("POLIZA_REPETIDA", {"clave": clave, "folio": existente.folio, "poliza": existente.id})
-            return Resultado(existente.folio, existente.id, False, existente.ejercicio)
+            # C02 devuelve siempre el folio existente, sin efecto. Si lo enviado ahora no es lo que se publicó, se dice:
+            # responder sólo «ya quedó» haría creer que la póliza distinta se registró (regla 7).
+            identica = existente.huella_propuesta == huella_propuesta(p)
+            registrar("POLIZA_REPETIDA", {"clave": clave, "folio": existente.folio, "poliza": existente.id, "mismo_contenido": identica})
+            return Resultado(existente.folio, existente.id, False, existente.ejercicio, identica)
         return _publicar(p, ctx, rol, clave, huella_vista, periodo)
 
 
@@ -273,9 +299,9 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     # ── Bloqueo del periodo (RQ-40): cierre y validación se serializan por RFC y periodo ─────────────────
     with connection.cursor() as c:
         if apertura_previa:
-            # El mes anterior al inicio sólo existe para recibir la apertura.
-            c.execute("INSERT INTO periodo (anio_mes) VALUES (%s) ON CONFLICT (anio_mes) DO NOTHING", [per])
-        c.execute("SELECT estado FROM periodo WHERE anio_mes = %s FOR UPDATE", [per])
+            # El mes anterior al inicio sólo existe para recibir la apertura: nace marcado y no admite otra póliza.
+            c.execute("INSERT INTO periodo (anio_mes, solo_apertura) VALUES (%s, true) ON CONFLICT (anio_mes) DO NOTHING", [per])
+        c.execute("SELECT estado, solo_apertura FROM periodo WHERE anio_mes = %s FOR UPDATE", [per])
         fila = c.fetchone()
     if fila is None:
         if fuera_del_periodo:
@@ -296,6 +322,10 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                                                                       "valuación, cierre u orden.")
     if fuera_del_periodo:
         raise c04_fuera
+    if fila[1] and tipo != "apertura":
+        raise Rechazo("C04", f"{nombre_periodo(per).capitalize()} es anterior al inicio de la contabilidad: sólo recibe la póliza "
+                             f"de apertura con los saldos iniciales.",
+                      "Fecha la póliza dentro del primer periodo de trabajo; los saldos anteriores entran por la apertura.")
     if tipo in FECHA_AL_CIERRE and fecha != _ultimo_dia(fecha):
         raise Rechazo("C04", f"Una póliza de {NOMBRES_TIPO[tipo].lower()} se fecha el último día del periodo "
                              f"({_ultimo_dia(fecha):%d/%m}), no el {dia}.", "Corrige la fecha.")
@@ -311,6 +341,11 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
             raise Rechazo("C05", f"{ref} ya tiene provisión: {previo.poliza.folio}.", "Abre esa póliza; no se contabiliza dos veces.")
         raise Rechazo("C05", f"{ref} ya está contabilizado ({ev['tipo'].lower()}): {previo.poliza.folio}.",
                       "Abre esa póliza; no se contabiliza dos veces.")
+    ajena = (Propuesta.objects.filter(evento_tipo=ev["tipo"], evento_origen=ev["origen"], estado__in=PROPUESTAS_VIVAS)
+             .exclude(clave_idem=clave).first())
+    if ajena is not None:
+        raise Rechazo("C05", f"{ajena.referencia} ya tiene una propuesta preparada (v{ajena.version}): se valida desde su ficha.",
+                      "Abre «Por validar» y decide ahí esa póliza.")
     if tipo == "apertura":
         otra = Poliza.objects.filter(tipo="apertura", contrapartida__isnull=True, revierte_a__isnull=True).first()
         if otra is not None:
@@ -371,6 +406,10 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         if l["moneda"] not in monedas:
             raise Rechazo("C08", f"La moneda {l['moneda']} de la línea {n} no está dada de alta.", "Elige MXN o USD.")
         orig, tc, fuente = cr.get("importe_original"), cr.get("tipo_cambio"), cr.get("tc_fuente")
+        moneda_cuenta = cuentas[l["cuenta"]].moneda
+        if moneda_cuenta != empresa.moneda_registro and l["moneda"] != moneda_cuenta:
+            raise Rechazo("C08", f"La cuenta {l['cuenta']} se lleva en {moneda_cuenta}: la línea {n} viene en {l['moneda']}.",
+                          f"Captura la línea en {moneda_cuenta} con su importe original y su tipo de cambio.")
         if l["moneda"] == empresa.moneda_registro:
             if orig not in (None, "") or tc not in (None, "") or fuente:
                 raise Rechazo("C08", f"La línea {n} está en {l['moneda']}: no lleva importe original ni tipo de cambio.", "Quítalos.")
@@ -425,6 +464,9 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         if preparada.estado == "obsoleta":
             raise Rechazo("C12", f"La propuesta de {preparada.referencia} está detenida: {preparada.motivo or 'su origen cambió.'}",
                           "Abre el documento y revisa por qué se detuvo.")
+        if preparada.pendiente:
+            raise Rechazo("C12", f"A la propuesta de {preparada.referencia} le falta: {preparada.pendiente}",
+                          "Completa lo que falta; la propuesta se prepara de nuevo y entonces se valida.")
     evidencia = str(p.get("evidencia") or "").strip()
     fuente_id = p.get("fuente_id")
     if fuente_id is not None and not FuenteArchivo.objects.filter(pk=fuente_id).exists():
@@ -433,7 +475,7 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         raise Rechazo("C12", "Falta la evidencia mínima de la póliza.", "Indica el soporte (XML, contrato, estado de cuenta, acta…).")
     if tipo in RESERVADOS and not puede(rol, "contabilizar_reservada"):
         raise Rechazo("C12", f"La póliza de {NOMBRES_TIPO[tipo].lower()} está reservada al contador.", "Pide al contador que la valide.")
-    revierte = _validar_contrapartida(p.get("revierte_a"), lineas, rol)
+    revierte = _validar_contrapartida(p.get("revierte_a"), lineas, rol, fecha)
     if not str(p.get("concepto") or "").strip():
         raise Rechazo("C12", "Falta el concepto de la póliza.", "Describe la operación.")
 
@@ -576,7 +618,11 @@ def _validar_contra_layout(aplicaciones):
 
 
 # ── Contrapartida (A16): lo publicado no se edita; se corrige con una póliza enlazada ───────────────────
-def _validar_contrapartida(revierte_a, lineas, rol):
+def _espejo(cuenta, debe, haber, moneda, original, tc):
+    return (cuenta, f"{debe:.2f}", f"{haber:.2f}", moneda, "" if original is None else f"{original:.2f}", "" if tc is None else f"{tc:.6f}")
+
+
+def _validar_contrapartida(revierte_a, lineas, rol, fecha):
     if revierte_a is None:
         return None
     original = Poliza.objects.filter(pk=revierte_a).first()
@@ -586,11 +632,19 @@ def _validar_contrapartida(revierte_a, lineas, rol):
         raise Rechazo("C12", f"La contrapartida de {original.folio} la aprueba el contador.", "Solicítala al contador.")
     if Poliza.objects.filter(revierte_a=original.id).exists():
         raise Rechazo("C05", f"{original.folio} ya fue revertida.", "Abre su contrapartida en el diario.")
+    if original.revierte_a_id is not None:
+        raise Rechazo("C12", f"{original.folio} es una contrapartida: no se revierte.",
+                      "Si la operación original sí procede, regístrala de nuevo como póliza nueva.")
+    if fecha < original.fecha_economica:
+        raise Rechazo("C04", f"La contrapartida de {original.folio} no puede fecharse antes que ella ({original.fecha_economica:%d/%m/%Y}).",
+                      "Corrige la fecha.")
     if original.documentos.exists() or original.aplicaciones.exists():
         raise Rechazo("C10", f"{original.folio} tiene efectos en cartera: su contrapartida llega con la fase de cartera (F03A).",
                       "Por ahora corrige con una póliza de ajuste del contador.")
-    espejo = sorted((l.cuenta_id, l.haber, l.debe) for l in PolizaLinea.objects.filter(poliza=original))
-    if sorted((l["cuenta"], l["debe"], l["haber"]) for l in lineas) != espejo:
+    # Espejo completo: cuenta, lados invertidos, moneda, importe original y tipo de cambio (misma valuación que la original).
+    espejo = sorted(_espejo(l.cuenta_id, l.haber, l.debe, l.moneda, l.importe_original, l.tipo_cambio)
+                    for l in PolizaLinea.objects.filter(poliza=original))
+    if sorted(_espejo(l["cuenta"], l["debe"], l["haber"], l["moneda"], l["importe_original"], l["tipo_cambio"]) for l in lineas) != espejo:
         raise Rechazo("C12", f"La contrapartida debe ser el espejo exacto de {original.folio}.", "Genera la contrapartida desde la póliza.")
     return original
 

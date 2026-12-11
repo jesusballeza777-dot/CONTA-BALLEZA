@@ -23,7 +23,8 @@ from . import catalogo, consultas, preparacion
 from . import terceros as svc_terceros
 from .contabilidad import (NOMBRES_TIPO, PREFIJOS, RESERVADOS, TC_FUENTES, Rechazo, canonica, contabilizar, huella_propuesta,
                            proponer_contrapartida)
-from .models import Cuenta, MapaVersion, Poliza, PolizaLinea, Rubro, Tercero, TerceroRol
+from .originales import celda_csv, leer_carga
+from .models import Cuenta, Poliza, PolizaLinea, Rubro, Tercero, TerceroRol
 from .views import _base
 
 MONEDA_BASE = "MXN"
@@ -62,7 +63,7 @@ def cuentas(request, rfc, periodo):
                 archivo = request.FILES.get("archivo")
                 if archivo is None:
                     raise catalogo.ErrorCatalogo("CAT-2", "Elige el archivo del catálogo (CSV o Excel).")
-                r = catalogo.importar_contpaqi(archivo.name, archivo.read())
+                r = catalogo.importar_contpaqi(archivo.name, leer_carga(archivo) or b"")
                 messages.success(request, f"{archivo.name}: {len(r['creadas'])} cuentas importadas, {len(r['aisladas'])} filas aisladas.")
                 for fila, codigo, motivo in r["aisladas"][:30]:
                     messages.error(request, f"Fila {fila} · {codigo or '(sin código)'}: {motivo}")
@@ -243,7 +244,7 @@ CLAVES_LINEA = ("cuenta", "debe", "haber", "concepto", "sucursal", "moneda", "im
 
 
 def _importe_texto(v):
-    return re.sub(r"[,\s$]", "", str(v or ""))
+    return re.sub(r"[\s$]", "", str(v or ""))          # la coma no se quita: contabilizar() decide si es un separador de miles válido
 
 
 def _tipos_para(rol):
@@ -385,6 +386,20 @@ def poliza_nueva(request, rfc, periodo):
     return _pantalla_captura(request, p, f"{ctx.rfc}|MANUAL|{uuid.uuid4()}")
 
 
+def _es_captura_propia(p, clave, rfc):
+    """El evento que viaja en la ficha es el que esta pantalla arma: MANUAL, APERTURA o REVERSION, con su clave."""
+    ev, partes = p["evento"], str(clave).split("|")
+    # El RFC dueño de la clave lo comprueba contabilizar() (C02): aquí sólo se mira que el evento sea de esta pantalla.
+    if p.get("revierte_a") is not None:
+        return (ev.get("tipo") == "REVERSION" and str(ev.get("origen")) == str(p["revierte_a"])
+                and partes[1:] == ["REVERSION", str(p["revierte_a"])])
+    if len(partes) != 3 or partes[1] != "MANUAL" or not partes[2]:
+        return False
+    if p.get("tipo") == "apertura":
+        return ev.get("tipo") == "APERTURA"
+    return ev.get("tipo") == "MANUAL" and str(ev.get("origen")) == partes[2]
+
+
 @requiere("contabilizar")
 @require_POST
 def poliza_validar(request, rfc, periodo):
@@ -393,6 +408,11 @@ def poliza_validar(request, rfc, periodo):
     if p is None:
         return HttpResponseBadRequest("Propuesta ilegible.")
     clave = request.POST.get("clave", "")
+    if not _es_captura_propia(p, clave, rfc):
+        # Esta ruta sólo publica capturas manuales, la apertura y contrapartidas. Lo preparado (provisiones, cobros…)
+        # se valida desde su propia ficha: aquí nadie le pone a mano el evento de otro origen.
+        registrar("CONTABILIZAR_DENEGADO", {"motivo": "evento ajeno a la captura manual", "evento": str(p["evento"].get("tipo"))[:40]})
+        return HttpResponseBadRequest("La ficha no corresponde a una captura manual.")
     try:
         r = contabilizar(p, clave_idem=clave, huella_vista=request.POST.get("huella_vista", ""), rfc_ruta=rfc, periodo=periodo)
     except Rechazo as e:
@@ -401,8 +421,11 @@ def poliza_validar(request, rfc, periodo):
         return _pantalla_captura(request, p, clave, rechazo=e, status=422)
     if r.nuevo:
         messages.success(request, f"Póliza {r.folio} publicada.")
-    else:
+    elif r.identica:
         messages.info(request, f"{r.folio}: esta póliza ya estaba publicada; 0 efectos.")
+    else:
+        messages.warning(request, f"{r.folio} ya estaba publicada con esta misma captura; lo que enviaste ahora es distinto y NO se "
+                                  f"registró. Si falta una póliza, captúrala como nueva.")
     return redirect("libro:poliza", rfc=rfc, periodo=periodo, poliza_id=r.poliza_id)
 
 
@@ -489,7 +512,7 @@ def exportar_balanza(request, rfc, periodo):
         w.writerow([f"# {linea}"])
     w.writerow(["cuenta", "nombre", "saldo_inicial", "debe", "haber", "saldo_final"])
     for r in b.renglones:
-        w.writerow([r.corto, r.nombre, r.inicial, r.debe, r.haber, r.final])
+        w.writerow([r.corto, celda_csv(r.nombre), r.inicial, r.debe, r.haber, r.final])
     w.writerow(["TOTALES", "deudor = acreedor", f"{b.inicial_d} = {b.inicial_a}", b.debe, b.haber, f"{b.final_d} = {b.final_a}"])
     registrar("EXPORTACION", {"reporte": "balanza", "filtros": {"periodo": periodo, "nivel": nivel}, "renglones": len(b.renglones)})
     resp = HttpResponse(buf.getvalue().encode("utf-8-sig"), content_type="text/csv; charset=utf-8")

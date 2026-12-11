@@ -5,9 +5,11 @@
 <div style="margin-top:4px">{{ h.titulo }}.</div>
 <dl class="kv">{% if h.documento %}<dt>Comprobante</dt><dd><a href="{% url 'libro:factura' empresa.rfc ctx.periodo h.documento_id %}">{{ h.documento.referencia }}</a> · {{ h.detalle.tercero }} · {{ h.documento.total|dinero }} <span class="small mono">{{ h.detalle.uuid }}</span></dd>{% endif %}
 {% if h.poliza %}<dt>Póliza</dt><dd><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo h.poliza_id %}">{{ h.poliza.folio }}</a> · {{ h.poliza.concepto }}</dd>{% endif %}
-<dt>Periodos afectados</dt><dd>{% for p in h.detalle.periodos_afectados %}<b>{{ p.periodo }}</b> ({{ p.estado }}): {{ p.polizas|join:", " }}{% if not forloop.last %} · {% endif %}{% empty %}—{% endfor %}</dd>
-{% if h.detalle.sustituido_por %}<dt>Sustituido por</dt><dd>{% for s in h.detalle.sustituido_por %}{{ s.referencia }} <span class="small mono">{{ s.uuid }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+{% if h.tipo == "CFDI-DIFERENTE" %}<dt>Diferencias</dt><dd>{% for campo, par in h.detalle.diferencias.items %}<b>{{ campo }}</b>: registrado {{ par.0 }} · archivo nuevo {{ par.1 }}{% if not forloop.last %} · {% endif %}{% empty %}Los datos principales coinciden; cambia otra parte del archivo.{% endfor %}</dd>
+<dt>Originales</dt><dd>registrado <span class="mono" title="{{ h.detalle.huella_registrada }}">{{ h.detalle.huella_registrada|slice:":12" }}…</span> · nuevo «{{ h.detalle.archivo }}» <a href="{% url 'libro:originales' empresa.rfc ctx.periodo %}?q={{ h.detalle.huella_nueva|slice:":16" }}"><span class="mono" title="{{ h.detalle.huella_nueva }}">{{ h.detalle.huella_nueva|slice:":12" }}…</span></a></dd>
+{% else %}<dt>Periodos afectados</dt><dd>{% for p in h.detalle.periodos_afectados %}<b>{{ p.periodo }}</b> ({{ p.estado }}): {{ p.polizas|join:", " }}{% if not forloop.last %} · {% endif %}{% empty %}—{% endfor %}</dd>
+{% if h.sustitutos %}<dt>Sustituido por</dt><dd>{% for s in h.sustitutos %}<a href="{% url 'libro:factura' empresa.rfc ctx.periodo s.id %}">{{ s.referencia }}</a> <span class="small mono">{{ s.uuid }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}{% endif %}
 <dt>Qué sigue</dt><dd>{{ h.detalle.accion }}</dd></dl></div>
-{% empty %}<p>Sin hallazgos: ningún comprobante contabilizado ha sido cancelado en el SAT según los metadatos cargados.</p>{% endfor %}
+{% empty %}<p>Sin hallazgos: ningún comprobante contabilizado ha sido cancelado en el SAT según los metadatos cargados, ni ha llegado un XML distinto con un UUID ya registrado.</p>{% endfor %}
 <p class="small">Confirmar, descartar con motivo o resolver y verificar un hallazgo llega con la vista del contador (F07).</p>
 {% endblock %}

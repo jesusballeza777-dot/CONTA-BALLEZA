@@ -79,7 +79,8 @@ python manage.py restaurar_empresa <archivo>
   los metadatos del SAT, `cobertura.py` cruza ambos por día y sentido, `relaciones.py` enlaza REP, notas y sustituciones y
   `cancelaciones.py` trata la cancelación posterior. `despacho/calendario.py` (días inhábiles) y `despacho/reloj.py` (fecha
   operativa) son comunes. Las tablas se crean con SQL versionado en
-  `despacho/sql/empresa/NNNN_*.sql`, aplicado empresa por empresa.
+  `despacho/sql/empresa/NNNN_*.sql`, aplicado empresa por empresa. Todo servicio que escribe en una empresa usa
+  `despacho.bitacora.transaccion_empresa` (toma primero el candado de la bitácora), nunca `@transaction.atomic`.
 - `docs/fases/` una ficha por fase con su prompt. `docs/fases/ESTADO.md`
   registra qué fase está terminada y con qué evidencia.
 

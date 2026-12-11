@@ -3,10 +3,14 @@
 La ingesta registra y prepara; la bandeja muestra UNA propuesta con su origen (XML), su asiento y su efecto
 esperado, y un solo botón: «Validar esta póliza». No existe «validar todas» (regla 2).
 """
+import re
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db.models import Count
+from django.db.models.functions import TruncMonth
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -20,12 +24,14 @@ from . import cancelaciones, cobertura, consultas, ingesta, lotes, metadatos, pr
 from . import terceros as svc_terceros
 from .cfdi import IMPUESTOS, MAX_XML, TIPOS
 from .contabilidad import NOMBRES_TIPO, Rechazo, contabilizar
-from .models import CfdiMetadato, DocumentoFiscal, DocumentoRelacion, Hallazgo, IngestaRechazo, MetadatoCarga, Periodo, Poliza, Propuesta
+from .models import CfdiMetadato, DocumentoFiscal, DocumentoRelacion, Hallazgo, IngestaRechazo, Periodo, Poliza, Propuesta
 from .originales import MAX_BYTES
 from .views import _base
 from .views_nucleo import _lineas_para_pantalla, _totales
 
 VIVAS = preparacion.VIVAS
+MES_RE = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])\Z")
+POR_PAGINA = 100
 
 
 def _mensaje(request, r):
@@ -48,7 +54,10 @@ def _tasas(doc):
         elif t.get("factor") == "Exento":
             out.append(("IVA exento", None))
         else:
-            out.append((f"IVA {(Decimal(t['tasa']) * 100).normalize():f} %", t.get("importe")))
+            try:
+                out.append((f"IVA {(Decimal(t['tasa']) * 100).normalize():f} %", t.get("importe")))
+            except (InvalidOperation, TypeError, KeyError):
+                out.append(("IVA (tasa no indicada)", t.get("importe")))
     return out
 
 
@@ -104,7 +113,10 @@ def _cargar(request, rfc, periodo):
         destino = _periodo_de(doc.fecha_economica, periodo)
         if prop is not None and prop.estado in VIVAS:
             return redirect(f"/e/{rfc}/{destino}/bandeja/?p={prop.id}")
-        return redirect(f"/e/{rfc}/{destino}/facturas/")
+        # El comprobante se muestra aunque la empresa todavía no tenga abierto el periodo de su fecha: nada queda invisible.
+        if destino == f"{doc.fecha_economica:%Y-%m}":
+            return redirect(f"/e/{rfc}/{destino}/facturas/?dia={doc.fecha_economica.isoformat()}#documentos")
+        return redirect(f"/e/{rfc}/{periodo}/facturas/?mes={doc.fecha_economica:%Y-%m}#documentos")
     return redirect("libro:facturas", rfc=rfc, periodo=periodo)
 
 
@@ -135,20 +147,31 @@ def facturas(request, rfc, periodo):
     sentido = request.GET.get("sentido") if request.GET.get("sentido") in ("emitido", "recibido") else None
     dia = _fecha(request.GET.get("dia"))
     dia = dia if dia and ini <= dia <= fin else None
-    docs = DocumentoFiscal.objects.filter(fecha_economica__range=(dia, dia) if dia else (ini, fin)).select_related("tercero", "fuente")
+    # «?mes=AAAA-MM» lista los comprobantes de otro mes (por ejemplo, uno sin periodo contable abierto) sin salir de la ruta.
+    mes = request.GET.get("mes") if MES_RE.match(request.GET.get("mes") or "") and request.GET.get("mes") != periodo else None
+    rango = consultas.limites(mes) if mes else ((dia, dia) if dia else (ini, fin))
+    docs = DocumentoFiscal.objects.filter(fecha_economica__range=rango).select_related("tercero", "fuente")
     if sentido:
         docs = docs.filter(rol=sentido)
-    docs = _decorar(list(docs))
+    pagina = Paginator(docs, POR_PAGINA).get_page(request.GET.get("pag"))
+    docs = _decorar(list(pagina.object_list))
+    abiertos = set(Periodo.objects.values_list("anio_mes", flat=True))
+    fuera = [dict(periodo=m.strftime("%Y-%m"), n=n, con_periodo=m.strftime("%Y-%m") in abiertos)
+             for m, n in DocumentoFiscal.objects.exclude(fecha_economica__range=(ini, fin))
+             .annotate(m=TruncMonth("fecha_economica")).values("m").annotate(n=Count("id")).order_by("m").values_list("m", "n")]
+    desde_sugerido, hasta_sugerido = cobertura.rango_sugerido(hoy)
     dias = cobertura.mes(periodo, hoy)
     faltan = [m for d in dias for c in (d.emitido, d.recibido) for m in c.faltan]
     sobran = [x for d in dias for c in (d.emitido, d.recibido) for x in c.sobran]
     esperada = calendario.habil_anterior(hoy)
     return render(request, "libro/facturas.html", _base(
-        request, docs=docs, sentido=sentido, dia=dia, dias=dias, faltan=faltan, sobran=sobran, avance=cobertura.avance(hoy), hoy=hoy,
-        sugerido=min(max(esperada, ini), fin), anio_sin_calendario=not calendario.anio_cargado(ini.year),
-        hay_cobertura=any(d.con_datos for d in dias), lotes=lotes.recientes(), cargas=list(MetadatoCarga.objects.select_related("fuente")[:6]),
+        request, docs=docs, pagina=pagina, sentido=sentido, dia=dia, dias=dias, faltan=faltan, sobran=sobran, avance=cobertura.avance(hoy), hoy=hoy,
+        desde_sugerido=desde_sugerido or esperada, hasta_sugerido=hasta_sugerido or esperada,
+        anio_sin_calendario=not calendario.anio_cargado(ini.year),
+        hay_cobertura=any(d.con_datos for d in dias), lotes=lotes.recientes(), cargas=metadatos.cargas_recientes(8),
+        puede_anular=puede(ctx.rol, "anular_metadatos"),
         por_vincular=relaciones.pendientes(), hallazgos=cancelaciones.abiertos().count(),
-        fuera=DocumentoFiscal.objects.exclude(fecha_economica__range=(ini, fin)).count(),
+        fuera=sum(f["n"] for f in fuera), fuera_por_periodo=fuera, mes=mes,
         rechazos=IngestaRechazo.objects.select_related("lote")[:20], ultima=DocumentoFiscal.objects.order_by("-registrado_en").first()))
 
 
@@ -163,7 +186,8 @@ def factura(request, rfc, periodo, documento_id):
     return render(request, "libro/factura.html", _base(
         request, doc=doc, tasas=_tasas(doc), salientes=salientes, entrantes=entrantes, sustitutos=relaciones.sustitutos(doc),
         recargas=list(doc.recargas.all()), hallazgos=list(doc.hallazgos.select_related("poliza")),
-        meta=CfdiMetadato.objects.filter(uuid=doc.uuid, sentido=doc.rol).select_related("carga", "carga__fuente").first(),
+        meta=(CfdiMetadato.objects.filter(uuid=doc.uuid, sentido=doc.rol).select_related("carga", "carga__fuente").first()
+              or CfdiMetadato.objects.filter(uuid=doc.uuid).select_related("carga", "carga__fuente").first()),
         detenidas=list(Propuesta.objects.filter(documento=doc, estado="obsoleta").order_by("-version")[:3]),
         periodo_doc=_periodo_de(doc.fecha_economica, periodo)))
 
@@ -172,7 +196,24 @@ def factura(request, rfc, periodo, documento_id):
 def hallazgos(request, rfc, periodo):
     """Hallazgos abiertos de la empresa. Aquí sólo se consultan; confirmar, descartar o resolver llega con F07 (A08)."""
     lista = list(Hallazgo.objects.select_related("documento", "poliza"))
+    for h in lista:
+        # Lo que sustituye al comprobante se lee al momento: el sustituto puede llegar después de abierto el hallazgo.
+        h.sustitutos = relaciones.sustitutos(h.documento) if h.documento is not None and h.tipo == cancelaciones.TIPO_HALLAZGO else []
     return render(request, "libro/hallazgos.html", _base(request, hallazgos=lista, abiertos=sum(h.estado == "abierto" for h in lista)))
+
+
+@requiere("anular_metadatos")
+@require_POST
+def metadatos_anular(request, rfc, periodo, carga_id):
+    """El contador anula una carga de metadatos cuyo rango se declaró mal. No se borra: deja de contar como cobertura."""
+    try:
+        carga = metadatos.anular_carga(carga_id, request.POST.get("motivo", ""))
+    except metadatos.ErrorMeta as e:
+        messages.error(request, f"{e.codigo} · {e.mensaje}")
+    else:
+        messages.success(request, f"Carga de metadatos del {carga.desde:%d/%m/%Y} al {carga.hasta:%d/%m/%Y} anulada: su rango ya no "
+                                  f"cuenta como cobertura. El archivo y sus renglones se conservan.")
+    return redirect("libro:facturas", rfc=rfc, periodo=periodo)
 
 
 # ════════════════════════════════════════════════════════════════════════════════ M06 · Bandeja

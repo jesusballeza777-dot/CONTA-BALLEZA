@@ -59,7 +59,8 @@ class PantallaB20(Nucleo, TestCase):
         self.assertEqual(fila(t, 5)[-1], "Día inhábil Sábado")
         self.assertEqual(fila(t, 11)[-1], "—")
         self.assertContains(r, 'id="btn_cargar"')
-        self.assertContains(r, 'name="desde" value="2026-12-09"', msg_prefix="Se sugiere el día esperado (D−1 hábil)")
+        self.assertContains(r, 'name="hasta" value="2026-12-09"', msg_prefix="Se sugiere declarar hasta ayer: sólo días terminados")
+        self.assertContains(r, 'name="desde" value="2026-12-01"', msg_prefix="…desde el primer día sin cubrir (aquí, el inicio de la contabilidad)")
         self.assertContains(r, "esperada 09/12 · continua completa —")
 
     def test_cargar_zip_y_metadatos_reproduce_el_prototipo_b20(self):
@@ -117,7 +118,7 @@ class PantallaB20(Nucleo, TestCase):
         self.assertContains(r, "ING-SENTIDO · ")
         r = self.subir(meta=self.p["meta_emitidos"], sentido="emitido", c=cliente(self.aux_b), base=B)
         self.assertContains(r, f"ING-RFC · Renglón 2")
-        self.assertContains(r, f"Estos metadatos no pertenecen a {MIC}.")
+        self.assertContains(r, f"no es de {MIC} ni para {MIC}. Estos metadatos no pertenecen a esta empresa.")
         r = self.subir([("notas.pdf", b"%PDF")])
         self.assertContains(r, "notas.pdf: aquí se cargan XML de CFDI o un ZIP de XML.")
         r = self.subir()

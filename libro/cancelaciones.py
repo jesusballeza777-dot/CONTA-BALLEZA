@@ -4,13 +4,13 @@ La cancelación llega por los metadatos del SAT. El sistema no revierte nada por
 una persona» (biblia §5.5). Si el comprobante todavía no tiene póliza, su propuesta se detiene y ya no se puede
 validar. Si ya la tiene, se abre un hallazgo que enlaza UUID, póliza y periodos afectados.
 """
-from django.db import connection, transaction
+from django.db import connection
 
-from despacho.bitacora import registrar
+from despacho.bitacora import registrar, transaccion_empresa
 from despacho.contexto import actual, candado
 
 from . import preparacion
-from .models import Aplicacion, DocumentoCartera, DocumentoFiscal, EventoEconomico, Hallazgo, Periodo, Poliza
+from .models import Aplicacion, DocumentoCartera, DocumentoFiscal, EventoEconomico, Hallazgo, Periodo
 from .relaciones import sustitutos
 
 TIPO_HALLAZGO = "CFDI-CANCELADO"
@@ -42,7 +42,7 @@ def _periodos_afectados(doc, poliza):
     return [{"periodo": per, "estado": estados.get(per, "sin periodo"), "polizas": sorted(folios)} for per, folios in sorted(por_periodo.items())]
 
 
-@transaction.atomic
+@transaccion_empresa
 def aplicar_cancelacion(doc, fecha_cancelacion=None, carga=None):
     """Registra que el SAT reporta cancelado el comprobante y evalúa su efecto. Idempotente.
 
@@ -62,8 +62,7 @@ def aplicar_cancelacion(doc, fecha_cancelacion=None, carga=None):
     if poliza is None:
         viva = preparacion.propuesta_viva(doc)
         if viva is not None and viva.estado in preparacion.VIVAS:
-            preparacion.detener(viva, f"CFDI cancelado en el SAT el {_fecha(fecha_cancelacion)} ({doc.referencia}).")
-            detenida = True
+            detenida = preparacion.detener(viva, f"CFDI cancelado en el SAT el {_fecha(fecha_cancelacion)} ({doc.referencia}).")
     else:
         periodos = _periodos_afectados(doc, poliza)
         cerrados = [p["periodo"] for p in periodos if p["estado"] != "abierto"]

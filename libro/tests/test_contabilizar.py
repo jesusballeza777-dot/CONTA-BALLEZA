@@ -68,6 +68,7 @@ class Comprobaciones(Nucleo, TestCase):
             antes = self.conteos(), list(SaldoCuenta.objects.values_list("cuenta_id", "debe", "haber").order_by("cuenta_id"))
             r2 = self.val(p, clave=clave)
             r3 = self.val(self.simple("99.00"), clave=clave)             # aunque la propuesta llegue distinta
+            self.assertEqual((r2.identica, r3.identica), (True, False), "Auditoría: si lo enviado no es lo publicado, se dice")
             self.assertEqual((r1.folio, r1.nuevo), ("D-01", True))
             self.assertEqual([(r.folio, r.poliza_id, r.nuevo) for r in (r2, r3)], [("D-01", r1.poliza_id, False)] * 2)
             self.assertEqual((self.conteos(), list(SaldoCuenta.objects.values_list("cuenta_id", "debe", "haber").order_by("cuenta_id"))), antes)

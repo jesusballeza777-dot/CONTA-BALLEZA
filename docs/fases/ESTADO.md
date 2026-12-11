@@ -6,6 +6,7 @@
 | F01 · Núcleo contable | ✅ Terminada (11/12/2026) | `make test`: 129 pruebas en verde (41 de F00 + 88 nuevas) · `make demo-f01`: 42 de 42 comprobaciones · `make demo-f00`: 33 de 33 |
 | F01V · Primera factura | ✅ Terminada (11/12/2026) | `make test`: 156 pruebas en verde (129 anteriores + 27 nuevas) · `make demo-f01v`: 45 de 45 comprobaciones · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | F02 · CFDI en lote y cobertura | ✅ Terminada (11/12/2026) | `make test`: 188 pruebas en verde (156 anteriores + 32 nuevas) · `make demo-f02`: 51 de 51 comprobaciones · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
+| Auditoría F00–F02 | ✅ Aprobada con correcciones (11/12/2026) | `make test`: 234 pruebas en verde (188 anteriores + 46 de regresión de la auditoría) · las cuatro demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 |
 | F03 · Propuestas | ⏳ Siguiente | — |
 | F03A … F12 | Pendientes | — |
 
@@ -272,6 +273,67 @@
 - **Proceso en segundo plano:** los lotes se procesan dentro de la petición; con volúmenes reales habrá que moverlos
   a una tarea (el diseño por intento y por renglón ya lo permite).
 - **Empresas con documentos anteriores a la migración 0004:** `relaciones.reconstruir()` arma sus relaciones.
+
+## Auditoría F00–F02 · Qué se revisó y qué se corrigió
+Revisión completa de lo construido (código, SQL, permisos, pantallas y demostraciones) con tres revisores independientes
+de sólo lectura. Ninguna cifra aceptada cambió. Cada corrección tiene su prueba en `despacho/tests/test_auditoria.py` (19)
+o `libro/tests/test_auditoria.py` (27).
+
+**Base (F00)**
+- El rol de cada empresa ya no lee tablas comunes que no necesita (`auth_user`, sesiones, bitácora del despacho) y sí
+  tiene permiso sobre sus secuencias. Los identificadores se validan hasta el final de la cadena (`\Z`).
+- Dos RFC que darían el mismo esquema se rechazan; la moneda de registro es MXN.
+- Un periodo mal escrito en la ruta responde 404; «confirmar empresa» responde igual para un RFC ajeno que para uno
+  inexistente.
+- **Respaldo:** va firmado (`firma.txt`, HMAC con `RESPALDO_LLAVE` o la llave del sistema), se toma de una sola
+  instantánea y `restaurar_empresa` rechaza un archivo sin firma (salvo `--aceptar-sin-firma`), alterado, con rutas
+  fuera de su carpeta o de otro esquema; si la restauración falla, el esquema anterior queda intacto.
+- Con `DJANGO_DEBUG=0` el sistema no arranca con la llave ni la contraseña de ejemplo y las cookies exigen HTTPS
+  (`DJANGO_HTTP_SIN_TLS=1` sólo para pruebas locales). Las demostraciones se niegan a borrar una base con RFC que no son
+  de prueba (`DESPACHO_DEMO_FORZAR=1` lo fuerza).
+- Los originales se guardan sin permiso de escritura; una celda de CSV que empieza con `=`, `+`, `-` o `@` se exporta
+  como texto.
+
+**Núcleo (F01)**
+- **Un solo orden de candados:** toda transacción que escribe en una empresa toma primero el candado de la bitácora
+  (`bitacora.transaccion_empresa`, `como_servicio_contable()`, `candado()`); una prueba impide volver a usar
+  `@transaction.atomic` en los servicios de `libro/`.
+- `0005_auditoria.sql`: nadie vacía (`TRUNCATE`) diario, bitácora, originales ni documentos; una línea sólo entra en la
+  misma transacción que crea su póliza; no cambia la moneda de una cuenta con movimientos; los perfiles fiscales no se
+  traslapan ni por la base.
+- **Apertura:** el mes que crea una apertura fechada el último día anterior al inicio queda marcado `solo_apertura`: no
+  recibe otra póliza (C04 y disparador). El diario del primer mes la muestra sólo en ese caso.
+- **C02:** repetir una clave devuelve el mismo folio sin efecto (como pide la biblia) y avisa si lo reenviado no es
+  idéntico a lo publicado. **C05:** no se publica por otra vía un evento que ya tiene propuesta viva. **C08:** la moneda
+  de la línea debe ser la de la cuenta. **C12:** una propuesta con datos pendientes no se valida; una contrapartida es
+  el espejo exacto (moneda y tipo de cambio incluidos), no es anterior a su original y no se revierte a su vez.
+- Importes: sólo dígitos ASCII, coma únicamente como separador de miles válido, tope de 14 enteros.
+- La captura manual no puede usar la clave de un evento que no es suyo (CFDI, banco).
+
+**Facturas y cobertura (F01V, F02)**
+- CFDI: `TipoFactor` validado, tasa obligatoria en Tasa/Cuota, impuestos del comprobante a 2 decimales.
+- Un mismo UUID con **contenido distinto** conserva el primero, guarda el segundo original y abre el hallazgo
+  `CFDI-DIFERENTE` para que una persona los compare. El rechazo ING-RFC ya no muestra RFC ni folio ajenos.
+- ZIP: se cuenta antes de abrir, cada entrada se aísla (un archivo dañado no detiene el lote), y un error inesperado
+  interrumpe el intento y queda aislado como `ING-ERROR` al repetir.
+- **Metadatos:** sólo se declaran días terminados y rangos de hasta 366 días; un ZIP de metadatos entra completo o no
+  entra; el contador puede **anular** una carga equivocada (motivo obligatorio, evento `METADATOS_ANULADOS`), y la
+  cobertura se recalcula.
+- **Fecha continua completa:** un día sólo cuenta si los metadatos lo cubren, también sábados, domingos y feriados (antes
+  un inhábil sin metadatos se daba por bueno). El avance se lee de `cobertura_dia` en lugar de recalcular el historial.
+- Facturas: paginación (100 por página), comprobantes de otros meses visibles aunque ese mes no tenga periodo
+  (`?mes=AAAA-MM`), rango sugerido para los metadatos y estado de cada carga.
+
+**Límites conocidos (documentados, no corregidos en esta auditoría)**
+- El rol de servicio contable no tiene todavía credencial propia: se asume con `SET ROLE` desde la conexión de la
+  aplicación. La separación por credencial corresponde al despliegue.
+- La bitácora del despacho (esquema común) no tiene disparador contra `TRUNCATE` porque las pruebas de Django la vacían;
+  las de cada empresa sí.
+- Los lotes se procesan dentro de la petición; con volumen real pasarán a tarea de fondo.
+- El formato de metadatos del SAT y el calendario de inhábiles son sintéticos: hay que confirmarlos con una descarga real
+  y con el DOF antes de usar datos reales.
+- La corrección de concurrencia en «detener propuesta» no tiene prueba concurrente dedicada.
+- El flujo de atención de hallazgos (asignar, resolver) es de F07.
 
 ## Notas para F03
 - Los recibidos ya están en `documento_fiscal` (rol `recibido`) con tercero «propuesto» y sin propuesta:

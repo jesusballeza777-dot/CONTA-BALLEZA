@@ -40,10 +40,12 @@ def crear_empresa(*, rfc, razon_social, regimen, vigente_desde, creada_por, mone
         raise ErrorAlta(str(e))
     if Empresa.objects.filter(rfc=rfc).exists():
         raise ErrorAlta(f"El RFC {rfc} ya existe en el despacho: usa «actualizar constancia», no otra empresa.")
+    if Empresa.objects.filter(esquema=nombre_esquema(rfc)).exists():
+        raise ErrorAlta(f"El RFC {rfc} choca con el esquema de otra empresa del despacho: avisa al administrador antes de darla de alta.")
     if not razon_social.strip():
         raise ErrorAlta("La razón social es obligatoria.")
-    if moneda not in ("MXN", "USD"):
-        raise ErrorAlta("Moneda de registro no admitida.")
+    if moneda != "MXN":
+        raise ErrorAlta("Por ahora la moneda de registro es MXN: el libro en otra moneda no está construido.")
 
     empresa = Empresa.objects.create(rfc=rfc, razon_social=razon_social.strip(), esquema=nombre_esquema(rfc),
                                      estado="por_confirmar", moneda_registro=moneda, creada_por=creada_por.username)

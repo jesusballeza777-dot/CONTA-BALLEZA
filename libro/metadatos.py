@@ -15,14 +15,16 @@ import re
 import uuid as uuidlib
 import zipfile
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.db import connection, transaction
+from django.utils import timezone
 
-from despacho.bitacora import registrar
+from despacho.bitacora import registrar, transaccion_empresa
 from despacho.contexto import actual, candado
 from despacho.permisos import puede
+from despacho.reloj import hoy as hoy_operativo
 
 from . import cancelaciones, cobertura
 from .models import CfdiMetadato, DocumentoFiscal, IngestaRechazo, MetadatoCarga
@@ -39,6 +41,8 @@ EFECTOS = {"i": "I", "ingreso": "I", "e": "E", "egreso": "E", "p": "P", "pago": 
            "t": "T", "traslado": "T", "": ""}
 MONTO_RE = re.compile(r"^[0-9]{1,16}(\.[0-9]{1,6})?$")
 MAX_FILAS = 200_000
+MAX_DIAS_RANGO = 366          # una carga declara, a lo más, un año de fechas de emisión
+MAX_TEXTOS_ZIP = 200
 
 
 class ErrorMeta(Exception):
@@ -122,7 +126,10 @@ def leer_metadatos(contenido: bytes):
         texto = contenido.decode("utf-8-sig")
     except UnicodeDecodeError:
         texto = contenido.decode("cp1252", errors="replace")
-    lineas = [l for l in texto.splitlines() if l.strip()]
+    # Sólo el salto de línea separa renglones: un separador exótico dentro de un nombre no parte el renglón.
+    lineas = [l for l in re.split(r"\r?\n", texto) if l.strip()]
+    if not lineas:
+        raise ErrorMeta("ING-META", "El archivo de metadatos está vacío: ni siquiera trae encabezado.")
     encabezado = [COLUMNAS.get(re.sub(r"[^a-z]", "", c.lower())) for c in lineas[0].split("~")]
     faltan = [c for c in OBLIGATORIAS if c not in encabezado]
     if faltan:
@@ -178,96 +185,185 @@ _INSERTA = """
     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"""
 
 
+def _nombre(nombre):
+    return (nombre or "metadatos.txt").replace("\\", "/").rsplit("/", 1)[-1][:200]
+
+
+def _validar(contenido: bytes, sentido, desde, hasta):
+    """Lee y comprueba un archivo contra lo declarado. Devuelve las filas o lanza ErrorMeta. No escribe nada."""
+    ctx = actual()
+    if sentido not in SENTIDOS:
+        raise ErrorMeta("ING-SENTIDO", "Indica si los metadatos son de comprobantes emitidos o recibidos.")
+    if desde is None or hasta is None or hasta < desde:
+        raise ErrorMeta("ING-RANGO", "Indica el rango de fechas de emisión que cubre la descarga (desde ≤ hasta).")
+    hoy = hoy_operativo()
+    if hasta >= hoy:
+        # Un día sólo se puede declarar cubierto cuando ya terminó: los metadatos de hoy todavía pueden crecer.
+        raise ErrorMeta("ING-RANGO", f"El rango declarado llega al {hasta:%d/%m/%Y}: sólo se declaran días terminados "
+                                     f"(hasta el {hoy - timedelta(days=1):%d/%m/%Y}).")
+    if (hasta - desde).days + 1 > MAX_DIAS_RANGO:
+        raise ErrorMeta("ING-RANGO", f"El rango declarado abarca {(hasta - desde).days + 1} días; el máximo por carga es {MAX_DIAS_RANGO}.")
+    if len(contenido) > MAX_BYTES:
+        raise ErrorMeta("ING-META", "El archivo excede 50 MB; divídelo por rango de fechas.")
+    filas = leer_metadatos(contenido)
+    for f in filas:
+        # En un CFDI de traslado el emisor y el receptor son la misma empresa: aparece en emitidos y en recibidos.
+        roles = {r for r, rfc in (("emitido", f.emisor_rfc), ("recibido", f.receptor_rfc)) if rfc == ctx.rfc}
+        corto = f"…{str(f.uuid)[-4:].upper()}"
+        if not roles:
+            # No se copian aquí el RFC ni el nombre de terceros ajenos: el expediente de una empresa no guarda datos de otra.
+            raise ErrorMeta("ING-RFC", f"Renglón {f.renglon}: el comprobante {corto} no es de {ctx.rfc} ni para {ctx.rfc}. "
+                                       f"Estos metadatos no pertenecen a esta empresa.")
+        if sentido not in roles:
+            raise ErrorMeta("ING-SENTIDO", f"Renglón {f.renglon}: el comprobante {corto} es {next(iter(roles))} y declaraste "
+                                           f"metadatos de {SENTIDOS[sentido]}.")
+        if not (desde <= f.dia <= hasta):
+            raise ErrorMeta("ING-RANGO", f"Renglón {f.renglon}: el comprobante {corto} es del {f.dia:%d/%m/%Y}, fuera "
+                                         f"del rango declarado ({desde:%d/%m/%Y} a {hasta:%d/%m/%Y}).")
+    return filas
+
+
+def _registrar_carga(nombre, contenido, filas, sentido, desde, hasta, contenedor=None):
+    """Registra un archivo ya validado. Debe llamarse dentro de una transacción con el candado «metadatos»."""
+    ctx = actual()
+    fuente, _ = guardar_original(nombre, contenido, origen="metadatos")
+    previa = MetadatoCarga.objects.filter(fuente=fuente, sentido=sentido, desde=desde, hasta=hasta, anulada_en__isnull=True).first()
+    if previa is not None:
+        registrar("METADATOS_DUPLICADOS", {"carga": previa.id, "nombre": nombre, "huella": fuente.huella})
+        return Resultado("duplicado", nombre, carga=previa)
+    existentes = {}
+    uuids = [f.uuid for f in filas]
+    for i in range(0, len(uuids), 2000):
+        for m in CfdiMetadato.objects.filter(sentido=sentido, uuid__in=uuids[i:i + 2000]):
+            existentes[m.uuid] = m
+    nuevas, por_cancelar, discrepancias = [], [], []
+    for f in filas:
+        m = existentes.get(f.uuid)
+        if m is None:
+            nuevas.append(f)
+        elif m.estatus == "vigente" and f.estatus == "cancelado":
+            por_cancelar.append(f)
+        elif (m.estatus == "cancelado" and f.estatus == "vigente") or m.monto != f.monto or m.fecha_emision != f.fecha_emision:
+            discrepancias.append({"renglon": f.renglon, "uuid": str(f.uuid), "registrado": f"{m.estatus} · {m.monto}",
+                                  "archivo": f"{f.estatus} · {f.monto}"})
+    carga = MetadatoCarga.objects.create(fuente=fuente, sentido=sentido, desde=desde, hasta=hasta, filas=len(filas), nuevos=len(nuevas),
+                                         cancelaciones=len(por_cancelar) + sum(f.estatus == "cancelado" for f in nuevas),
+                                         discrepancias=len(discrepancias), registrado_por=ctx.nombre_usuario)
+    with connection.cursor() as c:
+        if nuevas:
+            c.executemany(_INSERTA, [
+                [f.uuid, sentido, f.emisor_rfc, f.emisor_nombre, f.receptor_rfc, f.receptor_nombre, f.rfc_pac, f.fecha_emision, f.dia,
+                 f.fecha_certificacion, f.monto, f.efecto, f.estatus, f.fecha_cancelacion, carga.id,
+                 carga.id if f.estatus == "cancelado" else None] for f in nuevas])
+        for f in por_cancelar:
+            c.execute("UPDATE cfdi_metadato SET estatus = 'cancelado', fecha_cancelacion = %s, cancelacion_carga_id = %s "
+                      "WHERE uuid = %s AND sentido = %s AND estatus = 'vigente'", [f.fecha_cancelacion, carga.id, f.uuid, sentido])
+    # Cancelación posterior: comprobantes ya registrados que el SAT ahora reporta cancelados (en cualquiera de sus sentidos).
+    canceladas = {f.uuid: f for f in filas if f.estatus == "cancelado"}
+    efectos = []
+    for doc in DocumentoFiscal.objects.filter(estado_sat="vigente", uuid__in=list(canceladas)).select_related("tercero"):
+        if doc.rol != sentido and doc.emisor_rfc != doc.receptor_rfc:
+            continue
+        r = cancelaciones.aplicar_cancelacion(doc, canceladas[doc.uuid].fecha_cancelacion, carga)
+        if r is not None:
+            efectos.append({"referencia": doc.referencia, "uuid": str(doc.uuid), "propuesta_detenida": r["propuesta_detenida"],
+                            "hallazgo": r["hallazgo"].id if r["hallazgo"] else None})
+    registrar("METADATOS_CARGADOS", {"carga": carga.id, "original": fuente.id, "huella": fuente.huella, "sentido": sentido,
+                                     "desde": desde.isoformat(), "hasta": hasta.isoformat(), "filas": len(filas), "nuevos": len(nuevas),
+                                     "cancelaciones": carga.cancelaciones, "cancelados_ya_registrados": efectos,
+                                     "discrepancias": discrepancias[:50], "contenedor": contenedor})
+    return Resultado("nuevo", nombre, carga=carga, cancelaciones=efectos)
+
+
 def cargar_metadatos(nombre, contenido: bytes, *, sentido, desde: date, hasta: date):
     """Registra un archivo de metadatos para la empresa del contexto. Devuelve `Resultado`; no lanza por el contenido."""
     ctx = actual()
     if not puede(ctx.rol, "subir_original"):
         raise PermissionError("Tu función no permite cargar metadatos.")
-    nombre = (nombre or "metadatos.txt").replace("\\", "/").rsplit("/", 1)[-1][:200]
-    if sentido not in SENTIDOS:
-        return _rechazar(nombre, contenido, "ING-SENTIDO", "Indica si los metadatos son de comprobantes emitidos o recibidos.")
-    if desde is None or hasta is None or hasta < desde:
-        return _rechazar(nombre, contenido, "ING-RANGO", "Indica el rango de fechas de emisión que cubre la descarga (desde ≤ hasta).")
-    if len(contenido) > MAX_BYTES:
-        return _rechazar(nombre, contenido, "ING-META", "El archivo excede 50 MB; divídelo por rango de fechas.")
+    nombre = _nombre(nombre)
     try:
-        filas = leer_metadatos(contenido)
+        filas = _validar(contenido, sentido, desde, hasta)
     except ErrorMeta as e:
         return _rechazar(nombre, contenido, e.codigo, e.mensaje)
-    for f in filas:
-        rol = "emitido" if f.emisor_rfc == ctx.rfc else "recibido" if f.receptor_rfc == ctx.rfc else None
-        corto = f"…{str(f.uuid)[-4:].upper()}"
-        if rol is None:
-            return _rechazar(nombre, contenido, "ING-RFC", f"Renglón {f.renglon}: el comprobante {corto} es de {f.emisor_rfc} para "
-                                                          f"{f.receptor_rfc}. Estos metadatos no pertenecen a {ctx.rfc}.")
-        if rol != sentido:
-            return _rechazar(nombre, contenido, "ING-SENTIDO", f"Renglón {f.renglon}: el comprobante {corto} es {rol} y declaraste "
-                                                              f"metadatos de {SENTIDOS[sentido]}.")
-        if not (desde <= f.dia <= hasta):
-            return _rechazar(nombre, contenido, "ING-RANGO", f"Renglón {f.renglon}: el comprobante {corto} es del {f.dia:%d/%m/%Y}, fuera "
-                                                            f"del rango declarado ({desde:%d/%m/%Y} a {hasta:%d/%m/%Y}).")
-
     with transaction.atomic():
         candado("metadatos")
-        fuente, _ = guardar_original(nombre, contenido, origen="metadatos")
-        previa = MetadatoCarga.objects.filter(fuente=fuente, sentido=sentido, desde=desde, hasta=hasta).first()
-        if previa is not None:
-            registrar("METADATOS_DUPLICADOS", {"carga": previa.id, "nombre": nombre, "huella": fuente.huella})
-            return Resultado("duplicado", nombre, carga=previa)
-        existentes = {}
-        uuids = [f.uuid for f in filas]
-        for i in range(0, len(uuids), 2000):
-            for m in CfdiMetadato.objects.filter(sentido=sentido, uuid__in=uuids[i:i + 2000]):
-                existentes[m.uuid] = m
-        nuevas, por_cancelar, discrepancias = [], [], []
-        for f in filas:
-            m = existentes.get(f.uuid)
-            if m is None:
-                nuevas.append(f)
-            elif m.estatus == "vigente" and f.estatus == "cancelado":
-                por_cancelar.append(f)
-            elif (m.estatus == "cancelado" and f.estatus == "vigente") or m.monto != f.monto or m.fecha_emision != f.fecha_emision:
-                discrepancias.append({"renglon": f.renglon, "uuid": str(f.uuid), "registrado": f"{m.estatus} · {m.monto}",
-                                      "archivo": f"{f.estatus} · {f.monto}"})
-        carga = MetadatoCarga.objects.create(fuente=fuente, sentido=sentido, desde=desde, hasta=hasta, filas=len(filas), nuevos=len(nuevas),
-                                             cancelaciones=len(por_cancelar) + sum(f.estatus == "cancelado" for f in nuevas),
-                                             discrepancias=len(discrepancias), registrado_por=ctx.nombre_usuario)
-        with connection.cursor() as c:
-            if nuevas:
-                c.executemany(_INSERTA, [
-                    [f.uuid, sentido, f.emisor_rfc, f.emisor_nombre, f.receptor_rfc, f.receptor_nombre, f.rfc_pac, f.fecha_emision, f.dia,
-                     f.fecha_certificacion, f.monto, f.efecto, f.estatus, f.fecha_cancelacion, carga.id,
-                     carga.id if f.estatus == "cancelado" else None] for f in nuevas])
-            for f in por_cancelar:
-                c.execute("UPDATE cfdi_metadato SET estatus = 'cancelado', fecha_cancelacion = %s, cancelacion_carga_id = %s "
-                          "WHERE uuid = %s AND sentido = %s AND estatus = 'vigente'", [f.fecha_cancelacion, carga.id, f.uuid, sentido])
-        # Cancelación posterior: comprobantes ya registrados que el SAT ahora reporta cancelados.
-        canceladas = {f.uuid: f for f in filas if f.estatus == "cancelado"}
-        efectos = []
-        for doc in DocumentoFiscal.objects.filter(rol=sentido, estado_sat="vigente", uuid__in=list(canceladas)).select_related("tercero"):
-            r = cancelaciones.aplicar_cancelacion(doc, canceladas[doc.uuid].fecha_cancelacion, carga)
-            if r is not None:
-                efectos.append({"referencia": doc.referencia, "uuid": str(doc.uuid), "propuesta_detenida": r["propuesta_detenida"],
-                                "hallazgo": r["hallazgo"].id if r["hallazgo"] else None})
-        registrar("METADATOS_CARGADOS", {"carga": carga.id, "original": fuente.id, "huella": fuente.huella, "sentido": sentido,
-                                         "desde": desde.isoformat(), "hasta": hasta.isoformat(), "filas": len(filas), "nuevos": len(nuevas),
-                                         "cancelaciones": carga.cancelaciones, "cancelados_ya_registrados": efectos,
-                                         "discrepancias": discrepancias[:50]})
-        cobertura.actualizar(desde, hasta)
-    return Resultado("nuevo", nombre, carga=carga, cancelaciones=efectos)
+        r = _registrar_carga(nombre, contenido, filas, sentido, desde, hasta)
+        if r.estado == "nuevo":
+            cobertura.actualizar(desde, hasta)
+    return r
 
 
 def cargar_archivo(nombre, contenido: bytes, *, sentido, desde, hasta):
-    """Metadatos tal como los entrega el SAT: un .txt, o un ZIP con uno o varios .txt. Devuelve una lista de `Resultado`."""
+    """Metadatos tal como los entrega el SAT: un .txt, o un ZIP con uno o varios .txt. Devuelve una lista de `Resultado`.
+
+    Un ZIP con varios .txt se acepta completo o no se acepta: si uno solo no pasa, no se registra ninguno. Unos metadatos
+    cargados a medias harían ver «Completo» o «Sin movimientos» un rango que en realidad no se revisó entero.
+    """
+    ctx = actual()
+    if not puede(ctx.rol, "subir_original"):
+        raise PermissionError("Tu función no permite cargar metadatos.")
     if not zipfile.is_zipfile(io.BytesIO(contenido)):
         return [cargar_metadatos(nombre, contenido, sentido=sentido, desde=desde, hasta=hasta)]
+    nombre = _nombre(nombre)
     try:
         with zipfile.ZipFile(io.BytesIO(contenido)) as z:
-            textos = [i for i in z.infolist() if not i.is_dir() and i.filename.lower().endswith(".txt")]
+            textos = [i for i in z.infolist() if not i.is_dir() and i.filename.lower().endswith(".txt")
+                      and not i.filename.startswith("__MACOSX/") and not i.filename.rsplit("/", 1)[-1].startswith("._")]
             if not textos:
                 return [_rechazar(nombre, contenido, "ING-META", "El ZIP no trae ningún archivo .txt de metadatos.")]
+            if len(textos) > MAX_TEXTOS_ZIP:
+                return [_rechazar(nombre, contenido, "ING-ZIP", f"El ZIP trae {len(textos)} archivos de metadatos; el máximo es {MAX_TEXTOS_ZIP}.")]
             if any(i.flag_bits & 0x1 for i in textos) or sum(i.file_size for i in textos) > MAX_BYTES:
                 return [_rechazar(nombre, contenido, "ING-ZIP", "El ZIP de metadatos está cifrado o excede 50 MB descomprimido.")]
-            return [cargar_metadatos(i.filename, z.read(i), sentido=sentido, desde=desde, hasta=hasta) for i in textos]
-    except zipfile.BadZipFile:
+            leidos = []
+            for i in textos:
+                with z.open(i) as fh:
+                    datos = fh.read(MAX_BYTES + 1)
+                leidos.append((_nombre(i.filename), datos))
+    except Exception:                                # un ZIP dañado o malicioso falla de muchas maneras: ninguna debe dar error 500
         return [_rechazar(nombre, contenido, "ING-ZIP", "El ZIP de metadatos está dañado y no se puede abrir.")]
+    validados = []
+    for interno, datos in leidos:
+        try:
+            validados.append((interno, datos, _validar(datos, sentido, desde, hasta)))
+        except ErrorMeta as e:
+            return [_rechazar(nombre, contenido, e.codigo, f"{interno}: {e.mensaje} No se registró ningún archivo del ZIP."[:900])]
+    with transaction.atomic():
+        candado("metadatos")
+        zip_original, _ = guardar_original(nombre, contenido, origen="metadatos_zip")
+        resultados = [_registrar_carga(interno, datos, filas, sentido, desde, hasta, contenedor=zip_original.id)
+                      for interno, datos, filas in validados]
+        if any(r.estado == "nuevo" for r in resultados):
+            cobertura.actualizar(desde, hasta)
+    return resultados
+
+
+# ── Anulación de una carga: el rango declarado fue un error ─────────────────────────────────────────────
+@transaccion_empresa
+def anular_carga(carga_id, motivo):
+    """El contador anula una carga con motivo. El archivo y sus renglones se conservan; su rango deja de contar como cobertura.
+
+    Las cancelaciones que trajo no se deshacen: son hechos del SAT sobre comprobantes concretos, no sobre el rango.
+    """
+    ctx = actual()
+    if not puede(ctx.rol, "anular_metadatos"):
+        raise PermissionError("Sólo el contador anula una carga de metadatos.")
+    motivo = " ".join(str(motivo or "").split())
+    if len(motivo) < 10:
+        raise ErrorMeta("ING-ANULA", "Indica el motivo de la anulación (al menos 10 caracteres): queda en la bitácora.")
+    candado("metadatos")
+    carga = MetadatoCarga.objects.select_for_update().filter(pk=carga_id).first()
+    if carga is None:
+        raise ErrorMeta("ING-ANULA", "La carga de metadatos no existe en esta empresa.")
+    if carga.anulada_en is not None:
+        return carga                                 # repetir el clic no hace nada
+    MetadatoCarga.objects.filter(pk=carga.pk).update(anulada_en=timezone.now(), anulada_por=ctx.nombre_usuario, anulada_motivo=motivo[:500])
+    carga.refresh_from_db()
+    registrar("METADATOS_ANULADOS", {"carga": carga.id, "sentido": carga.sentido, "desde": carga.desde.isoformat(),
+                                     "hasta": carga.hasta.isoformat(), "filas": carga.filas, "motivo": motivo[:500]})
+    cobertura.actualizar(carga.desde, carga.hasta)
+    return carga
+
+
+def cargas_recientes(n=10):
+    return list(MetadatoCarga.objects.select_related("fuente")[:n])

@@ -4,7 +4,9 @@ Cruza lo que el SAT dice que existe (metadatos) con los XML registrados, por fec
 
     Sin datos        no se han recibido metadatos del día ni XML.
     Sin movimientos  los metadatos cubren el día y vienen en cero.
-    Día inhábil      sábado, domingo o feriado bancario, sin comprobantes; no cuenta como atraso.
+    Día inhábil      sábado, domingo o feriado bancario, sin comprobantes; no cuenta como atraso. Para la fecha continua
+                     completa hace falta que los metadatos cubran también ese día: una empresa puede facturar en sábado y
+                     sin metadatos nadie puede probar que no lo hizo.
     Parcial          hay XML sin metadatos, falta un XML vigente en metadatos, o hay un XML que los metadatos no traen.
     Completo         todo lo vigente en metadatos está registrado.
 
@@ -25,7 +27,7 @@ from .models import CfdiMetadato, CoberturaDia, DocumentoFiscal, DocumentoRecarg
 SENTIDOS = ("emitido", "recibido")
 NOMBRES = {"sin_datos": "Sin datos", "sin_movimientos": "Sin movimientos", "inhabil": "Día inhábil", "parcial": "Parcial",
            "completo": "Completo", "futuro": "—"}
-CUBIERTO = ("completo", "sin_movimientos", "inhabil")          # no interrumpen la fecha continua completa
+CUBIERTO = ("completo", "sin_movimientos", "inhabil")          # con metadatos del día, no interrumpen la fecha continua completa
 GRAVEDAD = {"parcial": 4, "sin_datos": 3, "completo": 2, "sin_movimientos": 1, "inhabil": 0, "futuro": 0}
 
 
@@ -59,6 +61,11 @@ class Celda:
     def hay_algo(self):
         return self.con_metadatos or self.encontrados or self.cancelados
 
+    @property
+    def cubierto(self):
+        """El día está demostrado: los metadatos lo cubren y todo lo vigente está registrado (o no hubo nada)."""
+        return self.con_metadatos and self.estado in CUBIERTO
+
 
 def _dias(desde, hasta):
     d = desde
@@ -72,14 +79,18 @@ def calcular(desde: date, hasta: date, hoy=None):
     hoy = hoy or hoy_operativo()
     feriados = calendario.feriados(desde, hasta)
     celdas = {(d, s): Celda(d, s) for d in _dias(desde, hasta) for s in SENTIDOS}
-    for c in MetadatoCarga.objects.filter(desde__lte=hasta, hasta__gte=desde):
+    # Una carga anulada conserva su archivo y sus renglones, pero su rango ya no cuenta como cobertura.
+    for c in MetadatoCarga.objects.filter(desde__lte=hasta, hasta__gte=desde, anulada_en__isnull=True):
         for d in _dias(max(c.desde, desde), min(c.hasta, hasta)):
             celdas[(d, c.sentido)].con_metadatos = True
-    docs = {}
+    docs, propios = {}, {}
     for doc in DocumentoFiscal.objects.filter(fecha_economica__range=(desde, hasta)).only(
             "id", "uuid", "rol", "referencia", "fecha_economica", "estado_sat", "total", "emisor_nombre", "receptor_nombre",
             "emisor_rfc", "receptor_rfc"):
         docs.setdefault((doc.fecha_economica, doc.rol), {})[doc.uuid] = doc
+        if doc.emisor_rfc == doc.receptor_rfc:
+            # Emitido a sí misma (traslado): el SAT lo lista en emitidos y en recibidos; el XML se registra una vez.
+            propios.setdefault(doc.fecha_economica, {})[doc.uuid] = doc
     metas = {}
     for m in CfdiMetadato.objects.filter(dia__range=(desde, hasta)):
         metas.setdefault((m.dia, m.sentido), {})[m.uuid] = m
@@ -88,6 +99,9 @@ def calcular(desde: date, hasta: date, hoy=None):
 
     for (d, s), c in celdas.items():
         del_dia, meta = docs.get((d, s), {}), metas.get((d, s), {})
+        espejo = {u: x for u, x in propios.get(d, {}).items() if u in meta and u not in del_dia}
+        if espejo:
+            del_dia = {**del_dia, **espejo}
         c.duplicados = recargas.get((d, s), 0)
         inhabil = calendario.motivo_inhabil(d, feriados)
         if c.con_metadatos:
@@ -126,9 +140,12 @@ def calcular(desde: date, hasta: date, hoy=None):
 def actualizar(desde: date, hasta: date):
     """Guarda en `cobertura_dia` el resultado del cruce para los días con información. Idempotente."""
     n = 0
+    guardados = set(CoberturaDia.objects.filter(fecha__range=(desde, hasta)).values_list("fecha", "sentido"))
     for (d, s), c in calcular(desde, hasta).items():
-        if not c.hay_algo:
+        if not c.hay_algo and (d, s) not in guardados:
             continue
+        if not c.hay_algo:
+            c.estado = "sin_datos"                   # el renglón existía (carga anulada): queda sin información, no se borra
         CoberturaDia.objects.update_or_create(
             fecha=d, sentido=s, defaults=dict(estado=c.estado, con_metadatos=c.con_metadatos, esperados=c.esperados, encontrados=c.encontrados,
                                               faltantes=c.faltantes, cancelados=c.cancelados, duplicados=c.duplicados,
@@ -204,28 +221,52 @@ class Avance:
 
 
 def avance(hoy=None):
-    """Fecha esperada (D−1 hábil) y fecha continua completa por sentido (biblia §5.3)."""
+    """Fecha esperada (D−1 hábil) y fecha continua completa por sentido (biblia §5.3).
+
+    Se lee de `cobertura_dia` (una consulta), no se recalcula todo el historial en cada pantalla: cada carga actualiza
+    sus días y `verificar()` prueba que lo guardado coincide con el origen. Un día sin renglón no tiene metadatos: es hueco.
+    """
     hoy = hoy or hoy_operativo()
     inicio, esperada = inicio_operacion(), calendario.habil_anterior(hoy)
-    out = []
     if inicio is None or esperada < inicio:
         return [Avance(s, None, None, None, True) for s in SENTIDOS]
-    celdas = calcular(inicio, esperada, hoy)
+    cubiertos = {s: set() for s in SENTIDOS}
+    for fecha, sentido in CoberturaDia.objects.filter(fecha__range=(inicio, esperada), con_metadatos=True,
+                                                      estado__in=CUBIERTO).values_list("fecha", "sentido"):
+        cubiertos[sentido].add(fecha)
+    out = []
     for s in SENTIDOS:
         continua, hueco = None, None
         for d in _dias(inicio, esperada):
-            c = celdas[(d, s)]
-            if c.estado not in CUBIERTO:
-                hueco = c
+            if d not in cubiertos[s]:
+                hueco = calcular(d, d, hoy)[(d, s)]          # sólo el día que rompe la continuidad se calcula a detalle
+                if hueco.cubierto:                           # lo guardado quedó atrás del origen: se corrige y se sigue
+                    actualizar(d, d)
+                    continua = d
+                    hueco = None
+                    continue
                 break
             continua = d
         out.append(Avance(s, esperada, continua, hueco, hueco is None))
     return out
 
 
+def rango_sugerido(hoy=None):
+    """Rango que conviene declarar en la siguiente carga de metadatos: del día siguiente a la fecha continua hasta ayer."""
+    hoy = hoy or hoy_operativo()
+    ayer, inicio = hoy - timedelta(days=1), inicio_operacion()
+    if inicio is None or ayer < inicio:
+        return None, None
+    desde = ayer
+    for a in avance(hoy):
+        siguiente = (a.continua + timedelta(days=1)) if a.continua else inicio
+        desde = min(desde, siguiente)
+    return max(desde, ayer - timedelta(days=365)), ayer
+
+
 def ultimo_dia_con_datos():
     return max(filter(None, [DocumentoFiscal.objects.aggregate(m=Max("fecha_economica"))["m"],
-                             MetadatoCarga.objects.aggregate(m=Max("hasta"))["m"]]), default=None)
+                             MetadatoCarga.objects.filter(anulada_en__isnull=True).aggregate(m=Max("hasta"))["m"]]), default=None)
 
 
 def verificar(desde: date, hasta: date):
@@ -235,7 +276,9 @@ def verificar(desde: date, hasta: date):
     for (d, s), c in calcular(desde, hasta).items():
         g = guardado.get((d, s))
         if not c.hay_algo:
-            if g is not None:
+            # Un renglón que se quedó sin información (carga anulada) se conserva en ceros y «sin datos».
+            if g is not None and (g.estado != "sin_datos" or g.con_metadatos or g.esperados or g.encontrados or g.faltantes
+                                  or g.cancelados or g.sin_metadato):
                 difs.append((d, s, "renglón guardado sin información de origen"))
             continue
         actual_ = (c.estado, c.con_metadatos, c.esperados, c.encontrados, c.faltantes, c.cancelados, c.duplicados, c.sin_metadato)

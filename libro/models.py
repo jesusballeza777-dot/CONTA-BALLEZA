@@ -29,6 +29,7 @@ class Sucursal(models.Model):
 class Periodo(models.Model):
     anio_mes = models.CharField(max_length=7, unique=True)
     estado = models.TextField(default="abierto")
+    solo_apertura = models.BooleanField(default=False)     # mes anterior al inicio: sólo recibe la póliza de apertura
     creado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -561,6 +562,9 @@ class MetadatoCarga(models.Model):
     discrepancias = models.IntegerField(default=0)
     registrado_por = models.TextField()
     registrado_en = models.DateTimeField(auto_now_add=True)
+    anulada_en = models.DateTimeField(null=True)           # el rango declarado fue un error: ya no cuenta como cobertura
+    anulada_por = models.TextField(null=True)
+    anulada_motivo = models.TextField(null=True)
 
     class Meta:
         managed = False

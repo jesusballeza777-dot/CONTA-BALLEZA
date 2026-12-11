@@ -23,7 +23,6 @@ from unittest import mock
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.db import connection, transaction
 from django.db.models import Sum
@@ -33,14 +32,14 @@ from django.test import Client, override_settings
 from despacho import bitacora as bit
 from despacho import calendario
 from despacho.contexto import contexto_empresa
-from despacho.esquemas import eliminar_todas_las_estructuras, esquema_al_dia
+from despacho.esquemas import reiniciar_datos_de_demostracion, esquema_al_dia
 from despacho.models import DiaInhabil, PerfilUsuario
 from despacho.servicios import confirmar_perfil, crear_empresa
 from libro import catalogo, cobertura, consultas, lotes, metadatos, preparacion, relaciones, terceros
 from libro.contabilidad import clave_idempotente, contabilizar, fm, huella_propuesta, linea, propuesta
 from libro.ingesta import registrar_cfdi
 from libro.models import (Bitacora, CfdiMetadato, CoberturaDia, DocumentoCartera, DocumentoFiscal, DocumentoRecarga, DocumentoRelacion,
-                          FuenteArchivo, Hallazgo, IngestaLote, IngestaLoteItem, IngestaRechazo, MetadatoCarga, Poliza, Propuesta)
+                          FuenteArchivo, Hallazgo, IngestaLote, IngestaLoteItem, IngestaRechazo, Poliza, Propuesta)
 from libro.sintetico import (COMERCIAL_DEL_VALLE, NOMBRES, OPERADORA_SASB, RCN, b20, concepto, gen_vol, metadatos_sat, uuid_sintetico,
                              xml_cfdi, zip_de)
 
@@ -96,10 +95,7 @@ class Command(BaseCommand):
     def escenario(self):
         """SNO como en MX-01 (Operadora SASB, AP-00) + Comercial del Valle; MIC; y RCN, la empresa del caso GEN-VOL."""
         U = get_user_model()
-        eliminar_todas_las_estructuras()
-        call_command("flush", interactive=False, verbosity=0)
-        for d in (settings.ORIGINALES_DIR, settings.RESPALDOS_DIR):
-            shutil.rmtree(d, ignore_errors=True)
+        reiniciar_datos_de_demostracion()
         u = {}
         for nombre, socio in [("francisco", True), ("contador", False), ("aux_norte", False), ("aux_cumbres", False), ("fiscal", False)]:
             u[nombre] = U.objects.create_user(nombre, password=CLAVE)
@@ -173,7 +169,7 @@ class Command(BaseCommand):
         self.stdout.write("\n" + "─" * 72)
         estilo = self.style.SUCCESS if total == buenos else self.style.ERROR
         self.stdout.write(estilo(f"F02 · {buenos} de {total} comprobaciones correctas"))
-        self.stdout.write(f"\nPara verlo en el navegador (la demostración ocurre el 10/12/2026, por eso se fija la fecha operativa):")
+        self.stdout.write("\nPara verlo en el navegador (la demostración ocurre el 10/12/2026, por eso se fija la fecha operativa):")
         self.stdout.write(f"  DESPACHO_HOY={HOY} make run → http://127.0.0.1:8000{BASE}/facturas/   (contraseña de todos: {CLAVE})")
         self.stdout.write(f"  Archivos para repetirlo a mano: {CARPETA.relative_to(settings.BASE_DIR)}/")
         self.stdout.write("  1 aux_norte · «Facturas y cobertura»: 07/12 6 · 9 Completo · 08/12 4 · 11 Completo (1 cancelado, 2 duplicados) · 09/12 Parcial")
@@ -367,7 +363,7 @@ class Command(BaseCommand):
         self.ok(de_mic_ok == (["M-1", "M-2"], {MIC}) and ajenos == 3 and self.conteo() == antes,
                 "El mismo ZIP cargado en MIC: MIC registra sólo sus 2 XML y aísla los 3 de SNO", "cada empresa ve sólo lo suyo")
         r = self.subir(cmi, meta=p["meta_emitidos"], sentido="emitido", base=base_mic)
-        self.ok(f"Estos metadatos no pertenecen a {MIC}." in texto(r.content.decode()), "Los metadatos de SNO cargados en MIC se rechazan completos", "ING-RFC")
+        self.ok("Estos metadatos no pertenecen a esta empresa." in texto(r.content.decode()), "Los metadatos de SNO cargados en MIC se rechazan completos", "ING-RFC")
         ficha_ajena = cmi.get(f"{base_mic}/facturas/{v11.id}/").status_code
         self.ok(ficha_ajena == 404 and "V-011" not in cmi.get(f"{base_mic}/facturas/").content.decode()
                 and cmi.get(f"{base_mic}/hallazgos/").content.decode().count('class="box err"') == 0,

@@ -11,13 +11,12 @@ La regla es la misma para PPD y PUE (DEC-38): el IVA pasa a «cobrado» al ligar
 Los importes se toman del XML; las cuentas, de la tabla `cuenta_funcion`. Si falta un dato la propuesta se
 prepara de todos modos y dice qué falta («lo que falta se ve»): no se puede validar hasta completarlo.
 """
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from django.db import connection, transaction
 from django.utils import timezone
 
-from despacho.bitacora import registrar
-from despacho.contexto import actual
+from despacho.bitacora import registrar, transaccion_empresa
+from despacho.contexto import actual, candado
 from despacho.permisos import puede
 
 from .catalogo import ErrorCatalogo, normalizar_codigo
@@ -36,7 +35,10 @@ def nombre_funcion(funcion):
     """Texto para la persona a partir de la clave: venta.tasa.0.160000 → «Ventas con IVA 16 %»."""
     partes = funcion.split(".")
     if funcion.startswith("venta.tasa."):
-        tasa = Decimal(".".join(partes[2:])) * 100
+        try:
+            tasa = Decimal(".".join(partes[2:])) * 100
+        except InvalidOperation:
+            return "Ventas con IVA a tasa no indicada"
         return f"Ventas con IVA {tasa.normalize():f} %"
     return {"venta.exento": "Ventas exentas de IVA", "venta.no_objeto": "Ventas no objeto de IVA",
             "iva.trasladado.no_cobrado": "IVA trasladado no cobrado"}.get(funcion, funcion)
@@ -46,7 +48,7 @@ def funciones():
     return {f.funcion: f for f in CuentaFuncion.objects.select_related("cuenta")}
 
 
-@transaction.atomic
+@transaccion_empresa
 def definir_funcion(funcion, cuenta, fuente):
     """El contador define o cambia la cuenta de una función. Cada cambio sube la versión y repara las propuestas vivas."""
     ctx = actual()
@@ -111,7 +113,7 @@ def _ventas_por_funcion(doc):
         return {}, "El comprobante no trae conceptos."
     if len(grupos) == 1:
         return {next(iter(grupos)): neto}, ""
-    redondeados = {k: v.quantize(CENT) for k, v in grupos.items()}
+    redondeados = {k: v.quantize(CENT, ROUND_HALF_UP) for k, v in grupos.items()}
     diferencia = neto - sum(redondeados.values(), CERO)
     if diferencia != 0:
         # Sólo se admite el redondeo de centavos de los conceptos; va a la función de mayor importe.
@@ -216,7 +218,7 @@ def propuesta_viva(doc):
     return Propuesta.objects.filter(documento=doc).exclude(estado="obsoleta").first()
 
 
-@transaction.atomic
+@transaccion_empresa
 def preparar(doc):
     """Prepara o actualiza la propuesta del documento. Idempotente: sin cambios no hace nada.
 
@@ -226,9 +228,8 @@ def preparar(doc):
     if not preparable(doc):
         return None
     clave = clave_idempotente(ctx.rfc, "PROVISION", doc.uuid, 1)
-    with connection.cursor() as c:
-        # El mismo candado que usa contabilizar(): preparar y validar el mismo evento nunca se cruzan.
-        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"{ctx.empresa.esquema}|idem|{clave}"])
+    # El mismo candado que usa contabilizar(): preparar y validar el mismo evento nunca se cruzan.
+    candado(f"idem|{clave}")
     viva = Propuesta.objects.select_for_update().filter(evento_tipo="PROVISION", evento_origen=str(doc.uuid)).exclude(estado="obsoleta").first()
     if viva is not None and viva.estado == "validada":
         return viva
@@ -253,10 +254,16 @@ def preparar(doc):
 
 
 def detener(prop, motivo):
-    """La propuesta deja de poder validarse. No se borra: queda obsoleta con su motivo."""
-    Propuesta.objects.filter(pk=prop.pk).update(estado="obsoleta", motivo=motivo, decidida_por=actual().nombre_usuario,
-                                                decidida_en=timezone.now())
+    """La propuesta deja de poder validarse. No se borra: queda obsoleta con su motivo.
+
+    Sólo se detiene una propuesta viva: si en el intervalo se validó, su póliza manda y aquí no se toca nada.
+    """
+    detenidas = Propuesta.objects.filter(pk=prop.pk, estado__in=VIVAS).update(
+        estado="obsoleta", motivo=motivo, decidida_por=actual().nombre_usuario, decidida_en=timezone.now())
+    if not detenidas:
+        return False
     registrar("PROPUESTA_OBSOLETA", {"propuesta": prop.id, "documento": prop.referencia, "version": prop.version, "motivo": motivo})
+    return True
 
 
 def actualizar_propuestas(documentos=None):

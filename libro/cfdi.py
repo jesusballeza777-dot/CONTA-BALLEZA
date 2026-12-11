@@ -35,7 +35,8 @@ NOMBRES_RELACION = {"01": "Nota de crédito", "02": "Nota de débito", "03": "De
 MAX_XML = 5 * 1024 * 1024
 RFC_RE = re.compile(r"^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$")
 CENT = Decimal("0.01")
-IMPORTE_RE = re.compile(r"^[0-9]{1,18}(\.[0-9]{1,6})?$")
+# Hasta 14 enteros y 6 decimales: lo que cabe sin pérdida en NUMERIC(18,2) y NUMERIC(18,6).
+IMPORTE_RE = re.compile(r"^[0-9]{1,14}(\.[0-9]{1,6})?$")
 
 
 class ErrorCfdi(Exception):
@@ -149,7 +150,12 @@ def _impuestos(nodo, prefijo=""):
     for grupo, hijo, destino in (("Traslados" + prefijo, "Traslado" + prefijo, traslados), ("Retenciones" + prefijo, "Retencion" + prefijo, retenciones)):
         for x in nodo.findall(f"{_t(ns, grupo)}/{_t(ns, hijo)}"):
             base, importe, tasa = _decimal(x, "Base" + prefijo, False), _decimal(x, "Importe" + prefijo, False), _decimal(x, "TasaOCuota" + prefijo, False)
-            destino.append({"impuesto": _texto(x, "Impuesto" + prefijo), "factor": _texto(x, "TipoFactor" + prefijo, False),
+            factor = _texto(x, "TipoFactor" + prefijo, False)
+            if factor not in ("", "Tasa", "Cuota", "Exento"):
+                raise ErrorCfdi("ING-DATO", f"Tipo de factor desconocido en un impuesto: «{factor[:20]}».")
+            if factor in ("Tasa", "Cuota") and tasa is None:
+                raise ErrorCfdi("ING-DATO", f"Un impuesto con factor {factor} no trae TasaOCuota.")
+            destino.append({"impuesto": _texto(x, "Impuesto" + prefijo), "factor": factor,
                             "tasa": None if tasa is None else f"{tasa:.6f}", "base": None if base is None else str(base),
                             "importe": None if importe is None else str(importe)})
     return traslados, retenciones
@@ -208,6 +214,10 @@ def leer_cfdi(contenido: bytes) -> Cfdi:
                           "valor_unitario": str(_decimal(c, "ValorUnitario", False) or ""), "importe": str(importe),
                           "descuento": str(descuento), "objeto_imp": _texto(c, "ObjetoImp", False), "traslados": tras, "retenciones": ret})
     traslados, retenciones = _impuestos(raiz.find(_t(NS_CFDI, "Impuestos")))
+    for r in traslados + retenciones:
+        # A nivel comprobante los impuestos van a dos decimales, igual que SubTotal y Total: aquí nada se redondea.
+        if r["importe"] is not None and Decimal(r["importe"]) != Decimal(r["importe"]).quantize(CENT):
+            raise ErrorCfdi("ING-DATO", f"El impuesto {r['impuesto']} del comprobante trae más de dos decimales: {r['importe']}.")
 
     relacionados = []
     for grupo in raiz.findall(_t(NS_CFDI, "CfdiRelacionados")):

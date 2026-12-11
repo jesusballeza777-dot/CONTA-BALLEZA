@@ -20,7 +20,7 @@ from libro import catalogo, consultas, preparacion, terceros
 from libro.cfdi import ErrorCfdi, leer_cfdi
 from libro.contabilidad import Rechazo, clave_idempotente, contabilizar, huella_propuesta, linea, propuesta
 from libro.ingesta import registrar_cfdi
-from libro.models import (Bitacora, DocumentoCartera, DocumentoFiscal, FuenteArchivo, IngestaRechazo, Poliza, PolizaLinea, Propuesta,
+from libro.models import (Bitacora, DocumentoCartera, DocumentoFiscal, FuenteArchivo, Hallazgo, IngestaRechazo, Poliza, PolizaLinea, Propuesta,
                           Tercero)
 from libro.periodos import cerrar_periodo
 from libro.sintetico import NOMBRES, OPERADORA_SASB, SERVICIOS_REGIO, concepto, uuid_sintetico, v001, xml_cfdi
@@ -194,10 +194,18 @@ class PrimeraFactura(Nucleo, TestCase):
         self.assertEqual(saldos, (D("12000.00"), D("10344.83"), D("1655.17"), 2))
         # El mismo UUID en un archivo que no es idéntico tampoco tiene efecto, y se avisa.
         r = self.cargar(FIXTURE.read_bytes() + b"\n", "V-001 (copia).xml")
-        self.assertContains(r, "duplicado, 0 efectos. El archivo no es idéntico al original registrado: se conserva el primero.")
-        self.assertEqual(self.conteo(), antes)
+        self.assertContains(r, "duplicado, 0 efectos. El archivo no es idéntico al original registrado: se conserva el primero")
+        # Auditoría: el segundo archivo se guarda como original (para poder compararlo) y se abre un hallazgo; nada contable cambia.
+        self.assertEqual(self.conteo(), antes[:5] + (antes[5] + 1,))
+        self.assertEqual(self.saldos(), saldos)
         with self.ctx():
             self.assertEqual(Bitacora.objects.filter(evento="CFDI_DUPLICADO").count(), 2)
+            h = Hallazgo.objects.get(tipo="CFDI-DIFERENTE")
+            self.assertEqual((h.severidad, h.documento.referencia, h.detalle["diferencias"]), ("baja", "V-001", {}))
+        # El mismo archivo distinto otra vez no abre un segundo hallazgo.
+        self.cargar(FIXTURE.read_bytes() + b"\n", "V-001 (copia).xml")
+        with self.ctx():
+            self.assertEqual(Hallazgo.objects.filter(tipo="CFDI-DIFERENTE").count(), 1)
 
     def test_recarga_antes_de_validar_no_duplica_la_propuesta(self):
         self.cargar(FIXTURE.read_bytes())
@@ -332,8 +340,9 @@ class PrimeraFactura(Nucleo, TestCase):
         ajeno = venta(88, emisor=(MIC, NOMBRES[MIC]), receptor=SERVICIOS_REGIO)
         antes = self.conteo()
         r = self.cargar(ajeno, "C-088.xml")
-        self.assertContains(r, f"C-088.xml: ING-RFC · El XML V-088 (UUID …{str(uuid_sintetico('prueba/V-088/' + SERVICIOS_REGIO[0]))[-4:].upper()}) "
-                               f"es de {MIC} para {SERVICIOS_REGIO[0]}: no pertenece a {SNO}.")
+        self.assertContains(r, f"C-088.xml: ING-RFC · El XML (UUID …{str(uuid_sintetico('prueba/V-088/' + SERVICIOS_REGIO[0]))[-4:].upper()}) "
+                               f"no es de {SNO} ni para {SNO}: no pertenece a esta empresa.")
+        self.assertNotContains(r, SERVICIOS_REGIO[0])          # auditoría: ni el RFC ni el folio ajenos quedan en este expediente
         self.assertEqual(self.conteo(), antes, "Ni documento, ni propuesta, ni póliza, ni original en el almacén de la empresa")
         with self.ctx():
             x = IngestaRechazo.objects.get()

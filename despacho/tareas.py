@@ -21,14 +21,20 @@ def ejecutar_tarea(rfc, usuario, nombre, funcion):
         usuario = get_user_model().objects.get(username=usuario)
     empresa = Empresa.objects.get(rfc=rfc)
 
+    inicial = []
+
     def verificar():
         rol = rol_vigente(usuario, empresa)
         if rol is None or not entrada_permitida(empresa, rol):
             raise TareaCancelada(f"{usuario.username} ya no tiene permiso en {rfc}")
+        if inicial and rol != inicial[0]:
+            # La tarea corre con el rol con que empezó: si cambió (p. ej. de contador a auxiliar) no sigue con el viejo.
+            raise TareaCancelada(f"{usuario.username} ya no es {inicial[0]} en {rfc}")
         return rol
 
     try:
         rol = verificar()
+        inicial.append(rol)
         with contexto_empresa(empresa, usuario, rol) as ctx:
             ctx.verificar = verificar
             with transaction.atomic():

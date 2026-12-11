@@ -27,6 +27,8 @@ PERMISOS = {
     "contabilizar": {"auxiliar", "contador"},
     "contabilizar_reservada": {"contador"},
     "controlar_periodo": {"contador"},
+    # F02 · el rango de una carga de metadatos lo declara una persona; si se equivocó, la anula el contador.
+    "anular_metadatos": {"contador"},
 }
 
 # Quién puede entrar según el estado de la empresa.

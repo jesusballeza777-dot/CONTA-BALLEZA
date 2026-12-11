@@ -6,10 +6,9 @@ Es capa de propuesta: confirmar un layout no escribe en el diario.
 """
 from decimal import Decimal
 
-from django.db import transaction
 from django.utils import timezone
 
-from despacho.bitacora import registrar
+from despacho.bitacora import registrar, transaccion_empresa
 from despacho.contexto import actual
 from despacho.permisos import puede
 
@@ -22,7 +21,7 @@ class ErrorLayout(ValueError):
         super().__init__(f"{codigo} · {mensaje}")
 
 
-@transaction.atomic
+@transaccion_empresa
 def confirmar_layout(mov_id, aplicaciones, evidencia, origen="despacho"):
     """Confirma una versión nueva del layout de un movimiento: [(documento_id, importe), …].
 

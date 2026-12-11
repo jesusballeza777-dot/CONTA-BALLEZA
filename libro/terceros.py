@@ -7,10 +7,9 @@ cada alta es un expediente distinto, que se distingue por su identificador inter
 """
 import re
 
-from django.db import transaction
 from django.db.models import Q
 
-from despacho.bitacora import registrar
+from despacho.bitacora import registrar, transaccion_empresa
 from despacho.contexto import actual
 from despacho.esquemas import RFC_RE
 from despacho.permisos import puede
@@ -50,7 +49,7 @@ def _siguiente_subcuenta(padre):
     return f"{padre.codigo[:6]}-{n:03d}"
 
 
-@transaction.atomic
+@transaccion_empresa
 def agregar_rol(tercero, rol, moneda="MXN"):
     """Da al tercero un rol y su subcuenta. El mismo RFC como cliente y proveedor tiene dos subcuentas."""
     _exigir("editar_terceros", "Tu función no permite dar de alta terceros.")
@@ -88,7 +87,7 @@ def subcuenta_propuesta(rol, moneda="MXN"):
         return None
 
 
-@transaction.atomic
+@transaccion_empresa
 def confirmar_tercero(tercero, rol, moneda="MXN"):
     """Un clic del auxiliar: el tercero propuesto desde un CFDI queda activo con su rol y su subcuenta (M03)."""
     tr = agregar_rol(tercero, rol, moneda)
@@ -97,7 +96,7 @@ def confirmar_tercero(tercero, rol, moneda="MXN"):
     return tr
 
 
-@transaction.atomic
+@transaccion_empresa
 def alta_tercero(*, rfc, nombre, roles=("cliente",), alias=(), residencia="MEX", id_fiscal=None, estado="activo"):
     """Alta de un tercero con sus roles y subcuentas. Un RFC no genérico que ya existe no se duplica."""
     ctx = actual()
@@ -125,7 +124,7 @@ def alta_tercero(*, rfc, nombre, roles=("cliente",), alias=(), residencia="MEX",
     return t
 
 
-@transaction.atomic
+@transaccion_empresa
 def agregar_alias(tercero, alias, tipo="alias"):
     """Alias o referencia externa (número de cliente del agente de cobranza). Un alias pertenece a un solo expediente."""
     ctx = actual()
@@ -143,7 +142,7 @@ def agregar_alias(tercero, alias, tipo="alias"):
     return a
 
 
-@transaction.atomic
+@transaccion_empresa
 def renombrar_tercero(tercero, nombre):
     """Cambio de razón social con el mismo RFC: el nombre anterior queda en el historial como alias."""
     ctx = actual()
@@ -162,7 +161,7 @@ def renombrar_tercero(tercero, nombre):
     return tercero
 
 
-@transaction.atomic
+@transaccion_empresa
 def cambiar_estado_tercero(tercero, estado):
     """Propuesto → Activo (lo confirma el auxiliar) → Inactivo (lo decide el contador)."""
     if estado == "activo" and tercero.estado == "propuesto":

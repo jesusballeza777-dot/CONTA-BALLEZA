@@ -5,13 +5,10 @@ y los rechazos C05, C07 ($0.01), C02 y C03. Reinicia los datos de demostración.
 """
 import html
 import re
-import shutil
 from datetime import date
 from decimal import Decimal as D
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.db import connection, transaction
 from django.db.utils import DatabaseError
@@ -19,12 +16,12 @@ from django.test import Client
 
 from despacho import bitacora as bit
 from despacho.contexto import contexto_empresa
-from despacho.esquemas import eliminar_todas_las_estructuras, esquema_al_dia, rol_empresa, rol_servicio
+from despacho.esquemas import reiniciar_datos_de_demostracion, esquema_al_dia, rol_empresa, rol_servicio
 from despacho.models import PerfilUsuario
 from despacho.servicios import confirmar_perfil, crear_empresa
 from libro import catalogo, consultas, terceros
 from libro.contabilidad import Rechazo, clave_idempotente, contabilizar, fm, huella_propuesta, linea, propuesta
-from libro.models import Bitacora, Cuenta, DocumentoCartera, FuenteArchivo, MapaRubro, MapaVersion, Periodo, Poliza, PolizaLinea, Tercero
+from libro.models import Bitacora, Cuenta, DocumentoCartera, FuenteArchivo, MapaRubro, Periodo, Poliza, PolizaLinea, Tercero
 from libro.periodos import cerrar_periodo, reabrir_periodo
 
 SNO, MIC, RCN = "SNO2001019X1", "MIC180522AB3", "RCN1905153K7"
@@ -92,10 +89,7 @@ class Command(BaseCommand):
         U = get_user_model()
 
         self.titulo("0 · Reinicio de los datos de demostración")
-        eliminar_todas_las_estructuras()
-        call_command("flush", interactive=False, verbosity=0)
-        for d in (settings.ORIGINALES_DIR, settings.RESPALDOS_DIR):
-            shutil.rmtree(d, ignore_errors=True)
+        reiniciar_datos_de_demostracion()
         usuarios = {}
         for nombre, socio in [("francisco", True), ("contador", False), ("aux_norte", False), ("aux_cumbres", False), ("fiscal", False)]:
             u = U.objects.create_user(nombre, password=CLAVE)

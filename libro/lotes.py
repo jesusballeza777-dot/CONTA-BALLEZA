@@ -11,14 +11,16 @@
 """
 import hashlib
 import io
+import struct
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 
 from django.db import transaction
 from django.db.models import F, Max
 from django.utils import timezone
 
-from despacho.bitacora import registrar
+from despacho.bitacora import registrar, reservar_cadena
 from despacho.contexto import actual, candado
 from despacho.permisos import puede
 
@@ -76,6 +78,31 @@ def _rechazar(nombre, contenido, codigo, mensaje):
     return ResultadoLote("rechazado", nombre, codigo=r.codigo, mensaje=r.mensaje)
 
 
+def _contar_entradas(contenido: bytes):
+    """Número de archivos que declara el directorio central del ZIP, leído sin construir la lista (o None si no se halla).
+
+    Un ZIP hostil puede declarar millones de entradas; `infolist()` las materializa todas antes de que podamos contarlas.
+    """
+    cola = contenido[-(65535 + 22):]
+    pos = cola.rfind(b"PK\x05\x06")
+    if pos < 0 or len(cola) - pos < 22:
+        return None
+    return struct.unpack("<H", cola[pos + 10:pos + 12])[0]
+
+
+def _aislar_entrada(lote, orden, archivo, huella_xml, codigo, mensaje):
+    r = ingesta._aislar(archivo, b"", codigo, mensaje, lote=lote, huella=huella_xml)
+    _anotar(lote, orden, archivo, huella_xml, r)
+    return r
+
+
+def _anotar(lote, orden, archivo, huella_xml, r):
+    IngestaLoteItem.objects.create(lote=lote, orden=orden, nombre=archivo, huella=huella_xml, resultado=r.estado,
+                                   codigo=r.codigo, mensaje=r.mensaje if r.estado != "nuevo" else "", documento=r.documento)
+    campo = {"nuevo": "nuevos", "duplicado": "duplicados", "rechazado": "rechazados"}[r.estado]
+    IngestaLote.objects.filter(pk=lote.pk).update(procesados=F("procesados") + 1, **{campo: F(campo) + 1})
+
+
 def procesar_zip(nombre, contenido: bytes):
     """Procesa un ZIP de XML en la empresa del contexto. Devuelve `ResultadoLote`; no lanza por el contenido."""
     ctx = actual()
@@ -84,10 +111,13 @@ def procesar_zip(nombre, contenido: bytes):
     nombre = (nombre or "lote.zip").replace("\\", "/").rsplit("/", 1)[-1][:200]
     if len(contenido) > MAX_BYTES:
         return _rechazar(nombre, contenido, "ING-ZIP", "El ZIP excede 50 MB; divídelo por días.")
+    declaradas = _contar_entradas(contenido)
+    if declaradas is not None and declaradas > MAX_ENTRADAS * 2:
+        return _rechazar(nombre, contenido, "ING-ZIP", f"El ZIP declara {declaradas:,} archivos; el máximo por lote es {MAX_ENTRADAS:,}.")
     try:
         z = zipfile.ZipFile(io.BytesIO(contenido))
         entradas = _entradas(z)
-    except zipfile.BadZipFile:
+    except Exception:                                # dañado, truncado o armado a mano: ninguna variante debe dar error 500
         return _rechazar(nombre, contenido, "ING-ZIP", "El archivo no es un ZIP legible o está dañado.")
     if not entradas:
         return _rechazar(nombre, contenido, "ING-ZIP", "El ZIP no trae ningún archivo.")
@@ -106,6 +136,8 @@ def procesar_zip(nombre, contenido: bytes):
             registrar("LOTE_INTERRUMPIDO", {"lote": anterior.id, "huella": huella, "intento": anterior.intento,
                                             "procesados": anterior.procesados, "total": anterior.total})
         cortados.update(estado="interrumpido", terminado_en=timezone.now(), nota="Quedó a medias; se reintentó con una carga nueva.")
+        # Archivos en los que un intento anterior de este mismo ZIP se detuvo: si vuelven a fallar, se aíslan y el lote sigue.
+        tropiezos = {l.procesados + 1 for l in IngestaLote.objects.filter(huella=huella, estado="interrumpido")}
         intento = (IngestaLote.objects.filter(huella=huella).aggregate(m=Max("intento"))["m"] or 0) + 1
         lote = IngestaLote.objects.create(nombre=nombre, huella=huella, tamano=len(contenido), intento=intento, total=len(entradas),
                                           iniciado_por=ctx.nombre_usuario)
@@ -115,26 +147,40 @@ def procesar_zip(nombre, contenido: bytes):
     try:
         for orden, info in enumerate(entradas, 1):
             archivo = info.filename.rsplit("/", 1)[-1][:200]
-            with transaction.atomic():
-                if not archivo.lower().endswith(".xml"):
-                    motivo = ("es un ZIP dentro del ZIP: cárgalo por separado" if archivo.lower().endswith(".zip") else
-                              "son metadatos: cárgalos en el campo «Metadatos del SAT»" if archivo.lower().endswith(".txt") else
-                              "no es un XML de CFDI")
-                    huella_xml = _huella_entrada(z, info)
-                    r = ingesta._aislar(archivo, b"", "ING-TIPO", f"{archivo} {motivo}.", lote=lote, huella=huella_xml)
-                elif info.file_size > MAX_XML:
-                    huella_xml = _huella_entrada(z, info)
-                    r = ingesta._aislar(archivo, b"", "ING-XML", "El archivo excede 5 MB; no es un comprobante.", lote=lote, huella=huella_xml)
-                else:
-                    with z.open(info) as fh:
-                        datos = fh.read(MAX_XML + 1)
-                    huella_xml = hashlib.sha256(datos).hexdigest()
-                    r = ingesta.registrar_cfdi(archivo, datos, lote=lote, cubrir=False)
-                IngestaLoteItem.objects.create(lote=lote, orden=orden, nombre=archivo, huella=huella_xml, resultado=r.estado,
-                                               codigo=r.codigo, mensaje=r.mensaje if r.estado != "nuevo" else "",
-                                               documento=r.documento)
-                campo = {"nuevo": "nuevos", "duplicado": "duplicados", "rechazado": "rechazados"}[r.estado]
-                IngestaLote.objects.filter(pk=lote.pk).update(procesados=F("procesados") + 1, **{campo: F(campo) + 1})
+            huella_xml = ""
+            try:
+                with transaction.atomic():
+                    reservar_cadena()
+                    if not archivo.lower().endswith(".xml"):
+                        motivo = ("es un ZIP dentro del ZIP: cárgalo por separado" if archivo.lower().endswith(".zip") else
+                                  "son metadatos: cárgalos en el campo «Metadatos del SAT»" if archivo.lower().endswith(".txt") else
+                                  "no es un XML de CFDI")
+                        huella_xml = _huella_entrada(z, info)
+                        r = _aislar_entrada(lote, orden, archivo, huella_xml, "ING-TIPO", f"{archivo} {motivo}.")
+                    elif info.file_size > MAX_XML:
+                        huella_xml = _huella_entrada(z, info)
+                        r = _aislar_entrada(lote, orden, archivo, huella_xml, "ING-XML", "El archivo excede 5 MB; no es un comprobante.")
+                    else:
+                        with z.open(info) as fh:
+                            datos = fh.read(MAX_XML + 1)
+                        huella_xml = hashlib.sha256(datos).hexdigest()
+                        r = ingesta.registrar_cfdi(archivo, datos, lote=lote, cubrir=False)
+                        _anotar(lote, orden, archivo, huella_xml, r)
+            except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as e:
+                # El archivo no se pudo extraer (CRC, compresión dañada o no soportada): es un dato malo, no una falla del sistema.
+                with transaction.atomic():
+                    reservar_cadena()
+                    r = _aislar_entrada(lote, orden, archivo, huella_xml or hashlib.sha256(archivo.encode()).hexdigest(), "ING-ZIP",
+                                        f"{archivo} no se pudo extraer del ZIP ({type(e).__name__}).")
+            except Exception as e:
+                if orden not in tropiezos:
+                    raise
+                # Segunda vez que el mismo archivo detiene este ZIP: se aísla para que el resto del lote termine.
+                with transaction.atomic():
+                    reservar_cadena()
+                    r = _aislar_entrada(lote, orden, archivo, huella_xml or hashlib.sha256(archivo.encode()).hexdigest(), "ING-ERROR",
+                                        f"{archivo} provocó dos veces un error inesperado ({type(e).__name__}); se aísla para "
+                                        f"que el resto del lote termine. Revísalo con el contador.")
             resultados.append(r)
             ajenos = ajenos or r.codigo == "ING-RFC"
             if r.documento is not None:
@@ -151,6 +197,7 @@ def procesar_zip(nombre, contenido: bytes):
         return ResultadoLote("interrumpido", nombre, lote=lote, resultados=resultados)
 
     with transaction.atomic():
+        reservar_cadena()
         fuente = None
         if not ajenos:
             fuente, _ = guardar_original(nombre, contenido, origen="cfdi_zip")

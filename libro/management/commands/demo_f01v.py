@@ -10,7 +10,6 @@ Parte B · reinicia y deja Servicios Norte con su apertura AP-00 y la propuesta 
 import hashlib
 import html
 import re
-import shutil
 from datetime import date
 from decimal import Decimal as D
 from pathlib import Path
@@ -18,7 +17,6 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.db import connection, transaction
 from django.db.utils import DatabaseError
@@ -26,7 +24,7 @@ from django.test import Client
 
 from despacho import bitacora as bit
 from despacho.contexto import contexto_empresa
-from despacho.esquemas import eliminar_todas_las_estructuras, esquema_al_dia
+from despacho.esquemas import reiniciar_datos_de_demostracion, esquema_al_dia
 from despacho.models import PerfilUsuario
 from despacho.servicios import confirmar_perfil, crear_empresa
 from libro import catalogo, consultas, preparacion, terceros
@@ -82,10 +80,7 @@ class Command(BaseCommand):
     def escenario(self):
         """Servicios Norte como en el laboratorio MX-01: catálogo, mapa, Operadora SASB en 105-01-001 y apertura de $30,000."""
         U = get_user_model()
-        eliminar_todas_las_estructuras()
-        call_command("flush", interactive=False, verbosity=0)
-        for d in (settings.ORIGINALES_DIR, settings.RESPALDOS_DIR):
-            shutil.rmtree(d, ignore_errors=True)
+        reiniciar_datos_de_demostracion()
         u = {}
         for nombre, socio in [("francisco", True), ("contador", False), ("aux_norte", False), ("aux_cumbres", False), ("fiscal", False)]:
             u[nombre] = U.objects.create_user(nombre, password=CLAVE)
@@ -300,7 +295,7 @@ class Command(BaseCommand):
         r = self.cargar(can, ajeno, "C-088.xml").content.decode()
         with self.como("aux_norte", "auxiliar"):
             rech = list(IngestaRechazo.objects.values_list("codigo", "nombre"))
-        self.ok("C-088.xml: ING-RFC · " in r and f"no pertenece a {SNO}" in r and self.conteo() == antes and rech == [("ING-RFC", "C-088.xml")],
+        self.ok("C-088.xml: ING-RFC · " in r and f"no es de {SNO} ni para {SNO}: no pertenece a esta empresa" in r and self.conteo() == antes and rech == [("ING-RFC", "C-088.xml")],
                 "Un XML de otra empresa se aísla: ni documento, ni propuesta, ni original en el almacén de SNO", "ING-RFC · queda el registro del rechazo")
         r = self.cargar(can, b"<cfdi:Comprobante", "roto.xml").content.decode()
         self.ok("roto.xml: ING-XML · " in r and self.conteo() == antes, "Un archivo ilegible se aísla con su código", "ING-XML")

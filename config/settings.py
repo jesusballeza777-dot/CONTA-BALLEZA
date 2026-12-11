@@ -3,9 +3,24 @@ import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "solo-para-desarrollo-cambiar-en-produccion")
+_CLAVE_DE_DESARROLLO = "solo-para-desarrollo-cambiar-en-produccion"
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", _CLAVE_DE_DESARROLLO)
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
-ALLOWED_HOSTS = ["127.0.0.1", "localhost", "testserver"]
+ALLOWED_HOSTS = ["127.0.0.1", "localhost", "testserver"] + [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if h.strip()]
+if not DEBUG:
+    # Fuera del modo de desarrollo no se arranca con valores de ejemplo: la llave firma sesiones y mensajes.
+    from django.core.exceptions import ImproperlyConfigured
+    if SECRET_KEY == _CLAVE_DE_DESARROLLO or len(SECRET_KEY) < 50:
+        raise ImproperlyConfigured("Con DJANGO_DEBUG=0 define DJANGO_SECRET_KEY con una llave propia de 50 caracteres o más.")
+    if os.environ.get("DB_PASSWORD", "despacho") == "despacho":
+        raise ImproperlyConfigured("Con DJANGO_DEBUG=0 define DB_PASSWORD: la contraseña de ejemplo no se usa con datos reales.")
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = os.environ.get("DJANGO_HTTP_SIN_TLS", "0") != "1"
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+# Cargas: cada archivo se revisa contra MAX_BYTES antes de leerlo; por petición, a lo más 20 archivos.
+DATA_UPLOAD_MAX_NUMBER_FILES = 20
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -62,7 +77,8 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "/entrar/"
 LOGIN_REDIRECT_URL = "/"
-MESSAGE_STORAGE = "django.contrib.messages.storage.cookie.CookieStorage"
+# En sesión, no en cookie: un resumen de lote largo no se pierde por el tope de 4 KB de la cookie.
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 
 # Originales inmutables (XML, PDF, CSV) por empresa, direccionados por su huella.
 ORIGINALES_DIR = Path(os.environ.get("ORIGINALES_DIR", BASE_DIR / "almacen" / "originales"))
