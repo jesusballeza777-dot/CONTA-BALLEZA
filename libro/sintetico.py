@@ -388,3 +388,115 @@ def nc02(emisor=("MIC180522AB3", NOMBRES["MIC180522AB3"])):
                                         conceptos=[concepto("Descuento sobre A-103", "500.00")])),
         "uuid": {"A-103": u("A-103"), "NC-02": u("NC-02")},
     }
+
+
+# ════════════════════════════════════════════════════════════════════ F04 · Estados bancarios sintéticos
+# Renglón: (mov_id, fecha AAAA-MM-DD, descripción, cargo, abono). MX-01: corte del 01 al 07/12, de 30,000.00 a 37,584.00.
+MX01_BANCO = [
+    ("MB-01", "2026-12-04", "SPEI RECIBIDO OPERADORA SASB OSA190312AB1", "0", "11600.00"),
+    ("MB-02", "2026-12-05", "SPEI ENVIADO SERVICIOS REGIO", "2900.00", "0"),
+    ("MB-03", "2026-12-06", "RETIRO EN VENTANILLA FONDO FIJO", "1000.00", "0"),
+    ("MB-04", "2026-12-07", "COMISION POR MANEJO DE CUENTA MAS IVA", "116.00", "0"),
+]
+
+
+def _corrido(movs, saldo_ini, signo=1):
+    saldo, salida = Decimal(str(saldo_ini)), []
+    for m in movs:
+        saldo += signo * (Decimal(str(m[4])) - Decimal(str(m[3])))
+        salida.append(saldo)
+    return salida
+
+
+def estado_csv(movs, saldo_ini, saldo_fin=None, fecha_ini=None, fecha_fin=None, ids=True, saldos=True, signo=1, meta=()):
+    """Corte bancario en CSV: renglones del corte (saldo_ini, saldo_fin, fechas) y después los movimientos."""
+    corrido = _corrido(movs, saldo_ini, signo)
+    fin = saldo_fin if saldo_fin is not None else (corrido[-1] if corrido else Decimal(str(saldo_ini)))
+    lineas = [f"saldo_ini,{Decimal(str(saldo_ini)):.2f}", f"saldo_fin,{Decimal(str(fin)):.2f}"]
+    if fecha_ini:
+        lineas.append(f"fecha_ini,{fecha_ini}")
+    if fecha_fin:
+        lineas.append(f"fecha_fin,{fecha_fin}")
+    lineas += [f"{k},{v}" for k, v in meta]
+    lineas.append(",".join((["mov_id"] if ids else []) + ["fecha_op", "descripcion", "cargo", "abono"] + (["saldo_corrido"] if saldos else [])))
+    for m, s in zip(movs, corrido):
+        celdas = ([m[0]] if ids else []) + [m[1], m[2], f"{Decimal(str(m[3])):.2f}", f"{Decimal(str(m[4])):.2f}"] + ([f"{s:.2f}"] if saldos else [])
+        lineas.append(",".join(celdas))
+    return ("\n".join(lineas) + "\n").encode("utf8")
+
+
+def estado_xlsx(movs, saldo_ini, fecha_ini, fecha_fin, rfc, cuenta, banco="BBVA", aplicaciones=(), saldo_fin=None, naturalezas=None, signo=1):
+    """Contrato de tres hojas (biblia §8.1): Cortes, Movimientos y Aplicaciones. Los importes van como números de Excel."""
+    import io
+
+    import openpyxl
+    corrido = _corrido(movs, saldo_ini, signo)
+    fin = saldo_fin if saldo_fin is not None else (corrido[-1] if corrido else Decimal(str(saldo_ini)))
+    wb = openpyxl.Workbook()
+    h = wb.active
+    h.title = "Cortes"
+    h.append(["corte_id", "rfc", "cuenta", "banco", "moneda", "fecha_ini", "fecha_fin", "saldo_ini", "saldo_fin", "origen", "hash_archivo",
+              "version_mapeo", "preparo", "confirmo"])
+    h.append([f"{rfc}|{cuenta}|{fecha_ini}|{fecha_fin}", rfc, cuenta, banco, "MXN", fecha_ini, fecha_fin, float(Decimal(str(saldo_ini))), float(fin),
+              "Excel", "", "contrato v1", "cliente", "cliente"])
+    h = wb.create_sheet("Movimientos")
+    h.append(["mov_id", "fecha_op", "fecha_valor", "referencia", "descripcion", "cargo", "abono", "saldo_corrido", "importe_original", "moneda",
+              "naturaleza"])
+    for m, s in zip(movs, corrido):
+        h.append([m[0], m[1], "", "", m[2], float(Decimal(str(m[3]))), float(Decimal(str(m[4]))), float(s), "", "MXN",
+                  (naturalezas or {}).get(m[0], "pendiente")])
+    h = wb.create_sheet("Aplicaciones")
+    h.append(["mov_id", "linea", "rfc_tercero", "uuid", "folio", "importe_aplicado", "moneda_doc", "equivalencia", "saldo_anterior",
+              "saldo_posterior", "origen", "autor", "version", "evidencia"])
+    for a in aplicaciones:
+        h.append(list(a))
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _pdf(lineas):
+    """PDF mínimo de texto (Courier 8), una línea por renglón: basta para probar el adaptador sin dependencias."""
+    por_pagina = 80
+    paginas = [lineas[i:i + por_pagina] for i in range(0, max(len(lineas), 1), por_pagina)]
+    objetos = [None, None, b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>"]
+    hijos = []
+    for pagina in paginas:
+        cuerpo = ["BT /F1 8 Tf 9 TL 30 760 Td"]
+        for l in pagina:
+            t = l.encode("latin-1", "replace").decode("latin-1").replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            cuerpo.append(f"({t}) Tj T*")
+        cuerpo.append("ET")
+        flujo = "\n".join(cuerpo).encode("latin-1")
+        objetos.append(b"<< /Length %d >>\nstream\n" % len(flujo) + flujo + b"\nendstream")
+        n_flujo = len(objetos)
+        objetos.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>" % n_flujo)
+        hijos.append(len(objetos))
+    objetos[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objetos[1] = b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % n for n in hijos) + b"] /Count %d >>" % len(hijos)
+    salida, posiciones = bytearray(b"%PDF-1.4\n"), []
+    for n, o in enumerate(objetos, start=1):
+        posiciones.append(len(salida))
+        salida += b"%d 0 obj\n" % n + o + b"\nendobj\n"
+    xref = len(salida)
+    salida += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objetos) + 1)
+    for p in posiciones:
+        salida += b"%010d 00000 n \n" % p
+    salida += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objetos) + 1, xref)
+    return bytes(salida)
+
+
+def estado_pdf(movs, saldo_ini, fecha_ini, fecha_fin, titulo="BANCO SINTETICO, S.A.", saldo_fin=None, omitir=()):
+    """Estado de cuenta en PDF con el formato del mapeo «contrato»: ID, fecha, descripción, cargo, abono y saldo."""
+    corrido = _corrido(movs, saldo_ini)
+    fin = saldo_fin if saldo_fin is not None else (corrido[-1] if corrido else Decimal(str(saldo_ini)))
+    dma = lambda f: f"{f[8:10]}/{f[5:7]}/{f[0:4]}"                                                  # noqa: E731
+    lineas = [titulo, "ESTADO DE CUENTA", f"PERIODO DEL {dma(fecha_ini)} AL {dma(fecha_fin)}", f"SALDO ANTERIOR {Decimal(str(saldo_ini)):,.2f}",
+              "ID FECHA DESCRIPCION CARGO ABONO SALDO"]
+    for m, s in zip(movs, corrido):
+        if m[0] in omitir:
+            continue
+        cargo, abono = Decimal(str(m[3])), Decimal(str(m[4]))
+        lineas.append(f"{m[0]} {dma(m[1])} {m[2]} {f'{cargo:,.2f}' if cargo else '-'} {f'{abono:,.2f}' if abono else '-'} {s:,.2f}")
+    lineas += [f"SALDO FINAL {Decimal(str(fin)):,.2f}", "Este documento es sintetico y no corresponde a ninguna cuenta real."]
+    return _pdf(lineas)

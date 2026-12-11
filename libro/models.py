@@ -332,6 +332,7 @@ class DocumentoCartera(models.Model):
     iva_pendiente = models.DecimalField(max_digits=18, decimal_places=2, default=0)
     vence = models.DateField(null=True)
     metodo = models.TextField(null=True)           # PUE | PPD
+    iva_en_transito = models.DecimalField(max_digits=18, decimal_places=2, default=0)   # F04 · DEC-25: IVA de cheques que el banco no refleja
 
     class Meta:
         managed = False
@@ -348,6 +349,13 @@ class LayoutVersion(models.Model):
     confirmo = models.TextField(null=True)
     confirmado_en = models.DateTimeField(null=True)
     evidencia = models.TextField(null=True)
+    # F04 · M23: qué es el movimiento, de quién y con qué se liga. Lo que no es factura se desglosa por cuenta.
+    naturaleza = models.TextField(null=True)
+    tercero = models.ForeignKey(Tercero, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    clave = models.TextField(null=True)
+    partida = models.ForeignKey("PartidaTransito", on_delete=models.DO_NOTHING, null=True, related_name="+")
+    fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    nota = models.TextField(default="")
 
     class Meta:
         managed = False
@@ -358,8 +366,12 @@ class LayoutVersion(models.Model):
 class LayoutAplicacion(models.Model):
     layout_version = models.ForeignKey(LayoutVersion, on_delete=models.DO_NOTHING, related_name="aplicaciones")
     linea = models.IntegerField()
-    documento = models.ForeignKey(DocumentoCartera, on_delete=models.DO_NOTHING)
+    documento = models.ForeignKey(DocumentoCartera, on_delete=models.DO_NOTHING, null=True)
     importe = models.DecimalField(max_digits=18, decimal_places=2)
+    cuenta = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, null=True, db_column="cuenta", related_name="+")
+    concepto = models.TextField(default="")
+    saldo_anterior = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    saldo_posterior = models.DecimalField(max_digits=18, decimal_places=2, null=True)
 
     class Meta:
         managed = False
@@ -375,9 +387,11 @@ class Aplicacion(models.Model):
     mov_id = models.TextField(null=True)
     layout_version = models.IntegerField(null=True)
     fecha_efecto = models.DateField()
-    clase = models.TextField(default="cobro")      # cobro | pago | nota | anticipo | cancelacion | reversion
+    clase = models.TextField(default="cobro")      # cobro | pago | nota | anticipo | cancelacion | reversion | cheque | iva_cheque | rectificacion
     revierte_a = models.ForeignKey("self", on_delete=models.DO_NOTHING, null=True, related_name="reversiones", db_column="revierte_a")
     uuid_cfdi = models.UUIDField(null=True)
+    iva_transito = models.DecimalField(max_digits=18, decimal_places=2, default=0)      # F04 · DEC-25: IVA de un cheque en tránsito
+    rectificacion = models.ForeignKey("Rectificacion", on_delete=models.DO_NOTHING, null=True, related_name="aplicaciones")
 
     class Meta:
         managed = False
@@ -897,3 +911,284 @@ class CoberturaDia(models.Model):
         managed = False
         db_table = "cobertura_dia"
         ordering = ["fecha", "sentido"]
+
+
+# ══════════════════════════════════════════════════════════════════ F04 · Bancos, layout y conciliación
+class CuentaBancaria(models.Model):
+    """Una cuenta de banco o una tarjeta de crédito: una cuenta contable afectable con su estado de cuenta propio."""
+    cuenta = models.OneToOneField(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta", related_name="bancaria")
+    tipo = models.TextField(default="banco")           # banco | tarjeta
+    signo = models.SmallIntegerField(default=1)        # +1 el saldo crece con abonos; −1 es deuda y crece con cargos
+    banco = models.TextField()
+    alias = models.TextField()
+    terminacion = models.TextField(default="")
+    moneda = models.CharField(max_length=3, default="MXN")
+    mapeo_clave = models.TextField(default="contrato")
+    estado = models.TextField(default="activa")
+    creada_por = models.TextField()
+    creada_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "cuenta_bancaria"
+        ordering = ["cuenta_id"]
+
+    def __str__(self):
+        return self.alias
+
+
+class MapeoBancario(models.Model):
+    clave = models.TextField()
+    version = models.IntegerField()
+    definicion = models.JSONField()
+    fuente = models.TextField()
+    creado_por = models.TextField()
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "mapeo_bancario"
+        ordering = ["clave", "-version"]
+
+
+class CorteBancario(models.Model):
+    corte_id = models.TextField(unique=True)
+    cuenta_bancaria = models.ForeignKey(CuentaBancaria, on_delete=models.DO_NOTHING, related_name="cortes")
+    clase = models.TextField(default="corte")          # corte | definitivo
+    signo = models.SmallIntegerField()
+    fecha_ini = models.DateField()
+    fecha_fin = models.DateField()
+    saldo_ini = models.DecimalField(max_digits=18, decimal_places=2)
+    saldo_fin = models.DecimalField(max_digits=18, decimal_places=2)
+    abonos = models.DecimalField(max_digits=18, decimal_places=2)
+    cargos = models.DecimalField(max_digits=18, decimal_places=2)
+    renglones = models.IntegerField()
+    nuevos = models.IntegerField()
+    reconocidos = models.IntegerField()
+    origen = models.TextField()
+    fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, related_name="+")
+    hash_archivo = models.CharField(max_length=64)
+    mapeo_clave = models.TextField()
+    mapeo_version = models.IntegerField()
+    preparo = models.TextField()
+    confirmo = models.TextField()
+    importado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "corte_bancario"
+        ordering = ["cuenta_bancaria_id", "fecha_ini", "id"]
+
+
+class MovimientoBancario(models.Model):
+    """Un renglón del estado original, literal. Nunca se edita; lo que significa lo dice su layout."""
+    cuenta_bancaria = models.ForeignKey(CuentaBancaria, on_delete=models.DO_NOTHING, related_name="movimientos")
+    mov_id = models.TextField(unique=True)
+    id_banco = models.TextField(null=True)
+    corte = models.ForeignKey(CorteBancario, on_delete=models.DO_NOTHING, related_name="movimientos")
+    ordinal = models.IntegerField()
+    fecha_op = models.DateField()
+    fecha_valor = models.DateField(null=True)
+    referencia = models.TextField(default="")
+    descripcion = models.TextField(default="")
+    cargo = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    abono = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    saldo_corrido = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    importe_original = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    moneda = models.CharField(max_length=3, default="MXN")
+    huella = models.CharField(max_length=64)
+
+    class Meta:
+        managed = False
+        db_table = "movimiento_bancario"
+        ordering = ["cuenta_bancaria_id", "fecha_op", "id"]
+
+    @property
+    def importe(self):
+        return self.cargo or self.abono
+
+    @property
+    def es_abono(self):
+        return self.abono > 0
+
+
+class CorteMovimiento(models.Model):
+    corte = models.ForeignKey(CorteBancario, on_delete=models.DO_NOTHING, related_name="apariciones")
+    ordinal = models.IntegerField()
+    movimiento = models.ForeignKey(MovimientoBancario, on_delete=models.DO_NOTHING, related_name="apariciones")
+    nuevo = models.BooleanField()
+    pk = models.CompositePrimaryKey("corte_id", "ordinal")
+
+    class Meta:
+        managed = False
+        db_table = "corte_movimiento"
+        ordering = ["corte_id", "ordinal"]
+
+
+class PartidaTransito(models.Model):
+    """Cheque entregado o depósito hecho que el banco aún no refleja. Vive en libros con su fecha."""
+    clave = models.TextField(unique=True)
+    cuenta_bancaria = models.ForeignKey(CuentaBancaria, on_delete=models.DO_NOTHING, related_name="partidas")
+    tipo = models.TextField()                          # cheque | deposito
+    fecha_libro = models.DateField()
+    importe = models.DecimalField(max_digits=18, decimal_places=2)
+    concepto = models.TextField()
+    evidencia = models.TextField()
+    creada_por = models.TextField()
+    creada_en = models.DateTimeField(auto_now_add=True)
+    movimiento = models.OneToOneField(MovimientoBancario, on_delete=models.DO_NOTHING, null=True, related_name="partida")
+    ligada_por = models.TextField(null=True)
+    ligada_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "partida_transito"
+        ordering = ["fecha_libro", "id"]
+
+
+class AclaracionBancaria(models.Model):
+    clave = models.TextField(unique=True)
+    movimiento = models.ForeignKey(MovimientoBancario, on_delete=models.DO_NOTHING, related_name="aclaraciones")
+    motivo = models.TextField()
+    detalle = models.JSONField(default=dict)
+    vence = models.DateField()
+    pedida_por = models.TextField()
+    pedida_en = models.DateTimeField(auto_now_add=True)
+    estado = models.TextField(default="abierta")       # abierta | respondida | por_identificar
+    respuesta = models.TextField(null=True)
+    respondida_por = models.TextField(null=True)
+    respondida_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "aclaracion_bancaria"
+        ordering = ["-id"]
+
+
+class Rectificacion(models.Model):
+    """A36 · El evento RECTIFICA_APLICACION: el layout vN+1 corrige el folio de una aplicación ya publicada (DEC-31)."""
+    mov_id = models.TextField()
+    layout_anterior = models.IntegerField()
+    layout_nuevo = models.IntegerField()
+    clase = models.TextField()                         # evento (sin póliza) | reclasificacion (con póliza)
+    estado = models.TextField(default="pendiente")     # pendiente | aprobada | sustituida
+    poliza = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, related_name="rectificaciones")
+    detalle = models.JSONField()
+    solicitada_por = models.TextField()
+    solicitada_en = models.DateTimeField(auto_now_add=True)
+    motivo = models.TextField(null=True)
+    aprobada_por = models.TextField(null=True)
+    aprobada_en = models.DateTimeField(null=True)
+    huella = models.CharField(max_length=64, null=True)
+    poliza_ajuste = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, null=True, related_name="+")
+
+    class Meta:
+        managed = False
+        db_table = "rectificacion"
+        ordering = ["-id"]
+
+
+class Conciliacion(models.Model):
+    cuenta_bancaria = models.ForeignKey(CuentaBancaria, on_delete=models.DO_NOTHING, related_name="conciliaciones")
+    periodo = models.CharField(max_length=7)
+    saldo_banco = models.DecimalField(max_digits=18, decimal_places=2)
+    cheques_transito = models.DecimalField(max_digits=18, decimal_places=2)
+    depositos_transito = models.DecimalField(max_digits=18, decimal_places=2)
+    saldo_conciliado = models.DecimalField(max_digits=18, decimal_places=2)
+    saldo_libros = models.DecimalField(max_digits=18, decimal_places=2)
+    diferencia = models.DecimalField(max_digits=18, decimal_places=2)
+    detalle = models.JSONField()
+    revisada_por = models.TextField()
+    revisada_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "conciliacion"
+        ordering = ["-id"]
+
+
+class FondoCaja(models.Model):
+    clave = models.TextField(unique=True)
+    cuenta = models.OneToOneField(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta", related_name="fondo")
+    custodio = models.TextField()
+    monto = models.DecimalField(max_digits=18, decimal_places=2)
+    creado_por = models.TextField()
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "fondo_caja"
+        ordering = ["clave"]
+
+
+class ValeCaja(models.Model):
+    fondo = models.ForeignKey(FondoCaja, on_delete=models.DO_NOTHING, related_name="vales")
+    folio = models.TextField()
+    fecha = models.DateField()
+    concepto = models.TextField()
+    cuenta_gasto = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta_gasto", related_name="+")
+    subtotal = models.DecimalField(max_digits=18, decimal_places=2)
+    iva = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    no_deducible = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=18, decimal_places=2)
+    comprobante = models.TextField(default="")
+    motivo = models.TextField(default="")
+    capturado_por = models.TextField()
+    capturado_en = models.DateTimeField(auto_now_add=True)
+    consumo = models.TextField(null=True)
+    reposicion = models.TextField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "vale_caja"
+        ordering = ["fondo_id", "fecha", "id"]
+
+
+class ArqueoCaja(models.Model):
+    fondo = models.ForeignKey(FondoCaja, on_delete=models.DO_NOTHING, related_name="arqueos")
+    fecha = models.DateField()
+    efectivo = models.DecimalField(max_digits=18, decimal_places=2)
+    vales = models.DecimalField(max_digits=18, decimal_places=2)
+    fondo_monto = models.DecimalField(max_digits=18, decimal_places=2, db_column="fondo")
+    diferencia = models.DecimalField(max_digits=18, decimal_places=2)
+    nota = models.TextField(default="")
+    hecho_por = models.TextField()
+    hecho_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "arqueo_caja"
+        ordering = ["-id"]
+
+
+class Prestamo(models.Model):
+    clave = models.TextField(unique=True)
+    tercero = models.ForeignKey(Tercero, on_delete=models.DO_NOTHING, related_name="prestamos")
+    cuenta = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta", related_name="+")
+    moneda = models.CharField(max_length=3, default="MXN")
+    importe = models.DecimalField(max_digits=18, decimal_places=2)
+    fecha = models.DateField()
+    en_efectivo = models.BooleanField(default=False)
+    condiciones = models.TextField(default="")
+    contrato = models.TextField()
+    cuenta_interes = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta_interes", null=True, related_name="+")
+    creado_por = models.TextField()
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "prestamo"
+        ordering = ["fecha", "id"]
+
+
+class PrestamoPago(models.Model):
+    prestamo = models.ForeignKey(Prestamo, on_delete=models.DO_NOTHING, related_name="tabla")
+    numero = models.IntegerField()
+    fecha = models.DateField()
+    capital = models.DecimalField(max_digits=18, decimal_places=2)
+    interes = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+
+    class Meta:
+        managed = False
+        db_table = "prestamo_pago"
+        ordering = ["prestamo_id", "numero"]

@@ -37,7 +37,10 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           # F03 · reglas, clasificación, correcciones, aclaraciones y medición
           "regla_clasificacion", "clasificacion_linea", "correccion_clasificacion", "politica_agrupacion", "aclaracion",
           "lote_preparacion", "revision_tiempo",
-          "parametro", "cartera_marca", "comparacion_externa"]
+          "parametro", "cartera_marca", "comparacion_externa",
+          # F04 · bancos, layout, rectificación, conciliación, caja y préstamos
+          "cuenta_bancaria", "mapeo_bancario", "corte_bancario", "movimiento_bancario", "corte_movimiento", "partida_transito",
+          "aclaracion_bancaria", "rectificacion", "conciliacion", "fondo_caja", "vale_caja", "arqueo_caja", "prestamo", "prestamo_pago"]
 
 
 class RespaldoInvalido(Exception):

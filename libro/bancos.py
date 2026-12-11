@@ -1,0 +1,1363 @@
+"""F04 · Bancos: del estado original al saldo en libros y al saldo de cada factura (M07, M23, M27 · biblia §8).
+
+El original bancario dice qué pasó (DEC-32); el layout confirmado dice a qué corresponde (RQ-29); la póliza la publica
+`contabilizar()` con la decisión de una persona. Aquí se lee el estado (CSV, Excel o PDF con mapeo versionado), se
+coteja «saldo inicial + abonos − cargos = saldo final» (V-38), se reconoce cada renglón por su ID o por su huella y
+ordinal, se confirma el layout de cada movimiento y se prepara UNA propuesta por movimiento. Nada de esto escribe en el
+diario. La corrección de un folio ya publicado sigue el recorrido de rectificación (A36, DEC-31).
+"""
+import csv
+import hashlib
+import io
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+from django.db.models import Q
+
+from despacho import calendario
+from despacho.bitacora import registrar, transaccion_empresa
+from despacho.contexto import actual, candado
+from despacho.permisos import puede
+
+from . import cartera, consultas, parametros
+from .contabilidad import (CON_LAYOUT, _aplicaciones_vivas, _decimal_estricto, clave_idempotente, fm, huella_propuesta,
+                           huella_rectificacion, iva_de_aplicacion, linea, propuesta, sustituir_rectificaciones)
+from .models import (AclaracionBancaria, Aplicacion, Conciliacion, CorteBancario, CorteMovimiento, Cuenta, CuentaBancaria, CuentaFuncion,
+                     DocumentoCartera, DocumentoFiscal, LayoutAplicacion, LayoutVersion, MapeoBancario, MovimientoBancario, PartidaTransito,
+                     Poliza, PolizaLinea, Prestamo, Propuesta, Rectificacion, Tercero)
+from .originales import guardar_original
+
+CERO = Decimal("0.00")
+CENT = Decimal("0.01")
+VIVAS = ("preparada", "en_revision", "devuelta")
+MAX_RENGLONES = 20000
+ORIGENES = {"csv": "CSV", "xlsx": "Excel", "pdf": "PDF"}
+# Naturalezas del contrato (§8.1) y dos del despacho para lo que el contrato no nombra: enteros de impuestos y «otro».
+NATURALEZAS = {"cobro": "Cobro de clientes", "pago": "Pago a proveedores", "anticipo": "Anticipo de cliente", "traspaso": "Traspaso entre cuentas",
+               "comision": "Comisión bancaria", "prestamo": "Préstamo", "caja": "Caja chica", "tarjeta": "Tarjeta de crédito",
+               "nomina": "Nómina", "impuestos": "Entero de impuestos", "otro": "Otro (por cuenta)", "pendiente": "Por identificar"}
+EVENTO = {"cobro": "COBRO", "pago": "PAGO", "comision": "COMISION", "caja": "CAJA", "prestamo": "PRESTAMO", "tarjeta": "TARJETA",
+          "nomina": "NOMINA", "impuestos": "IMPUESTOS", "otro": "BANCO", "pendiente": "DEPOSITO", "traspaso": "TRASPASO"}
+EVENTOS_BANCO = tuple(EVENTO.values())
+NOMBRE_EVENTO = {"COBRO": "cobro", "PAGO": "pago", "COMISION": "comisión bancaria", "CAJA": "caja chica", "PRESTAMO": "préstamo",
+                 "TARJETA": "tarjeta de crédito", "NOMINA": "nómina", "IMPUESTOS": "entero de impuestos", "BANCO": "movimiento bancario",
+                 "DEPOSITO": "depósito por identificar", "TRASPASO": "traspaso entre cuentas", "IVA_CHEQUE": "IVA de un cheque cobrado",
+                 "CONSUMO_CAJA": "consumo de caja chica", "RECTIFICA_APLICACION": "rectificación de una aplicación"}
+SOLO_ABONO, SOLO_CARGO = ("cobro", "anticipo"), ("pago", "comision", "nomina", "impuestos")
+META = {"saldo_ini": ("saldo_ini", "saldo inicial", "saldo anterior"), "saldo_fin": ("saldo_fin", "saldo final"),
+        "fecha_ini": ("fecha_ini", "fecha inicial", "desde"), "fecha_fin": ("fecha_fin", "fecha final", "hasta"),
+        "cuenta": ("cuenta",), "rfc": ("rfc",), "banco": ("banco",), "moneda": ("moneda",), "preparo": ("preparo",), "confirmo": ("confirmo",),
+        "corte_id": ("corte_id",), "origen": ("origen",), "version_mapeo": ("version_mapeo",), "hash_archivo": ("hash_archivo",)}
+COLUMNAS_APLICACION = ("mov_id", "linea", "rfc_tercero", "uuid", "folio", "importe_aplicado", "moneda_doc", "equivalencia", "saldo_anterior",
+                       "saldo_posterior", "origen", "autor", "version", "evidencia")
+
+
+class ErrorBanco(ValueError):
+    """Un rechazo de bancos, con código y mensaje en español (BAN-…, LAY-…)."""
+
+    def __init__(self, codigo, mensaje):
+        self.codigo, self.mensaje = codigo, mensaje
+        super().__init__(f"{codigo} · {mensaje}")
+
+
+def _exigir(permiso, mensaje):
+    if not puede(actual().rol, permiso):
+        raise ErrorBanco("BAN-PERMISO", mensaje)
+
+
+def _normal(texto):
+    t = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode()
+    return " ".join(t.lower().replace("_", " ").split())
+
+
+def _texto(v):
+    if v is None:
+        return ""
+    if isinstance(v, datetime):
+        return v.date().isoformat()
+    if isinstance(v, date):
+        return v.isoformat()
+    if isinstance(v, float):
+        # Excel guarda los números como binarios: se toma su escritura más corta (11600.01), nunca se opera con el flotante.
+        return repr(v)[:-2] if repr(v).endswith(".0") else repr(v)
+    return str(v).strip()
+
+
+def _dec(v, donde, vacio=CERO):
+    """Importe exacto de una celda del estado. Vacío o guion = `vacio`. Nunca flotante (regla 4)."""
+    t = _texto(v).replace("$", "").replace(" ", "")
+    if t in ("", "-"):
+        return vacio
+    d = _decimal_estricto(t)
+    if d is None or d != d.quantize(CENT):
+        raise ErrorBanco("BAN-IMPORTE", f"Importe ilegible en {donde}: «{t[:30]}». Se espera un decimal con punto, a dos decimales.")
+    return d.quantize(CENT)
+
+
+def _fecha(v, formatos, donde):
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    t = _texto(v)
+    for f in formatos:
+        try:
+            return datetime.strptime(t[:10], f).date()
+        except ValueError:
+            continue
+    raise ErrorBanco("BAN-FECHA", f"Fecha ilegible en {donde}: «{t[:30]}».")
+
+
+# ══════════════════════════════════════════════════════════════════ Cuentas bancarias y mapeos
+@transaccion_empresa
+def alta_cuenta_bancaria(cuenta, banco, alias, terminacion="", tipo="banco", mapeo="contrato"):
+    """El contador declara qué cuenta contable es una cuenta de banco (o una tarjeta, M28) y con qué mapeo se lee su estado."""
+    _exigir("mantener_bancos", "Las cuentas bancarias las da de alta el contador.")
+    cta = Cuenta.objects.filter(codigo=str(cuenta or "").strip()).first()
+    banco, alias = " ".join(str(banco or "").split()), " ".join(str(alias or "").split())
+    if cta is None or not cta.afectable or cta.estado != "activa":
+        raise ErrorBanco("BAN-CUENTA", f"La cuenta {cuenta} no existe o no es afectable.")
+    if tipo not in ("banco", "tarjeta") or not banco or not alias:
+        raise ErrorBanco("BAN-DATOS", "Indica banco, alias y si es cuenta de banco o tarjeta de crédito.")
+    if CuentaBancaria.objects.filter(Q(cuenta=cta) | Q(alias=alias)).exists():
+        raise ErrorBanco("BAN-CUENTA", f"La cuenta {cta.codigo} o el alias «{alias}» ya están registrados.")
+    if not MapeoBancario.objects.filter(clave=mapeo).exists():
+        raise ErrorBanco("BAN-MAPEO", f"El mapeo «{mapeo}» no existe.")
+    cb = CuentaBancaria.objects.create(cuenta=cta, tipo=tipo, signo=-1 if tipo == "tarjeta" else 1, banco=banco, alias=alias,
+                                       terminacion=str(terminacion or "").strip(), moneda=cta.moneda, mapeo_clave=mapeo,
+                                       creada_por=actual().nombre_usuario)
+    registrar("CUENTA_BANCARIA_ALTA", {"cuenta": cta.codigo, "alias": alias, "tipo": tipo, "mapeo": mapeo})
+    return cb
+
+
+def mapeo_vigente(clave):
+    m = MapeoBancario.objects.filter(clave=clave).order_by("-version").first()
+    if m is None:
+        raise ErrorBanco("BAN-MAPEO", f"El mapeo «{clave}» no existe.")
+    return m
+
+
+@transaccion_empresa
+def definir_mapeo(clave, definicion, fuente):
+    """Versión nueva de un mapeo de columnas. Los cortes ya importados conservan la versión con que se leyeron."""
+    _exigir("mantener_bancos", "Los mapeos de columnas los define el contador.")
+    clave, fuente = str(clave or "").strip().lower(), " ".join(str(fuente or "").split())
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", clave) or not fuente or not isinstance(definicion, dict) or not isinstance(definicion.get("columnas"), dict):
+        raise ErrorBanco("BAN-MAPEO", "El mapeo necesita clave, fuente y sus columnas.")
+    faltan = [c for c in ("fecha_op", "cargo", "abono") if not definicion["columnas"].get(c)]
+    if faltan:
+        raise ErrorBanco("BAN-MAPEO", f"Al mapeo le faltan las columnas: {', '.join(faltan)}.")
+    if definicion.get("pdf"):
+        try:
+            re.compile(definicion["pdf"])
+        except re.error as e:
+            raise ErrorBanco("BAN-MAPEO", f"La expresión del adaptador PDF no es válida: {e}.")
+    ultima = MapeoBancario.objects.filter(clave=clave).order_by("-version").first()
+    m = MapeoBancario.objects.create(clave=clave, version=(ultima.version if ultima else 0) + 1, definicion=definicion, fuente=fuente,
+                                     creado_por=actual().nombre_usuario)
+    registrar("MAPEO_BANCARIO", {"clave": clave, "version": m.version, "fuente": fuente})
+    return m
+
+
+# ══════════════════════════════════════════════════════════════════ F04.1 · Lectura: CSV, Excel y PDF
+@dataclass
+class Lectura:
+    origen: str
+    meta: dict = field(default_factory=dict)
+    movimientos: list = field(default_factory=list)        # dict campo → celda cruda
+    aplicaciones: list = field(default_factory=list)       # hoja Aplicaciones del contrato
+
+
+def _clave_meta(celda):
+    n = _normal(celda)
+    return next((k for k, alias in META.items() if n in [_normal(a) for a in alias]), None)
+
+
+def _tabla(filas, mapeo, donde):
+    """Filas crudas → (meta, renglones). Antes del encabezado admite renglones «saldo_ini, 30000.00» del corte."""
+    alias = {_normal(a): campo for campo, lista in mapeo["columnas"].items() for a in lista}
+    alias["naturaleza"] = "naturaleza"
+    meta, encabezado, renglones = {}, None, []
+    for fila in filas:
+        celdas = [c for c in fila]
+        if not any(_texto(c) for c in celdas):
+            continue
+        if encabezado is None:
+            llenas = [c for c in celdas if _texto(c)]
+            k = _clave_meta(celdas[0])
+            campos = [alias.get(_normal(c)) for c in celdas]
+            if "fecha_op" in campos and ("cargo" in campos or "abono" in campos):
+                encabezado = campos
+            elif k is not None and len(llenas) == 2:
+                meta[k] = llenas[1]
+            else:
+                raise ErrorBanco("BAN-FORMATO", f"No se reconoce el encabezado de {donde}: se esperan las columnas del mapeo (fecha, cargo, abono…).")
+            continue
+        if len(renglones) >= MAX_RENGLONES:
+            raise ErrorBanco("BAN-FORMATO", f"{donde} trae más de {MAX_RENGLONES:,} renglones: divídelo por periodo.")
+        renglones.append({campo: celdas[i] for i, campo in enumerate(encabezado) if campo and i < len(celdas)})
+    if encabezado is None:
+        raise ErrorBanco("BAN-FORMATO", f"{donde} no trae el encabezado de movimientos.")
+    return meta, renglones
+
+
+def _leer_csv(contenido, mapeo):
+    try:
+        texto = contenido.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = contenido.decode("latin-1")
+    primera = next((l for l in texto.splitlines() if l.strip()), "")
+    delim = max(",;\t|", key=primera.count)
+    meta, renglones = _tabla(csv.reader(io.StringIO(texto), delimiter=delim), mapeo, "el CSV")
+    return Lectura("CSV", meta, renglones)
+
+
+def _leer_xlsx(contenido, mapeo):
+    import openpyxl
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
+    except Exception:
+        raise ErrorBanco("BAN-FORMATO", "El archivo no es un libro de Excel legible (.xlsx).")
+    hojas = {_normal(n): wb[n] for n in wb.sheetnames}
+    hoja = hojas.get("movimientos") or wb[wb.sheetnames[0]]
+    meta, renglones = _tabla(hoja.iter_rows(values_only=True), mapeo, f"la hoja «{hoja.title}»")
+    if "cortes" in hojas:
+        filas = [f for f in hojas["cortes"].iter_rows(values_only=True) if any(_texto(c) for c in f)]
+        if len(filas) != 2:
+            raise ErrorBanco("BAN-FORMATO", "La hoja «Cortes» debe traer su encabezado y un solo corte por archivo.")
+        for nombre, valor in zip(filas[0], filas[1]):
+            k = _clave_meta(nombre)
+            if k is not None and _texto(valor):
+                meta[k] = valor
+    aplicaciones = []
+    if "aplicaciones" in hojas:
+        filas = [f for f in hojas["aplicaciones"].iter_rows(values_only=True) if any(_texto(c) for c in f)]
+        if filas:
+            campos = [_normal(c).replace(" ", "_") for c in filas[0]]
+            aplicaciones = [{c: f[i] for i, c in enumerate(campos) if c in COLUMNAS_APLICACION and i < len(f)} for f in filas[1:]]
+    return Lectura("Excel", meta, renglones, aplicaciones)
+
+
+def _leer_pdf(contenido, mapeo):
+    """F04.7 · Adaptador PDF: cada línea que cumple la expresión del mapeo es un renglón. El cotejo de saldo lo protege (V-38):
+    si una línea no se leyó, la suma no llega al saldo final y el corte completo se rechaza."""
+    patron = mapeo.get("pdf")
+    if not patron:
+        raise ErrorBanco("BAN-MAPEO", "El mapeo de esta cuenta no define el adaptador PDF.")
+    try:
+        from pypdf import PdfReader
+        lineas = [l.strip() for pagina in PdfReader(io.BytesIO(contenido)).pages for l in (pagina.extract_text() or "").splitlines()]
+    except Exception:
+        raise ErrorBanco("BAN-FORMATO", "El PDF no se pudo leer como texto. Si es una imagen, captura el corte en Excel o CSV.")
+    rx, meta, renglones = re.compile(patron), {}, []
+    periodo = re.compile(r"(?i)per[ií]odo\s+del\s+(\d{2}/\d{2}/\d{4})\s+al\s+(\d{2}/\d{2}/\d{4})")
+    saldo = re.compile(r"(?i)^saldo\s+(anterior|inicial|final)\s*:?\s+\$?\s*(-?[\d,]+\.\d{2})$")
+    for l in lineas:
+        m = rx.match(l)
+        if m:
+            renglones.append({k: v for k, v in m.groupdict().items() if v is not None})
+            continue
+        m = periodo.search(l)
+        if m:
+            meta["fecha_ini"], meta["fecha_fin"] = m.group(1), m.group(2)
+        m = saldo.match(l)
+        if m:
+            meta["saldo_fin" if m.group(1).lower() == "final" else "saldo_ini"] = m.group(2)
+    return Lectura("PDF", meta, renglones)
+
+
+def leer_estado(nombre, contenido, definicion):
+    """Lee un estado bancario según su tipo de archivo. No escribe."""
+    if contenido[:5] == b"%PDF-":
+        return _leer_pdf(contenido, definicion)
+    if contenido[:2] == b"PK":
+        return _leer_xlsx(contenido, definicion)
+    if str(nombre or "").lower().endswith((".csv", ".txt")):
+        return _leer_csv(contenido, definicion)
+    raise ErrorBanco("BAN-FORMATO", "Formato no admitido: sube el estado en CSV, Excel (.xlsx) o PDF.")
+
+
+# ══════════════════════════════════════════════════════════════════ F04.2 · Importación con cotejo y deduplicación
+@dataclass
+class ResultadoCorte:
+    corte: CorteBancario
+    nuevo: bool                    # False = el mismo corte ya estaba: 0 efectos
+    nuevos: int = 0
+    reconocidos: int = 0
+    hallazgos: list = field(default_factory=list)          # BK-DIF y avisos
+    lectura: Lectura | None = None
+
+
+def _huella_renglon(cb, r):
+    base = "|".join([cb.cuenta_id, r["fecha_op"].isoformat(), r["descripcion"], r["referencia"], f"{r['cargo']:.2f}", f"{r['abono']:.2f}",
+                     "" if r["saldo_corrido"] is None else f"{r['saldo_corrido']:.2f}"])
+    return hashlib.sha256(base.encode("utf8")).hexdigest()
+
+
+def _renglones(cb, lectura, definicion):
+    formatos = definicion.get("fechas") or ["%Y-%m-%d"]
+    salida = []
+    for n, crudo in enumerate(lectura.movimientos, start=1):
+        donde = f"el renglón {n}"
+        cargo, abono = _dec(crudo.get("cargo"), donde), _dec(crudo.get("abono"), donde)
+        if cargo < 0 or abono < 0 or (cargo > 0) == (abono > 0):
+            raise ErrorBanco("BAN-RENGLON", f"El renglón {n} debe traer cargo o abono: uno mayor que cero y el otro en cero "
+                                            f"(trae cargo {fm(cargo)} y abono {fm(abono)}).")
+        r = dict(n=n, id_banco=_texto(crudo.get("mov_id")) or None, fecha_op=_fecha(crudo.get("fecha_op"), formatos, donde),
+                 fecha_valor=_fecha(crudo["fecha_valor"], formatos, donde) if _texto(crudo.get("fecha_valor")) else None,
+                 referencia=_texto(crudo.get("referencia")), descripcion=_texto(crudo.get("descripcion")), cargo=cargo, abono=abono,
+                 saldo_corrido=_dec(crudo.get("saldo_corrido"), donde, vacio=None),
+                 importe_original=_dec(crudo.get("importe_original"), donde, vacio=None),
+                 moneda=(_texto(crudo.get("moneda")) or cb.moneda).upper(), naturaleza=_normal(crudo.get("naturaleza")) or None)
+        if r["moneda"] != cb.moneda:
+            raise ErrorBanco("BAN-MONEDA", f"El renglón {n} viene en {r['moneda']} y la cuenta {cb.alias} se lleva en {cb.moneda}.")
+        if r["id_banco"] and len(r["id_banco"]) > 80:
+            raise ErrorBanco("BAN-RENGLON", f"El ID del renglón {n} es demasiado largo.")
+        r["huella"] = _huella_renglon(cb, r)
+        salida.append(r)
+    return salida
+
+
+def _cotejar(cb, saldo_ini, saldo_fin, renglones):
+    """V-38 · saldo inicial + abonos − cargos = saldo final (en una tarjeta, + cargos − abonos). Si no, el corte no entra."""
+    abonos = sum((r["abono"] for r in renglones), CERO)
+    cargos = sum((r["cargo"] for r in renglones), CERO)
+    calculado = saldo_ini + cb.signo * (abonos - cargos)
+    pista = ""
+    corrido = saldo_ini
+    if renglones and all(r["saldo_corrido"] is not None for r in renglones):
+        for r in renglones:
+            corrido += cb.signo * (r["abono"] - r["cargo"])
+            if corrido != r["saldo_corrido"]:
+                pista = (f" El saldo corrido se rompe en el renglón {r['n']} ({r['fecha_op']:%d/%m} {r['descripcion'][:30]}): "
+                         f"debería ser {fm(corrido)} y el banco dice {fm(r['saldo_corrido'])}.")
+                break
+        if not pista and calculado == saldo_fin:
+            pista = ""
+    if calculado != saldo_fin or pista:
+        formula = "abonos − cargos" if cb.signo == 1 else "cargos − abonos"
+        raise ErrorBanco("BAN-SALDO", f"El corte no cuadra: saldo inicial {fm(saldo_ini)} + {formula} = {fm(calculado)}; el estado dice "
+                                      f"{fm(saldo_fin)} (diferencia {fm(abs(calculado - saldo_fin))}). Falta o sobra un renglón: "
+                                      f"no se importó nada (V-38).{pista}")
+    return abonos, cargos
+
+
+def importar_corte(cb, nombre, contenido: bytes, *, clase="corte", saldo_ini=None, saldo_fin=None, fecha_ini=None, fecha_fin=None,
+                   confirmo=None):
+    """F04.1/F04.2 · Importa un corte bancario. Si no cuadra o contradice lo ya importado, no entra nada y el rechazo
+    queda en la bitácora. Repetir el mismo corte no duplica: devuelve el existente con `nuevo=False`."""
+    try:
+        return _importar_corte(cb, nombre, contenido, clase, saldo_ini, saldo_fin, fecha_ini, fecha_fin, confirmo)
+    except ErrorBanco as e:
+        _registrar_rechazo("CORTE_RECHAZADO", {"cuenta": cb.cuenta_id, "archivo": str(nombre)[:200], "codigo": e.codigo, "mensaje": e.mensaje,
+                                              "huella": hashlib.sha256(contenido).hexdigest()})
+        raise
+
+
+@transaccion_empresa
+def _registrar_rechazo(evento, detalle):
+    registrar(evento, detalle)
+
+
+@transaccion_empresa
+def _importar_corte(cb, nombre, contenido, clase, saldo_ini, saldo_fin, fecha_ini, fecha_fin, confirmo):
+    ctx = actual()
+    _exigir("importar_banco", "Tu función consulta: los estados bancarios los importa el auxiliar o el contador.")
+    if clase not in ("corte", "definitivo"):
+        raise ErrorBanco("BAN-DATOS", "Un estado es un corte diario o el estado definitivo del mes.")
+    if cb.estado != "activa":
+        raise ErrorBanco("BAN-CUENTA", f"La cuenta {cb.alias} está inactiva.")
+    mapeo = mapeo_vigente(cb.mapeo_clave)
+    definicion = mapeo.definicion
+    lectura = leer_estado(nombre, contenido, definicion)
+    formatos = definicion.get("fechas") or ["%Y-%m-%d"]
+    meta = dict(lectura.meta)
+    for k, v in (("saldo_ini", saldo_ini), ("saldo_fin", saldo_fin), ("fecha_ini", fecha_ini), ("fecha_fin", fecha_fin)):
+        if v not in (None, ""):
+            meta[k] = v
+    # La cuenta debe pertenecer al RFC de la ruta (contrato §8.1): un estado de otra empresa o de otra cuenta no entra.
+    if _texto(meta.get("rfc")) and _texto(meta.get("rfc")).upper() != ctx.rfc:
+        raise ErrorBanco("BAN-RFC", f"El corte es de {_texto(meta.get('rfc')).upper()[:13]} y estás en {ctx.rfc}: no se importó.")
+    if _texto(meta.get("cuenta")) and _normal(meta.get("cuenta")) not in {_normal(cb.cuenta_id), _normal(cb.alias), _normal(cb.terminacion)}:
+        raise ErrorBanco("BAN-CUENTA", f"El corte dice ser de la cuenta «{_texto(meta.get('cuenta'))[:40]}» y lo estás cargando en {cb.alias}.")
+    renglones = _renglones(cb, lectura, definicion)
+    if meta.get("saldo_ini") in (None, "") or meta.get("saldo_fin") in (None, ""):
+        raise ErrorBanco("BAN-SALDO", "El corte no trae saldo inicial y saldo final: sin ellos no se puede cotejar (V-38).")
+    s_ini, s_fin = _dec(meta["saldo_ini"], "el saldo inicial"), _dec(meta["saldo_fin"], "el saldo final")
+    fechas = [r["fecha_op"] for r in renglones]
+    f_ini = _fecha(meta["fecha_ini"], formatos, "la fecha inicial") if meta.get("fecha_ini") not in (None, "") else (min(fechas) if fechas else None)
+    f_fin = _fecha(meta["fecha_fin"], formatos, "la fecha final") if meta.get("fecha_fin") not in (None, "") else (max(fechas) if fechas else None)
+    if f_ini is None or f_fin is None or f_fin < f_ini:
+        raise ErrorBanco("BAN-FECHA", "El corte necesita su fecha inicial y final.")
+    fuera = next((r for r in renglones if not f_ini <= r["fecha_op"] <= f_fin), None)
+    if fuera is not None:
+        raise ErrorBanco("BAN-FECHA", f"El renglón {fuera['n']} ({fuera['fecha_op']:%d/%m/%Y}) está fuera del corte {f_ini:%d/%m/%Y}–{f_fin:%d/%m/%Y}.")
+    if not renglones and s_ini != s_fin:
+        raise ErrorBanco("BAN-SALDO", f"Un corte sin movimientos sólo se acepta si su saldo no cambia: inicial {fm(s_ini)}, final {fm(s_fin)}.")
+    abonos, cargos = _cotejar(cb, s_ini, s_fin, renglones)
+
+    fa, _ = guardar_original(nombre, contenido, origen="banco")
+    corte_id = f"{ctx.rfc}|{cb.cuenta_id}|{f_ini.isoformat()}|{f_fin.isoformat()}" + ("|definitivo" if clase == "definitivo" else "")
+    candado(f"banco|{cb.cuenta_id}")
+    existente = CorteBancario.objects.filter(corte_id=corte_id).first()
+    if existente is not None:
+        if existente.hash_archivo != fa.huella and (existente.saldo_ini, existente.saldo_fin, existente.abonos, existente.cargos,
+                                                    existente.renglones) != (s_ini, s_fin, abonos, cargos, len(renglones)):
+            raise ErrorBanco("BAN-CORTE", f"Ya existe el corte {f_ini:%d/%m}–{f_fin:%d/%m} de {cb.alias} con otro contenido "
+                                          f"(saldo final {fm(existente.saldo_fin)}). El original no se sustituye: revisa el archivo.")
+        registrar("CORTE_REPETIDO", {"corte": corte_id, "archivo": fa.nombre, "huella": fa.huella, "efectos": 0})
+        return ResultadoCorte(existente, False, 0, existente.renglones, lectura=lectura)
+
+    # Deduplicación: por el ID del banco o, si no lo trae, por huella y ordinal entre renglones idénticos (dos pagos iguales se conservan).
+    vistos, plan, ids = {}, [], set()
+    for r in renglones:
+        if r["id_banco"]:
+            mov_id = r["id_banco"]
+            if mov_id in ids:
+                raise ErrorBanco("BAN-DUP", f"El ID {mov_id} aparece dos veces en el mismo corte (renglón {r['n']}).")
+        else:
+            vistos[r["huella"]] = k = vistos.get(r["huella"], 0) + 1
+            mov_id = "H-" + hashlib.sha256(f"{r['huella']}|{k}".encode()).hexdigest()[:20]
+        ids.add(mov_id)
+        plan.append((r, mov_id))
+    conocidos = {m.mov_id: m for m in MovimientoBancario.objects.filter(mov_id__in=ids)}
+    for r, mov_id in plan:
+        m = conocidos.get(mov_id)
+        if m is not None and (m.cuenta_bancaria_id, m.fecha_op, m.cargo, m.abono) != (cb.id, r["fecha_op"], r["cargo"], r["abono"]):
+            raise ErrorBanco("BAN-DUP", f"El ID {mov_id} ya existe con otros datos ({m.fecha_op:%d/%m/%Y}, cargo {fm(m.cargo)}, abono {fm(m.abono)}): "
+                                        f"el renglón {r['n']} lo contradice. El original no se edita.")
+    nuevos = sum(1 for _, mov_id in plan if mov_id not in conocidos)
+    corte = CorteBancario.objects.create(
+        corte_id=corte_id, cuenta_bancaria=cb, clase=clase, signo=cb.signo, fecha_ini=f_ini, fecha_fin=f_fin, saldo_ini=s_ini, saldo_fin=s_fin,
+        abonos=abonos, cargos=cargos, renglones=len(renglones), nuevos=nuevos, reconocidos=len(renglones) - nuevos, origen=lectura.origen,
+        fuente=fa, hash_archivo=fa.huella, mapeo_clave=mapeo.clave, mapeo_version=mapeo.version,
+        preparo=_texto(meta.get("preparo"))[:80] or ctx.nombre_usuario, confirmo=confirmo or ctx.nombre_usuario)
+    for r, mov_id in plan:
+        m = conocidos.get(mov_id)
+        nuevo = m is None
+        if nuevo:
+            m = MovimientoBancario.objects.create(
+                cuenta_bancaria=cb, mov_id=mov_id, id_banco=r["id_banco"], corte=corte, ordinal=r["n"], fecha_op=r["fecha_op"],
+                fecha_valor=r["fecha_valor"], referencia=r["referencia"], descripcion=r["descripcion"], cargo=r["cargo"], abono=r["abono"],
+                saldo_corrido=r["saldo_corrido"], importe_original=r["importe_original"], moneda=r["moneda"], huella=r["huella"])
+        CorteMovimiento.objects.create(corte=corte, ordinal=r["n"], movimiento=m, nuevo=nuevo)
+        r["movimiento"] = m
+    hallazgos = _diferencias_del_definitivo(corte, [m for _, m in ((r, r["movimiento"]) for r, _ in plan)]) if clase == "definitivo" else []
+    registrar("CORTE_IMPORTADO", {"corte": corte_id, "cuenta": cb.cuenta_id, "clase": clase, "origen": lectura.origen, "archivo": fa.nombre,
+                                  "huella": fa.huella, "mapeo": [mapeo.clave, mapeo.version], "saldo_ini": str(s_ini), "saldo_fin": str(s_fin),
+                                  "abonos": str(abonos), "cargos": str(cargos), "renglones": len(renglones), "nuevos": nuevos,
+                                  "reconocidos": len(renglones) - nuevos, "hallazgos": [h["codigo"] for h in hallazgos]})
+    for h in hallazgos:
+        registrar("BK-DIF", {"corte": corte_id, **{k: str(v) for k, v in h.items()}})
+    for r, _ in plan:
+        r["mov_id"] = r["movimiento"].mov_id
+    lectura.movimientos = [r for r, _ in plan]
+    return ResultadoCorte(corte, True, nuevos, len(renglones) - nuevos, hallazgos, lectura)
+
+
+def _diferencias_del_definitivo(corte, movimientos):
+    """BK-DIF · El estado definitivo del mes contra los cortes diarios ya importados: lo que uno trae y el otro no."""
+    hallazgos = []
+    suyos = {m.id for m in movimientos}
+    for m in MovimientoBancario.objects.filter(cuenta_bancaria=corte.cuenta_bancaria, fecha_op__range=(corte.fecha_ini, corte.fecha_fin)).exclude(
+            id__in=suyos):
+        hallazgos.append(dict(codigo="BK-DIF", mov=m.mov_id, mensaje=f"{m.mov_id} ({m.fecha_op:%d/%m}, {fm(m.importe)}) venía en un corte diario "
+                                                                    "y no aparece en el estado definitivo."))
+    nuevos = [m for m in movimientos if m.corte_id == corte.id]
+    hay_diarios = CorteBancario.objects.filter(cuenta_bancaria=corte.cuenta_bancaria, clase="corte", fecha_ini__lte=corte.fecha_fin,
+                                               fecha_fin__gte=corte.fecha_ini).exists()
+    if hay_diarios:
+        for m in nuevos:
+            hallazgos.append(dict(codigo="BK-DIF", mov=m.mov_id, mensaje=f"{m.mov_id} ({m.fecha_op:%d/%m}, {fm(m.importe)}) aparece en el estado "
+                                                                        "definitivo y no venía en los cortes diarios."))
+    ultimo = CorteBancario.objects.filter(cuenta_bancaria=corte.cuenta_bancaria, clase="corte", fecha_fin=corte.fecha_fin).order_by("-id").first()
+    if ultimo is not None and ultimo.saldo_fin != corte.saldo_fin:
+        hallazgos.append(dict(codigo="BK-DIF", mov="", mensaje=f"Saldo final del definitivo {fm(corte.saldo_fin)} ≠ último corte diario "
+                                                               f"{fm(ultimo.saldo_fin)} (diferencia {fm(abs(corte.saldo_fin - ultimo.saldo_fin))})."))
+    return hallazgos
+
+
+# ══════════════════════════════════════════════════════════════════ El hecho bancario: un movimiento o una partida en tránsito
+@dataclass
+class Hecho:
+    """Lo que se identifica: un renglón del estado o una partida que el banco aún no refleja (cheque entregado, depósito hecho)."""
+    clave: str
+    cuenta_bancaria: CuentaBancaria
+    fecha: date
+    importe: Decimal
+    es_abono: bool
+    descripcion: str
+    mov: MovimientoBancario | None = None
+    partida: PartidaTransito | None = None
+
+    @property
+    def fuente_id(self):
+        return self.mov.corte.fuente_id if self.mov is not None else None
+
+
+def hecho_de(x):
+    if isinstance(x, Hecho):
+        return x
+    if isinstance(x, MovimientoBancario):
+        return Hecho(x.mov_id, x.cuenta_bancaria, x.fecha_op, x.importe, x.es_abono, x.descripcion, mov=x)
+    if isinstance(x, PartidaTransito):
+        return Hecho(x.clave, x.cuenta_bancaria, x.fecha_libro, x.importe, x.tipo == "deposito", x.concepto, partida=x)
+    raise ErrorBanco("LAY-DATOS", "Se identifica un movimiento del banco o una partida en tránsito.")
+
+
+def hecho_por_clave(clave):
+    m = MovimientoBancario.objects.filter(mov_id=clave).select_related("cuenta_bancaria", "corte").first()
+    if m is not None:
+        return hecho_de(m)
+    t = PartidaTransito.objects.filter(clave=clave).select_related("cuenta_bancaria").first()
+    return hecho_de(t) if t is not None else None
+
+
+def layout_vigente(clave):
+    """Sólo la versión mayor confirmada es vigente (V-46)."""
+    return LayoutVersion.objects.filter(mov_id=clave, estado="confirmado").order_by("-version").first()
+
+
+def _referencias(h):
+    """Con qué referencia puede estar en libros este hecho: su ID, la clave de su traspaso o la partida en tránsito que lo anticipó."""
+    refs = [h.clave]
+    lay = layout_vigente(h.clave)
+    if lay is not None and lay.naturaleza == "traspaso" and lay.clave:
+        refs.append(lay.clave)
+    if h.mov is not None:
+        refs += list(PartidaTransito.objects.filter(movimiento=h.mov).values_list("clave", flat=True))
+    return refs
+
+
+def lineas_en_libros(h):
+    """Líneas publicadas en la cuenta bancaria que registran este hecho."""
+    return list(PolizaLinea.objects.filter(cuenta_id=h.cuenta_bancaria.cuenta_id, documento__in=_referencias(h)).select_related("poliza").order_by("id"))
+
+
+def en_libros(h):
+    return sum((l.debe - l.haber for l in lineas_en_libros(h)), CERO) != 0
+
+
+# ══════════════════════════════════════════════════════════════════ F04.3 · Layout: identificar un movimiento
+@dataclass
+class ResultadoLayout:
+    layout: LayoutVersion
+    nuevo: bool
+    propuesta: Propuesta | None = None
+    rectificacion: Rectificacion | None = None
+    aviso: str = ""
+
+
+def _importe_layout(v, donde):
+    if isinstance(v, float):
+        raise ErrorBanco("LAY-IMPORTE", "Los importes del layout son decimales exactos.")
+    d = _decimal_estricto(v)
+    if d is None or d <= 0 or d != d.quantize(CENT):
+        raise ErrorBanco("LAY-IMPORTE", f"Importe inválido en {donde}: «{v}».")
+    return d.quantize(CENT)
+
+
+def _funcion(clave):
+    f = CuentaFuncion.objects.filter(funcion=clave).first()
+    if f is None:
+        raise ErrorBanco("LAY-FUNCION", f"Falta la cuenta de función «{clave}»: la define el contador.")
+    return f.cuenta_id
+
+
+def _contenido_layout(lay):
+    return (lay.naturaleza, lay.tercero_id, lay.clave or "",
+            sorted((x.documento_id or 0, x.cuenta_id or "", x.importe, x.concepto) for x in lay.aplicaciones.all()))
+
+
+@transaccion_empresa
+def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=None, evidencia, origen="despacho", nota="", fuente=None,
+                preparo=None):
+    """Confirma una versión del layout de un movimiento y prepara su propuesta (M23: sólo entonces se generan propuestas).
+
+    `aplicaciones`: [(DocumentoCartera, importe)] · `desglose`: [(cuenta, importe, concepto)] para lo que no es factura.
+    La suma debe ser el importe del movimiento. Si el movimiento ya está contabilizado, la versión nueva abre el
+    recorrido de rectificación (A36): no hay otra póliza de banco ni otra venta (RQ-30).
+    """
+    ctx = actual()
+    _exigir("identificar_banco", "Tu función consulta: el layout lo confirma el auxiliar o el contador.")
+    h = hecho_de(movimiento)
+    candado(f"layout|{h.clave}")
+    evidencia, nota = " ".join(str(evidencia or "").split()), " ".join(str(nota or "").split())
+    if not evidencia:
+        raise ErrorBanco("LAY-DATOS", "El layout necesita la evidencia de quién lo indicó (correo, ficha, contrato, CFDI).")
+    if naturaleza not in NATURALEZAS or origen not in ("cliente", "despacho", "mixto"):
+        raise ErrorBanco("LAY-DATOS", "Naturaleza u origen del layout no admitidos.")
+    banco = h.cuenta_bancaria.tipo == "banco"
+    if banco and ((naturaleza in SOLO_ABONO and not h.es_abono) or (naturaleza in SOLO_CARGO and h.es_abono)):
+        raise ErrorBanco("LAY-NATURALEZA", f"{h.clave} es un {'abono' if h.es_abono else 'cargo'} de {fm(h.importe)}: no puede ser "
+                                           f"«{NATURALEZAS[naturaleza].lower()}». El original gobierna el hecho bancario (DEC-32).")
+    if naturaleza == "pendiente" and not puede(ctx.rol, "aprobar_por_identificar"):
+        raise ErrorBanco("LAY-PERMISO", "Llevar un movimiento a «por identificar» (205-99) lo aprueba el contador.")
+    publicado = en_libros(h)
+    apls, tercero = [], None
+    for i, (doc, importe) in enumerate(aplicaciones, start=1):
+        d = doc if isinstance(doc, DocumentoCartera) else DocumentoCartera.objects.filter(pk=doc).first()
+        if d is None:
+            raise ErrorBanco("LAY-DOCUMENTO", f"El documento del renglón {i} no existe en esta empresa.")
+        apls.append((d, _importe_layout(importe, f"el renglón {i}")))
+    desg = []
+    for i, renglon in enumerate(desglose, start=1):
+        cuenta, importe, concepto = (list(renglon) + [""])[:3]
+        cta = Cuenta.objects.filter(codigo=str(cuenta or "").strip()).first()
+        if cta is None or not cta.afectable or cta.estado != "activa":
+            raise ErrorBanco("LAY-CUENTA", f"La cuenta {cuenta} del desglose no existe o no es afectable.")
+        if cta.codigo == h.cuenta_bancaria.cuenta_id:
+            raise ErrorBanco("LAY-CUENTA", "El desglose no puede ir a la misma cuenta bancaria del movimiento.")
+        desg.append((cta.codigo, _importe_layout(importe, f"el desglose {i}"), " ".join(str(concepto or "").split())))
+    clave = " ".join(str(clave or "").split()) or None
+
+    # ── Reglas por naturaleza
+    if naturaleza in ("cobro", "pago"):
+        tipo = "CXC" if naturaleza == "cobro" else "CXP"
+        if not apls:
+            raise ErrorBanco("LAY-DATOS", f"Un {naturaleza} se aplica al menos a un documento. Si no se sabe a cuál, pide la aclaración.")
+        if any(d.tipo != tipo for d, _ in apls):
+            raise ErrorBanco("LAY-DOCUMENTO", f"Un {naturaleza} se aplica a facturas de {'clientes' if tipo == 'CXC' else 'proveedores'}.")
+        if len({d.tercero_id for d, _ in apls}) != 1:
+            raise ErrorBanco("LAY-TERCERO", "Las facturas de un mismo movimiento son de un solo tercero.")
+        tercero = apls[0][0].tercero
+    elif apls:
+        raise ErrorBanco("LAY-DATOS", f"«{NATURALEZAS[naturaleza]}» no se aplica a facturas: usa cobro o pago.")
+    if naturaleza == "traspaso":
+        otra = CuentaBancaria.objects.filter(cuenta_id=desg[0][0]).first() if len(desg) == 1 else None
+        if clave is None or otra is None:
+            raise ErrorBanco("LAY-TRASPASO", "Un traspaso lleva su clave (TR-…) y la otra cuenta bancaria: son dos piernas del mismo dinero.")
+    if naturaleza == "anticipo":
+        doc_f = DocumentoFiscal.objects.filter(uuid=clave).first() if clave and re.fullmatch(r"[0-9a-fA-F-]{36}", clave) else None
+        if doc_f is None or doc_f.rol != "emitido" or doc_f.total != h.importe:
+            raise ErrorBanco("LAY-ANTICIPO", "Un anticipo se liga al CFDI de anticipo emitido por ese mismo importe: indica su UUID.")
+        desg, clave = [], str(doc_f.uuid)
+    if naturaleza == "prestamo":
+        pr = Prestamo.objects.filter(clave=clave).first() if clave else None
+        if pr is None:
+            raise ErrorBanco("LAY-PRESTAMO", "Un préstamo se liga a su contrato registrado. Sin contrato va a aclaración y, si el contador "
+                                             "lo aprueba, a depósitos por identificar (205-99).")
+        desg = desg or [(pr.cuenta_id, h.importe, f"Préstamo {pr.clave} (contrato {pr.contrato})")]
+        tercero = pr.tercero
+    if naturaleza == "pendiente":
+        desg = desg or [(_funcion("deposito.por_identificar"), h.importe, "Movimiento por identificar, aprobado por el contador")]
+    if naturaleza != "anticipo":
+        total = sum((i for _, i in apls), CERO) + sum((i for _, i, _ in desg), CERO)
+        if total != h.importe:
+            raise ErrorBanco("LAY-SUMA", f"Las aplicaciones suman {fm(total)} y el movimiento {h.clave} es de {fm(h.importe)} "
+                                         f"(diferencia {fm(abs(total - h.importe))}).")
+    if not publicado:
+        usado = {}
+        for d, importe in apls:
+            usado[d.id] = usado.get(d.id, CERO) + importe
+            if usado[d.id] > d.insoluto:
+                raise ErrorBanco("LAY-SALDO", f"{d.folio} tiene saldo {fm(d.insoluto)}: no alcanza para {fm(usado[d.id])}. "
+                                              "El excedente se identifica aparte (anticipo o saldo a favor), con soporte.")
+
+    # ── Versión nueva (si cambió algo)
+    vigente = layout_vigente(h.clave)
+    nuevo_contenido = (naturaleza, tercero.id if tercero else None, clave or "",
+                       sorted([(d.id, "", i, "") for d, i in apls] + [(0, c, i, con) for c, i, con in desg]))
+    if vigente is not None and _contenido_layout(vigente) == nuevo_contenido:
+        return ResultadoLayout(vigente, False, propuesta=_propuesta_viva(h.clave, vigente), aviso="El layout ya estaba confirmado así: 0 efectos.")
+    previas = list(LayoutVersion.objects.select_for_update().filter(mov_id=h.clave))
+    version = max((v.version for v in previas), default=0) + 1
+    LayoutVersion.objects.filter(mov_id=h.clave, estado="confirmado").update(estado="sustituido")
+    from django.utils import timezone
+    lay = LayoutVersion.objects.create(mov_id=h.clave, version=version, estado="confirmado", origen=origen, preparo=preparo or ctx.nombre_usuario,
+                                       confirmo=ctx.nombre_usuario, confirmado_en=timezone.now(), evidencia=evidencia, naturaleza=naturaleza,
+                                       tercero=tercero, clave=clave, partida=h.partida, fuente=fuente, nota=nota)
+    filas, n = [], 0
+    for d, importe in apls:
+        n += 1
+        filas.append(LayoutAplicacion(layout_version=lay, linea=n, documento=d, importe=importe, saldo_anterior=d.insoluto,
+                                      saldo_posterior=max(d.insoluto - importe, CERO) if not publicado else None))
+    for cuenta, importe, concepto in desg:
+        n += 1
+        filas.append(LayoutAplicacion(layout_version=lay, linea=n, cuenta_id=cuenta, importe=importe, concepto=concepto))
+    LayoutAplicacion.objects.bulk_create(filas)
+    registrar("LAYOUT_CONFIRMADO", {"mov": h.clave, "version": version, "naturaleza": naturaleza, "origen": origen, "evidencia": evidencia,
+                                    "aplicaciones": [[d.folio, str(i)] for d, i in apls], "desglose": [[c, str(i)] for c, i, _ in desg],
+                                    "clave": clave, "ya_contabilizado": publicado})
+    _cerrar_aclaracion(h, f"Identificado con el layout v{version}: {evidencia}")
+    res = ResultadoLayout(lay, True)
+    if publicado:
+        res.rectificacion = _solicitar_rectificacion(h, vigente, lay)
+        res.aviso = (f"{h.clave} ya está contabilizado: el layout v{version} abre una rectificación que aprueba el contador. "
+                     "No se crea otro depósito ni otra venta (RQ-30).") if res.rectificacion is not None else ""
+    else:
+        res.propuesta = _preparar(h, lay)
+    return res
+
+
+def _propuesta_viva(clave, lay=None):
+    origenes = [clave] + ([lay.clave] if lay is not None and lay.clave else [])
+    return (Propuesta.objects.filter(evento_origen__in=origenes).filter(Q(evento_tipo__in=EVENTOS_BANCO) | Q(evento_tipo="ANTICIPO"))
+            .exclude(estado="obsoleta").order_by("-id").first())
+
+
+# ══════════════════════════════════════════════════════════════════ Propuesta de un movimiento identificado
+def _etiqueta(h):
+    return f"{h.cuenta_bancaria.alias} · {h.fecha:%d/%m} · {h.descripcion[:60]}".strip(" ·")
+
+
+def _lineas_de(h, lay, referencia_banco=None):
+    """Líneas que dice el layout, sin la línea del banco: aplicaciones a documentos (con su IVA, DEC-41) y desglose por cuenta."""
+    filas = list(lay.aplicaciones.select_related("documento").order_by("linea"))
+    apls = [(x.documento, x.importe) for x in filas if x.documento_id is not None]
+    desg = [(x.cuenta_id, x.importe, x.concepto) for x in filas if x.documento_id is None]
+    contra = "haber" if h.es_abono else "debe"
+    lineas, aplicaciones = [], []
+    if apls:
+        cheque = (h.partida is not None and h.partida.tipo == "cheque" and h.mov is None
+                  and parametros.entero("iva.cheque_al_cobro", h.fecha) == 1)
+        base = cartera.propuesta_de_aplicacion(h.clave, h.fecha, h.cuenta_bancaria.cuenta_id, apls, clase="cheque" if cheque else None)
+        lineas = [l for l in base["lineas"] if not (l["cuenta"] == h.cuenta_bancaria.cuenta_id and not l.get("documento"))]
+        aplicaciones = base["aplicaciones"]
+    for cuenta, importe, concepto in desg:
+        ref = referencia_banco if CuentaBancaria.objects.filter(cuenta_id=cuenta).exists() else None
+        lineas.append(linea(cuenta, concepto=concepto, **({"documento": ref} if ref else {}), **{contra: f"{importe:.2f}"}))
+    return lineas, aplicaciones
+
+
+def _ordenar(lineas):
+    """Cargos primero, abonos después (como se lee una póliza)."""
+    return [l for l in lineas if Decimal(str(l.get("debe") or 0)) > 0] + [l for l in lineas if Decimal(str(l.get("debe") or 0)) == 0]
+
+
+def _contenido(h, lay):
+    """La propuesta que corresponde al layout vigente: (evento, origen, contenido, pendiente, referencia)."""
+    nat = lay.naturaleza
+    cta = h.cuenta_bancaria.cuenta_id
+    evento_tipo, origen = EVENTO[nat], h.clave
+    pendiente = ""
+    ref_otra = None
+    fecha = h.fecha
+    if nat == "traspaso":
+        origen = lay.clave
+        # La otra pierna, si ya llegó con la misma clave: su renglón respalda la línea de la otra cuenta.
+        otra = (LayoutVersion.objects.filter(estado="confirmado", naturaleza="traspaso", clave=lay.clave).exclude(mov_id=h.clave)
+                .order_by("-id").first())
+        ref_otra = lay.clave
+        if otra is not None:
+            ho = hecho_por_clave(otra.mov_id)
+            mia = lay.aplicaciones.first()
+            if ho is None or ho.es_abono == h.es_abono or ho.importe != h.importe or ho.cuenta_bancaria.cuenta_id != mia.cuenta_id:
+                pendiente = (f"Las dos piernas del traspaso {lay.clave} no coinciden (importe, sentido o cuenta): revisa "
+                             f"{h.clave} y {otra.mov_id}.")
+            else:
+                ref_otra = ho.clave
+                fecha = min(h.fecha, ho.fecha) if not h.es_abono else ho.fecha
+    lineas, aplicaciones = _lineas_de(h, lay, ref_otra)
+    lado = "debe" if h.es_abono else "haber"
+    banco = linea(cta, documento=h.clave, **{lado: f"{h.importe:.2f}"})
+    cargos = [l for l in lineas if Decimal(str(l.get("debe") or 0)) > 0]
+    abonos = [l for l in lineas if Decimal(str(l.get("debe") or 0)) == 0]
+    lineas = [banco] + cargos + abonos if h.es_abono else cargos + [banco] + abonos
+    if nat in ("cobro", "pago"):
+        folios = ", ".join(dict.fromkeys(x.documento.folio for x in lay.aplicaciones.all() if x.documento_id))
+        concepto = f"{'Cobro' if nat == 'cobro' else 'Pago'} {h.clave} aplicado a {folios}"
+    elif nat == "traspaso":
+        concepto = f"Traspaso {lay.clave}: {h.cuenta_bancaria.alias} {'←' if h.es_abono else '→'} {lay.aplicaciones.first().cuenta_id}"
+    else:
+        concepto = f"{NATURALEZAS[nat]} ({h.clave}): {h.descripcion[:80]}".rstrip(": ")
+    if lay.nota:
+        concepto += f" · {lay.nota}"
+    if h.cuenta_bancaria.tipo == "tarjeta" or nat == "caja":
+        tipo = "diario"
+    elif nat == "traspaso":
+        tipo = "egreso"
+    else:
+        tipo = "ingreso" if h.es_abono else "egreso"
+    soporte = f"estado de {h.cuenta_bancaria.alias}" if h.mov is not None else f"partida en tránsito {h.clave}"
+    contenido = propuesta(tipo, fecha.isoformat(), concepto, dict(tipo=evento_tipo, origen=origen, version=1, referencia=origen), lineas,
+                          evidencia=f"{soporte} + layout v{lay.version}: {lay.evidencia}", aplicaciones=aplicaciones,
+                          **({"fuente_id": h.fuente_id} if h.fuente_id else {}))
+    return evento_tipo, origen, contenido, pendiente
+
+
+def _preparar(h, lay):
+    """Deja UNA propuesta viva para el movimiento, con la huella de lo que se mostrará. Si el layout cambió, la anterior
+    queda obsoleta y nace la versión siguiente (A36 · «Borrador: se recalcula la propuesta»)."""
+    from . import preparacion
+    ctx = actual()
+    if lay.naturaleza == "anticipo":
+        # El anticipo nace de su CFDI (M25): su propuesta toma la cuenta y el renglón del banco de este layout.
+        for v in Propuesta.objects.filter(evento_origen=h.clave, evento_tipo__in=EVENTOS_BANCO, estado__in=VIVAS):
+            preparacion.detener(v, f"El layout v{lay.version} identifica {h.clave} como anticipo de cliente.")
+        doc = DocumentoFiscal.objects.filter(uuid=lay.clave).first()
+        return preparacion.preparar(doc) if doc is not None else None
+    evento_tipo, origen, contenido, pendiente = _contenido(h, lay)
+    clave_i = clave_idempotente(ctx.rfc, evento_tipo, origen, 1)
+    candado(f"idem|{clave_i}")
+    huella = huella_propuesta(contenido)
+    regla = f"Layout v{lay.version} · {NATURALEZAS[lay.naturaleza].lower()} · {lay.origen}"
+    for v in Propuesta.objects.select_for_update().filter(evento_origen__in=[h.clave, origen], evento_tipo__in=EVENTOS_BANCO, estado__in=VIVAS):
+        if (v.evento_tipo, v.evento_origen, v.hash, v.pendiente) == (evento_tipo, origen, huella, pendiente):
+            return v
+        preparacion.detener(v, f"El layout de {h.clave} cambió a la versión {lay.version}.")
+    validada = Propuesta.objects.filter(evento_tipo=evento_tipo, evento_origen=origen, estado="validada").first()
+    if validada is not None:
+        return validada
+    ultima = Propuesta.objects.filter(evento_tipo=evento_tipo, evento_origen=origen).order_by("-version").first()
+    nueva = Propuesta.objects.create(documento=None, evento_tipo=evento_tipo, evento_origen=origen, version=(ultima.version if ultima else 0) + 1,
+                                     clave_idem=clave_i, hash=huella, contenido=contenido, regla_version=regla, referencia=origen,
+                                     fecha=date.fromisoformat(contenido["fecha"]), total=h.importe, pendiente=pendiente,
+                                     preparada_por=ctx.nombre_usuario, nivel="N1", exposicion=h.importe)
+    registrar("PROPUESTA_LISTA", {"propuesta": nueva.id, "documento": origen, "version": nueva.version, "huella": huella, "regla": regla,
+                                  "pendiente": pendiente, "nivel": "N1", "movimiento": h.clave})
+    return nueva
+
+
+# ══════════════════════════════════════════════════════════════════ F04.4 · Rectificación (DEC-31 · RQ-30 · A36)
+def _solicitar_rectificacion(h, anterior, nuevo):
+    """El layout vN+1 llegó con el movimiento ya contabilizado: se abre la rectificación, que aprueba el contador.
+
+    «evento» (sin póliza) si el cobro sólo cambia de documento dentro del mismo tercero, la misma cuenta y el mismo IVA;
+    «reclasificacion» (con póliza del contador) en cualquier otro caso.
+    """
+    ctx = actual()
+    vivas = _aplicaciones_vivas(h.clave)
+    lineas_banco = lineas_en_libros(h)
+    poliza = vivas[0].poliza if vivas else (lineas_banco[0].poliza if lineas_banco else None)
+    if poliza is None:
+        return None
+    # Llega un layout más nuevo: la rectificación pendiente anterior ya no puede aprobarse.
+    sustituir_rectificaciones(h.clave)
+    filas = list(nuevo.aplicaciones.select_related("documento").order_by("linea"))
+    de = [dict(documento_id=a.documento_id, folio=a.documento.folio, importe=f"{a.importe:.2f}", iva=f"{a.iva_trasladado:.2f}") for a in vivas]
+    a_ = [dict(documento_id=x.documento_id, folio=x.documento.folio, importe=f"{x.importe:.2f}") if x.documento_id else
+          dict(cuenta=x.cuenta_id, importe=f"{x.importe:.2f}", concepto=x.concepto) for x in filas]
+    if sorted((x["documento_id"], x["importe"]) for x in de) == sorted((x.get("documento_id"), x["importe"]) for x in a_) and all(
+            "documento_id" in x for x in a_) and anterior is not None and anterior.naturaleza == nuevo.naturaleza:
+        return None                                   # dice lo mismo que lo publicado: no hay nada que rectificar
+    clase = "reclasificacion"
+    if vivas and filas and all(x.documento_id for x in filas) and all(a.clase != "cheque" and a.poliza_id == poliza.id for a in vivas):
+        mismos = ({a.documento.cuenta_id for a in vivas} == {x.documento.cuenta_id for x in filas}
+                  and {a.documento.tercero_id for a in vivas} == {x.documento.tercero_id for x in filas}
+                  and len({a.documento.cuenta_id for a in vivas}) == 1)
+        if mismos:
+            # ¿Cambia el IVA trasladado? Se calcula sobre los saldos como quedarían al devolver lo anterior.
+            saldo = {a.documento_id: [a.documento.insoluto, a.documento.iva_pendiente - a.documento.iva_en_transito] for a in vivas}
+            for x in filas:
+                saldo.setdefault(x.documento_id, [x.documento.insoluto, x.documento.iva_pendiente - x.documento.iva_en_transito])
+            for a in vivas:
+                saldo[a.documento_id][0] += a.importe
+                saldo[a.documento_id][1] += a.iva_trasladado
+            iva_nuevo = CERO
+            for x in filas:
+                s = saldo[x.documento_id]
+                iva = iva_de_aplicacion(x.documento.total, x.documento.iva, s[0], s[1], x.importe)
+                s[0] -= x.importe
+                s[1] -= iva
+                iva_nuevo += iva
+            if iva_nuevo == sum((a.iva_trasladado for a in vivas), CERO):
+                clase = "evento"
+    rect = Rectificacion.objects.create(mov_id=h.clave, layout_anterior=anterior.version if anterior else 0, layout_nuevo=nuevo.version,
+                                        clase=clase, poliza=poliza, detalle={"de": de, "a": a_, "evidencia": nuevo.evidencia},
+                                        solicitada_por=ctx.nombre_usuario)
+    registrar("RECTIFICACION_SOLICITADA", {"rectificacion": rect.id, "mov": h.clave, "layout_anterior": rect.layout_anterior,
+                                           "layout_nuevo": rect.layout_nuevo, "clase": clase, "poliza": poliza.folio})
+    return rect
+
+
+def propuesta_de_rectificacion(rect):
+    """Póliza de reclasificación de una rectificación (A36): lo que el movimiento tenía en libros —sin su línea del banco—
+    se devuelve, y entra lo que dice el layout nuevo. El banco no se toca (RQ-30). La valida el contador."""
+    h = hecho_por_clave(rect.mov_id)
+    lay = LayoutVersion.objects.filter(mov_id=rect.mov_id, version=rect.layout_nuevo).first()
+    if h is None or lay is None:
+        raise ErrorBanco("BAN-RECT", "La rectificación perdió su movimiento o su layout.")
+    cta = h.cuenta_bancaria.cuenta_id
+    vivas = _aplicaciones_vivas(rect.mov_id)
+    # Lo que hoy está en libros por este movimiento: su póliza y las reclasificaciones aprobadas, sin la línea del banco.
+    polizas = {rect.poliza_id} | set(Rectificacion.objects.filter(mov_id=rect.mov_id, estado="aprobada", poliza_ajuste__isnull=False)
+                                     .values_list("poliza_ajuste_id", flat=True))
+    control = {d.cuenta_id for d in DocumentoCartera.objects.filter(cuenta__in=PolizaLinea.objects.filter(poliza_id__in=polizas).values("cuenta_id"))}
+    neto = {}
+    for l in PolizaLinea.objects.filter(poliza_id__in=polizas).order_by("poliza_id", "renglon"):
+        if l.cuenta_id == cta or l.cuenta_id in control:
+            continue                                  # el banco no se toca; la cartera se devuelve por aplicación, no por línea
+        neto[l.cuenta_id] = neto.get(l.cuenta_id, CERO) + l.haber - l.debe          # espejo
+    lineas = [linea(a.documento.cuenta_id, documento=a.documento.folio,
+                    **{cartera.TIPOS_DOCUMENTO[a.documento.tipo][1]: f"{a.importe:.2f}"}) for a in vivas]
+    nuevas, aplicaciones = _lineas_de(_sin_partida(h), lay)
+    # Las aplicaciones nuevas se calculan sobre el saldo como quedará al devolver las anteriores.
+    if aplicaciones:
+        docs = {x.documento_id: x.documento for x in lay.aplicaciones.select_related("documento") if x.documento_id}
+        for a in vivas:
+            if a.documento_id in docs:
+                docs[a.documento_id].insoluto += a.importe
+                docs[a.documento_id].iva_pendiente += a.iva_trasladado
+        base = cartera.propuesta_de_aplicacion(h.clave, h.fecha, cta, [(docs[x.documento_id], x.importe) for x in
+                                                                     lay.aplicaciones.order_by("linea") if x.documento_id])
+        aplicaciones = base["aplicaciones"]
+        por_doc = [l for l in base["lineas"] if l.get("documento")]
+        otras = [l for l in base["lineas"] if not l.get("documento") and l["cuenta"] != cta]
+        nuevas = por_doc + otras + [l for l in nuevas if l["cuenta"] not in {x["cuenta"] for x in por_doc + otras}]
+    for l in nuevas:
+        if l.get("documento"):
+            lineas.append(l)
+        else:
+            neto[l["cuenta"]] = neto.get(l["cuenta"], CERO) + Decimal(str(l.get("debe") or 0)) - Decimal(str(l.get("haber") or 0))
+    for cuenta, importe in sorted(neto.items()):
+        if importe:
+            lineas.append(linea(cuenta, **{"debe" if importe > 0 else "haber": f"{abs(importe):.2f}"}))
+    hoy = _fecha_de_efecto(rect)
+    return propuesta("diario", hoy.isoformat(), f"Rectificación de {rect.mov_id}: layout v{rect.layout_anterior} → v{rect.layout_nuevo}",
+                     dict(tipo="RECTIFICA_APLICACION", origen=rect.mov_id, version=rect.layout_nuevo, referencia=rect.mov_id), _ordenar(lineas),
+                     evidencia=f"Layout v{rect.layout_nuevo}: {lay.evidencia}", aplicaciones=aplicaciones, rectificacion_id=rect.id,
+                     devoluciones=[dict(aplicacion_id=a.id) for a in vivas])
+
+
+def _sin_partida(h):
+    return Hecho(h.clave, h.cuenta_bancaria, h.fecha, h.importe, h.es_abono, h.descripcion, mov=h.mov, partida=None)
+
+
+def _fecha_de_efecto(rect):
+    """La reclasificación se fecha el día de la póliza original si su periodo sigue abierto; si no, hoy (efecto en el periodo actual)."""
+    from despacho import reloj
+    from .models import Periodo
+    per = Periodo.objects.filter(anio_mes=rect.poliza.periodo).first()
+    return rect.poliza.fecha_economica if per is not None and per.estado == "abierto" else reloj.hoy()
+
+
+def rectificaciones(estado="pendiente"):
+    return list(Rectificacion.objects.filter(estado=estado).select_related("poliza").order_by("id"))
+
+
+def ficha_rectificacion(rect):
+    """Lo que el contador ve antes de aprobar: de dónde sale, a dónde va, saldo de cada documento antes y después, y la póliza si la hay."""
+    ids = [x["documento_id"] for x in rect.detalle.get("de", [])] + [x["documento_id"] for x in rect.detalle.get("a", []) if "documento_id" in x]
+    docs = {d.id: d for d in DocumentoCartera.objects.filter(pk__in=ids).select_related("tercero")}
+    efecto = {i: [docs[i], docs[i].insoluto, docs[i].insoluto] for i in dict.fromkeys(ids) if i in docs}      # primero de dónde sale
+    if rect.estado == "pendiente":
+        for x in rect.detalle.get("de", []):
+            efecto[x["documento_id"]][2] += Decimal(x["importe"])
+        for x in rect.detalle.get("a", []):
+            if "documento_id" in x:
+                efecto[x["documento_id"]][2] -= Decimal(x["importe"])
+    contenido = propuesta_de_rectificacion(rect) if rect.clase == "reclasificacion" and rect.estado == "pendiente" else None
+    return dict(rect=rect, efecto=[dict(doc=d, antes=a, despues=b, alcanza=b >= 0) for d, a, b in efecto.values()], contenido=contenido,
+                huella=huella_propuesta(contenido) if contenido else huella_rectificacion(rect),
+                anterior=LayoutVersion.objects.filter(mov_id=rect.mov_id, version=rect.layout_anterior).first(),
+                nuevo=LayoutVersion.objects.filter(mov_id=rect.mov_id, version=rect.layout_nuevo).first())
+
+
+def aprobar_rectificacion(rect, motivo, huella_vista, rfc_ruta, periodo=None, en_periodo_actual=None):
+    """El contador aprueba la rectificación: evento sin póliza, o póliza de reclasificación por `contabilizar()`.
+    Devuelve (rectificación, póliza o None). Los rechazos son `Rechazo` (R01, R02, R03, C03, C11, C12)."""
+    from .contabilidad import contabilizar, rectificar_aplicacion
+    if rect.clase == "evento":
+        r, _ = rectificar_aplicacion(rect.id, motivo=motivo, huella_vista=huella_vista, rfc_ruta=rfc_ruta, en_periodo_actual=en_periodo_actual)
+        return r, None
+    from .contabilidad import Rechazo
+    motivo = " ".join(str(motivo or "").split())
+    if not motivo:
+        raise Rechazo("C12", "Indica el motivo de la rectificación: queda en la póliza y en la bitácora.",
+                      "Escribe quién corrigió el folio y con qué evidencia.")
+    base = propuesta_de_rectificacion(rect)
+    vista = huella_vista == huella_propuesta(base)          # lo que el contador vio es la póliza sin su motivo
+    contenido = dict(base, evidencia=motivo)
+    res = contabilizar(contenido, clave_idem=clave_idempotente(actual().rfc, "RECTIFICA_APLICACION", rect.mov_id, rect.layout_nuevo),
+                       huella_vista=huella_propuesta(contenido) if vista else "", rfc_ruta=rfc_ruta, periodo=periodo or contenido["fecha"][:7])
+    rect.refresh_from_db()
+    return rect, res
+
+
+# ══════════════════════════════════════════════════════════════════ Candidatos y aclaraciones (M23 · A39)
+def candidatos(h, limite=30):
+    """Facturas con saldo a las que podría aplicarse el movimiento, para prellenar el layout. Nunca se elige sola una:
+    ni por importe ni por antigüedad (M23). `exacto` marca las que coinciden en saldo; `empate` avisa si son varias."""
+    h = hecho_de(h)
+    tipo = "CXC" if h.es_abono else "CXP"
+    docs = list(DocumentoCartera.objects.filter(tipo=tipo, insoluto__gt=0, fecha__lte=h.fecha).select_related("tercero").order_by("fecha", "id"))
+    descripcion = _normal(h.descripcion)
+    salida = []
+    for d in docs:
+        nombrado = bool(d.tercero.rfc and d.tercero.rfc.lower() in descripcion) or _normal(d.folio) in descripcion.split()
+        salida.append(dict(doc=d, exacto=d.insoluto == h.importe, nombrado=nombrado))
+    salida.sort(key=lambda x: (not x["nombrado"], not x["exacto"], x["doc"].fecha, x["doc"].id))
+    exactos = [x for x in salida if x["exacto"]]
+    return dict(tipo=tipo, lista=salida[:limite], exactos=len(exactos), empate=len(exactos) > 1, total=len(salida))
+
+
+def _habiles_despues(fecha, n):
+    d = fecha
+    while n > 0:
+        d += timedelta(days=1)
+        if calendario.es_habil(d):
+            n -= 1
+    return d
+
+
+@transaccion_empresa
+def pedir_aclaracion(movimiento, motivo, detalle=None):
+    """A39 · El movimiento no se puede identificar con lo que hay (empate de importes, folio vacío, sin contrato): se pregunta.
+    Mientras esté abierta, el movimiento no genera propuesta."""
+    from despacho import reloj
+    ctx = actual()
+    _exigir("identificar_banco", "Tu función consulta: la aclaración la pide el auxiliar o el contador.")
+    h = hecho_de(movimiento)
+    if h.mov is None:
+        raise ErrorBanco("ACL-DATOS", "La aclaración se pide sobre un renglón del estado bancario.")
+    motivo = " ".join(str(motivo or "").split())
+    if not motivo:
+        raise ErrorBanco("ACL-DATOS", "Escribe qué se necesita aclarar.")
+    abierta = AclaracionBancaria.objects.filter(movimiento=h.mov, estado="abierta").first()
+    if abierta is not None:
+        return abierta
+    if en_libros(h):
+        raise ErrorBanco("ACL-DATOS", f"{h.clave} ya está contabilizado: una corrección entra como nueva versión del layout.")
+    dias = parametros.entero("banco.dias_aclaracion", reloj.hoy())
+    if dias is None:
+        raise ErrorBanco("ACL-PLAZO", "Falta el parámetro «banco.dias_aclaracion»: lo define el contador.")
+    n = AclaracionBancaria.objects.count() + 1
+    acl = AclaracionBancaria.objects.create(clave=f"ACL-{n:04d}", movimiento=h.mov, motivo=motivo, detalle=detalle or {},
+                                            vence=_habiles_despues(reloj.hoy(), dias), pedida_por=ctx.nombre_usuario)
+    registrar("ACLARACION_BANCARIA", {"clave": acl.clave, "mov": h.clave, "motivo": motivo, "vence": acl.vence.isoformat()})
+    return acl
+
+
+def _cerrar_aclaracion(h, respuesta, estado="respondida"):
+    from django.utils import timezone
+    if h.mov is None:
+        return
+    for acl in AclaracionBancaria.objects.filter(movimiento=h.mov, estado="abierta"):
+        AclaracionBancaria.objects.filter(pk=acl.pk).update(estado=estado, respuesta=respuesta, respondida_por=actual().nombre_usuario,
+                                                            respondida_en=timezone.now())
+        registrar("ACLARACION_BANCARIA_RESPONDIDA", {"clave": acl.clave, "mov": h.clave, "estado": estado, "respuesta": respuesta})
+
+
+@transaccion_empresa
+def aprobar_por_identificar(aclaracion, motivo):
+    """El contador decide que el movimiento se registre como «por identificar» (205-99) mientras llega la respuesta."""
+    _exigir("aprobar_por_identificar", "Llevar un movimiento a «por identificar» (205-99) lo aprueba el contador.")
+    motivo = " ".join(str(motivo or "").split())
+    if aclaracion.estado != "abierta" or not motivo:
+        raise ErrorBanco("ACL-DATOS", "La aclaración ya está resuelta o falta el motivo.")
+    h = hecho_de(aclaracion.movimiento)
+    _cerrar_aclaracion(h, motivo, estado="por_identificar")
+    return identificar(aclaracion.movimiento, "pendiente", evidencia=f"{aclaracion.clave} sin respuesta: {motivo}")
+
+
+def aclaraciones(estado="abierta"):
+    return list(AclaracionBancaria.objects.filter(estado=estado).select_related("movimiento", "movimiento__cuenta_bancaria").order_by("vence", "id"))
+
+
+# ══════════════════════════════════════════════════════════════════ Importar el layout del cliente (hoja Aplicaciones)
+def importar_layout(lectura, fuente=None):
+    """Contrato §8.1 · Cada movimiento con renglones en la hoja «Aplicaciones» se confirma si es resoluble sin elegir.
+
+    Devuelve un renglón por movimiento: confirmado, aclaración (ACL), rechazado (con el motivo) o sin cambios. Un
+    movimiento rechazado no detiene a los demás: cada layout es una confirmación independiente.
+    """
+    por_mov = {}
+    for a in lectura.aplicaciones:
+        mov_id = _texto(a.get("mov_id"))
+        if mov_id:
+            por_mov.setdefault(mov_id, []).append(a)
+    naturalezas = {r.get("mov_id"): r.get("naturaleza") for r in lectura.movimientos if isinstance(r, dict) and r.get("mov_id")}
+    resultados = []
+    for mov_id, filas in por_mov.items():
+        try:
+            resultados.append(_layout_de_archivo(mov_id, filas, naturalezas.get(mov_id), fuente))
+        except ErrorBanco as e:
+            _registrar_rechazo("LAYOUT_RECHAZADO", {"mov": mov_id, "codigo": e.codigo, "mensaje": e.mensaje})
+            resultados.append(dict(mov_id=mov_id, estado="rechazado", mensaje=f"{e.codigo} · {e.mensaje}"))
+    return resultados
+
+
+def _layout_de_archivo(mov_id, filas, naturaleza, fuente):
+    h = hecho_por_clave(mov_id)
+    if h is None:
+        raise ErrorBanco("LAY-ORIGINAL", f"{mov_id} no tiene par en el original bancario: el layout no crea movimientos (DEC-32).")
+    naturaleza = naturaleza if naturaleza in ("cobro", "pago") else ("cobro" if h.es_abono else "pago")
+    tipo = "CXC" if naturaleza == "cobro" else "CXP"
+    apls, evidencias, origenes, autores = [], [], set(), set()
+    for f in sorted(filas, key=lambda x: _texto(x.get("linea")).zfill(6)):
+        importe = _importe_layout(_texto(f.get("importe_aplicado")), f"la aplicación de {mov_id}")
+        uuid, folio, rfc = _texto(f.get("uuid")).lower(), _texto(f.get("folio")), _texto(f.get("rfc_tercero")).upper()
+        q = DocumentoCartera.objects.filter(tipo=tipo)
+        if uuid:
+            q = q.filter(uuid_cfdi=uuid)
+        elif folio:
+            q = q.filter(folio=folio)
+            if rfc:
+                q = q.filter(tercero__rfc=rfc)
+        else:
+            # Folio vacío: no se elige por importe ni por antigüedad (M23). Se pregunta.
+            cands = candidatos(h)
+            acl = pedir_aclaracion(h.mov, f"El layout no indica a qué factura se aplica {mov_id} ({fm(h.importe)})."
+                                          + (f" Hay {cands['exactos']} facturas con ese mismo saldo." if cands["empate"] else ""),
+                                   {"candidatos": [x["doc"].folio for x in cands["lista"] if x["exacto"]][:10]})
+            return dict(mov_id=mov_id, estado="aclaracion", mensaje=f"{acl.clave}: folio vacío; se pide aclaración (vence {acl.vence:%d/%m}).",
+                        aclaracion=acl)
+        docs = list(q[:2])
+        if len(docs) != 1:
+            raise ErrorBanco("LAY-DOCUMENTO", f"{mov_id}: «{uuid or folio}» {'no existe en la cartera' if not docs else 'no es único: indica el UUID'}.")
+        posterior = _texto(f.get("saldo_posterior"))
+        if posterior and _dec(posterior, "el saldo posterior") < 0:
+            raise ErrorBanco("LAY-SALDO", f"{mov_id}: el saldo posterior de {docs[0].folio} no puede ser negativo.")
+        apls.append((docs[0], importe))
+        evidencias.append(_texto(f.get("evidencia")))
+        origenes.add(_normal(f.get("origen")) or "cliente")
+        autores.add(_texto(f.get("autor")))
+    evidencia = " · ".join(dict.fromkeys(e for e in evidencias if e))
+    if not evidencia:
+        raise ErrorBanco("LAY-DATOS", f"{mov_id}: el layout llegó sin evidencia de quién lo confirmó.")
+    origen = next(iter(origenes)) if len(origenes) == 1 and next(iter(origenes)) in ("cliente", "despacho", "mixto") else "mixto"
+    r = identificar(h, naturaleza, aplicaciones=apls, evidencia=evidencia, origen=origen, fuente=fuente,
+                    preparo=", ".join(sorted(a for a in autores if a))[:80] or None)
+    estado = "sin_cambio" if not r.nuevo else ("rectificacion" if r.rectificacion is not None else "confirmado")
+    return dict(mov_id=mov_id, estado=estado, layout=r.layout, propuesta=r.propuesta, rectificacion=r.rectificacion,
+                mensaje=r.aviso or f"Layout v{r.layout.version} confirmado: {', '.join(d.folio for d, _ in apls)}.")
+
+
+# ══════════════════════════════════════════════════════════════════ F04.5 · Partidas en tránsito y conciliación (M27 · B-24)
+@transaccion_empresa
+def registrar_partida(cb, tipo, clave, fecha, importe, concepto, evidencia):
+    """Un cheque entregado o un depósito hecho que el banco aún no refleja. Vive en libros con su fecha; al llegar su
+    renglón en el estado, se liga y deja de estar en tránsito."""
+    _exigir("identificar_banco", "Tu función consulta: las partidas en tránsito las registra el auxiliar o el contador.")
+    clave, concepto, evidencia = " ".join(str(clave or "").split()), " ".join(str(concepto or "").split()), " ".join(str(evidencia or "").split())
+    if tipo not in ("cheque", "deposito") or not clave or not concepto or not evidencia:
+        raise ErrorBanco("TRA-DATOS", "La partida necesita tipo (cheque o depósito), clave, concepto y evidencia.")
+    if PartidaTransito.objects.filter(clave=clave).exists() or MovimientoBancario.objects.filter(mov_id=clave).exists():
+        raise ErrorBanco("TRA-DATOS", f"La clave {clave} ya existe.")
+    t = PartidaTransito.objects.create(clave=clave, cuenta_bancaria=cb, tipo=tipo, fecha_libro=fecha, importe=_importe_layout(importe, "la partida"),
+                                       concepto=concepto, evidencia=evidencia, creada_por=actual().nombre_usuario)
+    registrar("PARTIDA_TRANSITO", {"clave": clave, "cuenta": cb.cuenta_id, "tipo": tipo, "fecha": fecha.isoformat(), "importe": str(t.importe)})
+    return t
+
+
+@transaccion_empresa
+def ligar_partida(partida, movimiento):
+    """El banco ya reflejó la partida: se liga a su renglón. Si era un cheque con IVA en tránsito (DEC-25), se prepara la
+    propuesta que lo acredita; la valida una persona."""
+    from django.utils import timezone
+    _exigir("identificar_banco", "Tu función consulta: la liga la hace el auxiliar o el contador.")
+    m = movimiento
+    if partida.movimiento_id is not None:
+        if partida.movimiento_id == m.id:
+            return _propuesta_iva_cheque(partida)
+        raise ErrorBanco("TRA-LIGA", f"{partida.clave} ya está ligada a {partida.movimiento.mov_id}.")
+    esperado_abono = partida.tipo == "deposito"
+    if m.cuenta_bancaria_id != partida.cuenta_bancaria_id or m.importe != partida.importe or m.es_abono != esperado_abono:
+        raise ErrorBanco("TRA-LIGA", f"{m.mov_id} no corresponde a {partida.clave}: debe ser un {'abono' if esperado_abono else 'cargo'} de "
+                                     f"{fm(partida.importe)} en {partida.cuenta_bancaria.alias}.")
+    if en_libros(hecho_de(m)) or layout_vigente(m.mov_id) is not None:
+        raise ErrorBanco("TRA-LIGA", f"{m.mov_id} ya está identificado: no puede ser además la partida {partida.clave}.")
+    PartidaTransito.objects.filter(pk=partida.pk).update(movimiento=m, ligada_por=actual().nombre_usuario, ligada_en=timezone.now())
+    partida.refresh_from_db()
+    registrar("PARTIDA_LIGADA", {"clave": partida.clave, "mov": m.mov_id})
+    return _propuesta_iva_cheque(partida)
+
+
+def _propuesta_iva_cheque(partida):
+    """DEC-25 · El IVA de un cheque se acredita cuando el banco refleja su cobro: 118 / 119 por el IVA que quedó en tránsito."""
+    ctx = actual()
+    cheques = list(Aplicacion.objects.filter(mov_id=partida.clave, clase="cheque", reversiones__isnull=True, iva_transito__gt=0)
+                   .select_related("documento"))
+    pendientes = [a for a in cheques if not Aplicacion.objects.filter(mov_id=partida.clave, documento=a.documento, clase="iva_cheque",
+                                                                      reversiones__isnull=True).exists()]
+    if partida.movimiento_id is None or not pendientes:
+        return None
+    total = sum((a.iva_transito for a in pendientes), CERO)
+    m = partida.movimiento
+    contenido = propuesta("diario", m.fecha_op.isoformat(), f"IVA acreditable del cheque {partida.clave}, cobrado el {m.fecha_op:%d/%m} ({m.mov_id})",
+                          dict(tipo="IVA_CHEQUE", origen=partida.clave, version=1, referencia=partida.clave),
+                          [linea(_funcion("iva.acreditable.pagado"), debe=f"{total:.2f}"), linea(_funcion("iva.acreditable.pendiente"), haber=f"{total:.2f}")],
+                          evidencia=f"estado de {partida.cuenta_bancaria.alias}: {m.mov_id} refleja el cheque {partida.clave} (DEC-25)",
+                          aplicaciones=[dict(documento_id=a.documento_id, importe="0.00", tercero_id=a.documento.tercero_id, mov_id=partida.clave,
+                                             clase="iva_cheque", iva=f"{a.iva_transito:.2f}") for a in pendientes],
+                          fuente_id=m.corte.fuente_id)
+    clave_i = clave_idempotente(ctx.rfc, "IVA_CHEQUE", partida.clave, 1)
+    viva = Propuesta.objects.filter(evento_tipo="IVA_CHEQUE", evento_origen=partida.clave).exclude(estado="obsoleta").first()
+    if viva is not None:
+        return viva
+    p = Propuesta.objects.create(documento=None, evento_tipo="IVA_CHEQUE", evento_origen=partida.clave, version=1, clave_idem=clave_i,
+                                 hash=huella_propuesta(contenido), contenido=contenido, regla_version="DEC-25 · IVA al cobro del cheque",
+                                 referencia=partida.clave, fecha=m.fecha_op, total=total, preparada_por=ctx.nombre_usuario, nivel="N1", exposicion=total)
+    registrar("PROPUESTA_LISTA", {"propuesta": p.id, "documento": partida.clave, "version": 1, "huella": p.hash, "regla": p.regla_version,
+                                  "pendiente": "", "nivel": "N1"})
+    return p
+
+
+@transaccion_empresa
+def emitir_cheque(cb, numero, fecha, importe, aplicaciones, evidencia):
+    """Cheque entregado a un proveedor: nace la partida en tránsito y su layout (pago a facturas). La propuesta liquida el
+    documento ese día; el IVA queda en tránsito hasta que el banco refleje el cobro (DEC-25)."""
+    partida = registrar_partida(cb, "cheque", f"CH-{' '.join(str(numero).split())}", fecha, importe, f"Cheque {numero}", evidencia)
+    return partida, identificar(partida, "pago", aplicaciones=aplicaciones, evidencia=evidencia)
+
+
+def saldo_del_banco(cb, corte):
+    """Último saldo que el banco informó hasta la fecha: (saldo, fecha del estado, corte) o (None, None, None) si no hay estado."""
+    c = (CorteBancario.objects.filter(cuenta_bancaria=cb, fecha_fin__lte=corte).order_by("-fecha_fin", "-clase", "-id").first())
+    return (c.saldo_fin, c.fecha_fin, c) if c is not None else (None, None, None)
+
+
+def conciliar(cb, periodo):
+    """B-24 · Saldo del banco − cheques en tránsito + depósitos en tránsito = saldo en libros, al último día del periodo.
+
+    Lo que el banco trae y los libros no (movimientos sin póliza) explica la diferencia: mientras exista, no se puede
+    marcar revisada. No escribe.
+    """
+    ini, fin = consultas.limites(periodo)
+    signo = cb.signo
+    saldo_banco, fecha_banco, corte = saldo_del_banco(cb, fin)
+    libros = consultas.saldo(cb.cuenta_id, hasta=fin) * signo
+    movs = list(MovimientoBancario.objects.filter(cuenta_bancaria=cb, fecha_op__lte=fecha_banco or fin).order_by("fecha_op", "id"))
+    ligas = dict(PartidaTransito.objects.filter(movimiento__in=movs).values_list("clave", "movimiento__mov_id"))
+    traspasos = {}
+    for lay in LayoutVersion.objects.filter(mov_id__in=[m.mov_id for m in movs], estado="confirmado", naturaleza="traspaso"):
+        traspasos[lay.clave] = lay.mov_id
+    por_ref = {}
+    lineas = (PolizaLinea.objects.filter(cuenta_id=cb.cuenta_id, poliza__fecha_economica__lte=fin).exclude(poliza__tipo="apertura")
+              .select_related("poliza").order_by("poliza__fecha_economica", "id"))
+    sueltas = []
+    for l in lineas:
+        ref = l.documento
+        ref = ligas.get(ref, traspasos.get(ref, ref))
+        if ref:
+            por_ref.setdefault(ref, []).append(l)
+        else:
+            sueltas.append(l)
+    conciliados, sin_poliza = [], []
+    ids = set()
+    for m in movs:
+        ids.add(m.mov_id)
+        suyas = por_ref.get(m.mov_id, [])
+        neto = sum((l.debe - l.haber for l in suyas), CERO)
+        if neto == m.abono - m.cargo:
+            conciliados.append(dict(mov=m, poliza=suyas[-1].poliza))
+        else:
+            sin_poliza.append(dict(mov=m, registrado=neto, falta=(m.abono - m.cargo) - neto, layout=layout_vigente(m.mov_id),
+                                   aclaracion=AclaracionBancaria.objects.filter(movimiento=m, estado="abierta").first()))
+    transito = []
+    partidas = {t.clave: t for t in PartidaTransito.objects.filter(cuenta_bancaria=cb)}
+    grupos = [(ref, ls) for ref, ls in por_ref.items() if ref not in ids] + [(None, [l]) for l in sueltas]
+    for ref, ls in grupos:
+        neto = sum((l.debe - l.haber for l in ls), CERO)
+        if neto == 0:
+            continue
+        t = partidas.get(ref)
+        transito.append(dict(ref=ref or ls[0].poliza.folio, poliza=ls[0].poliza, fecha=ls[0].poliza.fecha_economica, importe=abs(neto),
+                             efecto=neto * signo, partida=t, concepto=t.concepto if t else ls[0].poliza.concepto,
+                             dias=(fin - ls[0].poliza.fecha_economica).days))
+    cheques = sum((-x["efecto"] for x in transito if x["efecto"] < 0), CERO)
+    depositos = sum((x["efecto"] for x in transito if x["efecto"] > 0), CERO)
+    conciliado = None if saldo_banco is None else saldo_banco - cheques + depositos
+    diferencia = None if conciliado is None else conciliado - libros
+    revisada = Conciliacion.objects.filter(cuenta_bancaria=cb, periodo=periodo).order_by("-id").first()
+    return dict(cuenta=cb, periodo=periodo, al=fin, saldo_banco=saldo_banco, fecha_banco=fecha_banco, corte=corte,
+                completo=fecha_banco is not None and fecha_banco >= fin, cheques=cheques, depositos=depositos, conciliado=conciliado,
+                libros=libros, diferencia=diferencia, transito=sorted(transito, key=lambda x: (x["fecha"], str(x["ref"]))),
+                sin_poliza=sin_poliza, conciliados=conciliados, n_conciliados=len(conciliados),
+                cuadra=diferencia == 0 and not sin_poliza and saldo_banco is not None, revisada=revisada,
+                vigente=revisada is not None and (revisada.saldo_banco, revisada.saldo_libros, revisada.cheques_transito, revisada.depositos_transito)
+                == (saldo_banco, libros, cheques, depositos))
+
+
+@transaccion_empresa
+def marcar_revisada(cb, periodo):
+    """El contador acepta la conciliación del periodo: queda la fotografía de lo que vio. Sólo con diferencia 0.00."""
+    _exigir("revisar_conciliacion", "La conciliación la revisa el contador.")
+    c = conciliar(cb, periodo)
+    if not c["cuadra"]:
+        if c["saldo_banco"] is None:
+            raise ErrorBanco("CON-SALDO", f"No hay estado de {cb.alias} hasta el {c['al']:%d/%m/%Y}: sin el original no hay conciliación.")
+        raise ErrorBanco("CON-DIF", f"La conciliación de {cb.alias} no cuadra: diferencia {fm(c['diferencia'])}, "
+                                    f"{len(c['sin_poliza'])} movimiento(s) del banco sin póliza.")
+    if not c["completo"]:
+        raise ErrorBanco("CON-SALDO", f"El último estado de {cb.alias} llega al {c['fecha_banco']:%d/%m/%Y}: falta el estado al {c['al']:%d/%m/%Y}.")
+    detalle = {"transito": [dict(ref=str(x["ref"]), poliza=x["poliza"].folio, fecha=x["fecha"].isoformat(), importe=str(x["importe"]),
+                                 efecto=str(x["efecto"])) for x in c["transito"]],
+               "conciliados": c["n_conciliados"], "corte": c["corte"].corte_id}
+    r = Conciliacion.objects.create(cuenta_bancaria=cb, periodo=periodo, saldo_banco=c["saldo_banco"], cheques_transito=c["cheques"],
+                                    depositos_transito=c["depositos"], saldo_conciliado=c["conciliado"], saldo_libros=c["libros"],
+                                    diferencia=CERO, detalle=detalle, revisada_por=actual().nombre_usuario)
+    registrar("CONCILIACION_REVISADA", {"cuenta": cb.cuenta_id, "periodo": periodo, "saldo_banco": str(r.saldo_banco),
+                                        "cheques_transito": str(r.cheques_transito), "depositos_transito": str(r.depositos_transito),
+                                        "saldo_libros": str(r.saldo_libros)})
+    return r
+
+
+# ══════════════════════════════════════════════════════════════════ Tablero de la cuenta (B-18 · B-21)
+def movimientos(cb, periodo=None, estado=None):
+    """Los renglones del estado con lo que el sistema sabe de cada uno: layout, propuesta, póliza, aclaración."""
+    q = MovimientoBancario.objects.filter(cuenta_bancaria=cb).select_related("corte")
+    if periodo:
+        ini, fin = consultas.limites(periodo)
+        q = q.filter(fecha_op__range=(ini, fin))
+    movs = list(q.order_by("fecha_op", "id"))
+    claves = [m.mov_id for m in movs]
+    layouts = {}
+    for lay in LayoutVersion.objects.filter(mov_id__in=claves, estado="confirmado").order_by("version"):
+        layouts[lay.mov_id] = lay
+    acls = {a.movimiento_id: a for a in AclaracionBancaria.objects.filter(movimiento__in=movs, estado="abierta")}
+    rects = {r.mov_id: r for r in Rectificacion.objects.filter(mov_id__in=claves, estado="pendiente")}
+    partidas = {t.movimiento_id: t for t in PartidaTransito.objects.filter(movimiento__in=movs)}
+    filas = []
+    for m in movs:
+        h = hecho_de(m)
+        lay = layouts.get(m.mov_id)
+        libro = lineas_en_libros(h)
+        publicado = sum((l.debe - l.haber for l in libro), CERO) != 0
+        prop = None if publicado else _propuesta_viva(m.mov_id, lay)
+        if m.id in acls:
+            est = "aclaracion"
+        elif m.mov_id in rects:
+            est = "rectificacion"
+        elif publicado:
+            est = "contabilizado"
+        elif prop is not None and prop.estado in VIVAS:
+            est = "por_validar"
+        elif lay is not None:
+            est = "identificado"
+        else:
+            est = "sin_identificar"
+        filas.append(dict(mov=m, layout=lay, propuesta=prop, poliza=libro[-1].poliza if publicado else None, aclaracion=acls.get(m.id),
+                          rectificacion=rects.get(m.mov_id), partida=partidas.get(m.id), estado=est))
+    if estado:
+        filas = [f for f in filas if f["estado"] == estado]
+    return filas
+
+
+ESTADOS_MOVIMIENTO = {"sin_identificar": "Sin identificar", "aclaracion": "En aclaración", "identificado": "Identificado",
+                      "por_validar": "Por validar", "contabilizado": "Contabilizado", "rectificacion": "En rectificación"}
+
+
+def verificar_layout(periodo=None):
+    """RQ-29 · Toda aplicación publicada coincide con su renglón del layout confirmado vigente. Devuelve las que no (para el cierre)."""
+    q = Aplicacion.objects.filter(mov_id__isnull=False, clase__in=CON_LAYOUT, reversiones__isnull=True).select_related("documento", "poliza")
+    if periodo:
+        q = q.filter(poliza__periodo=periodo)
+    por_mov = {}
+    for a in q.order_by("id"):
+        por_mov.setdefault(a.mov_id, []).append(a)
+    diferencias = []
+    for mov_id, apls in sorted(por_mov.items()):
+        lay = layout_vigente(mov_id)
+        if lay is None:
+            diferencias.append(f"{mov_id}: aplicado en {apls[0].poliza.folio} sin layout confirmado")
+            continue
+        suyos = sorted((x.documento_id, x.importe) for x in lay.aplicaciones.all() if x.documento_id is not None)
+        if sorted((a.documento_id, a.importe) for a in apls) != suyos or any(a.layout_version != lay.version for a in apls):
+            dice = ", ".join(f"{x.documento.folio} {fm(x.importe)}" for x in lay.aplicaciones.select_related("documento") if x.documento_id)
+            diferencias.append(f"{mov_id}: {apls[0].poliza.folio} aplicó a {', '.join(f'{a.documento.folio} {fm(a.importe)}' for a in apls)} "
+                               f"y el layout v{lay.version} dice {dice or 'otra cosa'}")
+    return diferencias
+
+
+def terceros_de(ids):
+    return {t.id: t for t in Tercero.objects.filter(pk__in=ids)}
+
+
+def polizas_del_movimiento(clave):
+    h = hecho_por_clave(clave)
+    return [] if h is None else list(Poliza.objects.filter(pk__in={l.poliza_id for l in lineas_en_libros(h)}).order_by("id"))

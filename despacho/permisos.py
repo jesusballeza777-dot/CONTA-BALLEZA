@@ -38,6 +38,14 @@ PERMISOS = {
     "marcar_cartera": {"auxiliar", "contador"},
     "comparar_cartera": {"auxiliar", "contador"},
     "definir_parametro": {"contador"},        # plazos con fuente y vigencia (regla 9)
+    # F04 · bancos: el auxiliar importa el estado e identifica; el contador aprueba lo que cambia lo publicado o cierra un tema.
+    "importar_banco": {"auxiliar", "contador"},
+    "identificar_banco": {"auxiliar", "contador"},
+    "aprobar_rectificacion": {"contador"},     # R01 · DEC-31
+    "aprobar_por_identificar": {"contador"},   # depósito sin identificar a 205-99
+    "revisar_conciliacion": {"contador"},
+    "mantener_bancos": {"contador"},           # cuentas bancarias, mapeos, fondos de caja y préstamos
+    "operar_caja": {"auxiliar", "contador"},   # vales y arqueo
 }
 
 # Quién puede entrar según el estado de la empresa.

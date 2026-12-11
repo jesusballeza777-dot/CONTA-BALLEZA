@@ -37,7 +37,8 @@ from . import clasificacion, parametros, terceros
 from .catalogo import ErrorCatalogo, normalizar_codigo
 from .cfdi import IMPUESTOS
 from .contabilidad import clave_idempotente, fm, huella_propuesta, linea, propuesta
-from .models import Cuenta, CuentaFuncion, DocumentoCartera, DocumentoFiscal, LotePreparacion, PolizaLinea, Propuesta, TerceroRol
+from .models import (Cuenta, CuentaFuncion, DocumentoCartera, DocumentoFiscal, LayoutVersion, LotePreparacion, MovimientoBancario, PolizaLinea,
+                     Propuesta, TerceroRol)
 from .plantillas import FUNCIONES
 
 CENT = Decimal("0.01")
@@ -561,15 +562,21 @@ def _anticipo_de_cliente(doc):
     if cuenta_anticipo and DocumentoCartera.objects.filter(tipo="ANT_C", tercero_id=tercero_id, folio=folio).exclude(uuid_cfdi=doc.uuid).exists():
         folio = f"{doc.referencia} ({str(doc.uuid)[:8]})"
     defs = funciones()
-    lineas = [linea(_de_funcion(defs, "anticipo.banco", usadas, pendientes), debe=_dos(total)),
-              linea(cuenta_anticipo or "", haber=_dos(neto), documento=folio)]
+    # F04 · Si el layout de un movimiento bancario identifica este anticipo, el cargo va a ESA cuenta, con su renglón del estado.
+    lay = LayoutVersion.objects.filter(estado="confirmado", naturaleza="anticipo", clave=str(doc.uuid)).order_by("-id").first()
+    mov = MovimientoBancario.objects.filter(mov_id=lay.mov_id).select_related("cuenta_bancaria").first() if lay is not None else None
+    if mov is not None:
+        banco = linea(mov.cuenta_bancaria.cuenta_id, debe=_dos(total), documento=mov.mov_id)
+    else:
+        banco = linea(_de_funcion(defs, "anticipo.banco", usadas, pendientes), debe=_dos(total))
+    lineas = [banco, linea(cuenta_anticipo or "", haber=_dos(neto), documento=folio)]
     if iva:
         lineas.append(linea(_de_funcion(defs, "iva.trasladado.cobrado", usadas, pendientes), haber=_dos(iva)))
     altas = []
     if cuenta_anticipo and neto > 0:
         altas.append(dict(tipo="ANT_C", folio=folio, tercero_id=tercero_id, cuenta=cuenta_anticipo, total=_dos(neto), moneda=doc.moneda,
                           uuid_cfdi=str(doc.uuid), iva="0.00"))
-    regla = "N1 · " + REGLA_ANTICIPO + "".join(f" · {f.funcion} v{f.version}" for f in usadas)
+    regla = "N1 · " + REGLA_ANTICIPO + "".join(f" · {f.funcion} v{f.version}" for f in usadas) + (f" · layout v{lay.version} de {mov.mov_id}" if mov else "")
     return (propuesta("ingreso", doc.fecha_economica.isoformat(), concepto, evento, lineas, altas=altas, **base), " ".join(pendientes), regla)
 
 

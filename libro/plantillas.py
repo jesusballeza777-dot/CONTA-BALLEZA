@@ -150,6 +150,11 @@ FUNCIONES = [
     ("iva.trasladado.cobrado", "208-01-000"),
     ("iva.acreditable.pagado", "118-01-000"),
     ("anticipo.banco", "102-01-001"),
+    # F04 · bancos y caja (biblia §8): comisión, lo no deducible (DEC-34), combustible y el depósito por identificar.
+    ("gasto.comision_bancaria", "601-20-000"),
+    ("gasto.no_deducible", "601-99-000"),
+    ("gasto.combustible", "601-06-000"),
+    ("deposito.por_identificar", "205-99-000"),
 ]
 
 # ── Criterios del despacho (F03 · M20): a qué cuenta suele ir un concepto según su ClaveProdServ o el uso del CFDI.

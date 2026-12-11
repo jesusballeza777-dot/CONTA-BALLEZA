@@ -16,7 +16,13 @@ from .catalogo import ErrorCatalogo
 from .models import Parametro
 
 NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (PPD) cuando no hay contrato",
-           "rep.dia_limite": "Día del mes siguiente en que debe existir el REP de un cobro a plazo"}
+           "rep.dia_limite": "Día del mes siguiente en que debe existir el REP de un cobro a plazo",
+           # F04 · bancos, caja y préstamos
+           "iva.cheque_al_cobro": "El IVA de un cheque se acredita cuando el banco refleja su cobro (1 = sí, DEC-25)",
+           "banco.dias_aclaracion": "Días hábiles para responder una aclaración de un movimiento bancario",
+           "caja.tope_efectivo": "Importe en pesos desde el cual un gasto pagado en efectivo no es deducible",
+           "prestamo.efectivo_aviso": "Importe en pesos desde el cual un préstamo recibido en efectivo se informa al SAT",
+           "prestamo.dias_aviso": "Días hábiles para presentar el aviso de un préstamo en efectivo"}
 
 
 def vigente(clave, fecha):

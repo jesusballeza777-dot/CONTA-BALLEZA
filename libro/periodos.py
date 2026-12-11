@@ -45,7 +45,21 @@ def _cambiar(anio_mes, de, a, evento, motivo):
 
 
 def cerrar_periodo(anio_mes, motivo):
-    """El contador cierra el periodo: desde ese momento contabilizar() responde C03."""
+    """El contador cierra el periodo: desde ese momento contabilizar() responde C03.
+
+    F04 · RQ-29 también al cerrar: no se cierra con una aplicación que contradiga a su layout vigente ni con una
+    rectificación sin resolver (C11).
+    """
+    from . import bancos
+    from .models import Rectificacion
+    autorizado = puede(actual().rol, "controlar_periodo")          # quien no puede cerrar recibe PER-PERMISO, no el detalle
+    diferencias = bancos.verificar_layout(anio_mes) if autorizado else []
+    pendientes = list(Rectificacion.objects.filter(estado="pendiente", poliza__periodo=anio_mes).values_list("mov_id", flat=True)) if autorizado else []
+    if diferencias or pendientes:
+        detalle = "; ".join(diferencias[:3]) or f"rectificación pendiente de {', '.join(pendientes[:3])}"
+        registrar("CIERRE_DETENIDO", {"periodo": anio_mes, "codigo": "C11", "diferencias": diferencias[:20], "rectificaciones": pendientes[:20]})
+        raise ErrorPeriodo("C11", f"{nombre_periodo(anio_mes).capitalize()} no se cierra: hay aplicaciones que no coinciden con su layout "
+                                  f"vigente (RQ-29). {detalle}.")
     return _cambiar(anio_mes, "abierto", "cerrado", "PERIODO_CERRADO", motivo)
 
 

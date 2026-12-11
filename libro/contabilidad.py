@@ -30,8 +30,9 @@ from despacho.models import Empresa
 from despacho.permisos import puede, rol_vigente
 
 from .catalogo import ErrorCatalogo, normalizar_codigo, rubro_efectivo
-from .models import (Aplicacion, Cuenta, CuentaFuncion, DocumentoCartera, EventoEconomico, FuenteArchivo, LayoutVersion, Moneda, Poliza,
-                     PolizaLinea, Propuesta, Sucursal, Tercero, TerceroRol)
+from .models import (Aplicacion, Cuenta, CuentaFuncion, DocumentoCartera, EventoEconomico, FuenteArchivo, LayoutVersion, Moneda,
+                     MovimientoBancario, PartidaTransito, Periodo, Poliza, PolizaLinea, Propuesta, Rectificacion, Sucursal, Tercero,
+                     TerceroRol)
 
 CENT = Decimal("0.01")
 CERO = Decimal("0.00")
@@ -48,7 +49,9 @@ PROPUESTAS_VIVAS = ("preparada", "en_revision", "devuelta")
 # F03A · Documento de cartera → (rol de la subcuenta de control, lado en que nace, lado en que se aplica, signo del saldo en el mayor).
 TIPOS_DOCUMENTO = {"CXC": ("cliente", "debe", "haber", 1), "CXP": ("proveedor", "haber", "debe", -1),
                    "ANT_C": ("anticipo_cliente", "haber", "debe", -1)}
-CLASES_APLICACION = {"CXC": ("cobro", "nota", "anticipo"), "CXP": ("pago", "nota"), "ANT_C": ("anticipo",)}
+# F04 · DEC-25: «cheque» liquida el documento al entregarlo y deja su IVA en tránsito; «iva_cheque» lo acredita cuando el banco lo refleja.
+CLASES_APLICACION = {"CXC": ("cobro", "nota", "anticipo"), "CXP": ("pago", "nota", "cheque", "iva_cheque"), "ANT_C": ("anticipo",)}
+CON_LAYOUT = ("cobro", "pago", "cheque")                # aplicaciones que gobierna el layout confirmado (RQ-29)
 # Función contable donde vive el IVA pendiente de cada tipo de documento y lado en que sale al aplicar (DEC-41).
 IVA_PENDIENTE = {"CXC": ("iva.trasladado.no_cobrado", "debe"), "CXP": ("iva.acreditable.pendiente", "haber")}
 # Un importe se escribe con punto decimal; la coma sólo se admite como separador de miles bien puesto (1,500.50).
@@ -153,7 +156,7 @@ def canonica(p):
     if not isinstance(ev, dict):
         ev = propuesta("", "", "", ev, [])["evento"]
     fecha = p.get("fecha")
-    return {
+    forma = {
         "tipo": _canon_texto(p.get("tipo")),
         "fecha": fecha.isoformat() if isinstance(fecha, date) else _canon_texto(fecha),
         "concepto": _canon_texto(p.get("concepto")) or "",
@@ -185,6 +188,11 @@ def canonica(p):
             "tercero_id": a.get("tercero_id"), "mov_id": _canon_texto(a.get("mov_id")),
         }, a, ("iva",), ("clase", "uuid_cfdi")) for a in (p.get("aplicaciones") or [])],
     }
+    # F04 · rectificación con póliza (DEC-31): entra a la huella sólo si viene, para no cambiar las huellas ya publicadas.
+    if p.get("rectificacion_id") is not None:
+        forma["rectificacion_id"] = p.get("rectificacion_id")
+        forma["devoluciones"] = [{"aplicacion_id": d.get("aplicacion_id")} for d in (p.get("devoluciones") or [])]
+    return forma
 
 
 def _con_opcionales(base, origen, importes, textos):
@@ -484,10 +492,11 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
 
     # ── C10 · aplicaciones al mismo tercero, insoluto ≥ 0 y partida bloqueada durante la operación ───────
     altas = _validar_altas(p.get("altas") or [], lineas, cuentas)
-    aplicaciones = _validar_aplicaciones(p.get("aplicaciones") or [], lineas)
+    rect, devoluciones = _validar_rectificacion(p, rol)
+    aplicaciones = _validar_aplicaciones(p.get("aplicaciones") or [], lineas, devoluciones)
 
-    # ── C11 · aplicación idéntica al renglón del layout confirmado vigente (RQ-29) ───────────────────────
-    _validar_contra_layout(aplicaciones)
+    # ── C11 · aplicación idéntica al renglón del layout confirmado vigente (RQ-29) y al original bancario (DEC-32) ──
+    _validar_contra_layout(aplicaciones, lineas, rect)
 
     # ── C12 · decisión individual sobre la huella vigente, evidencia mínima y tipo permitido al rol ──────
     vigente = huella_propuesta(p)
@@ -551,19 +560,22 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                       "iva, iva_pendiente, vence, metodo) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                       [a["tipo"], a["folio"], a["uuid_cfdi"], a["tercero_id"], a["cuenta"], a["moneda"], a["total"], a["insoluto"],
                        a["fecha"] or fecha, poliza_id, a["iva"], a["iva_pendiente"], a["vence"], a["metodo"]])
+        # F04 · rectificación con póliza: primero se devuelve lo que la aplicación anterior había tomado (DEC-31).
+        for r in devoluciones:
+            _escribir_aplicacion(c, r["documento_id"], poliza_id, -r["importe"], -r["iva"], fecha, "rectificacion", revierte_a=r["aplicacion_id"],
+                                 rectificacion_id=rect.id)
         for a in aplicaciones:
-            c.execute("UPDATE documento_cartera SET insoluto = insoluto - %s, iva_pendiente = iva_pendiente - %s WHERE id = %s",
-                      [a["importe"], a["iva"], a["documento_id"]])
-            c.execute("INSERT INTO aplicacion (documento_id, poliza_id, importe, iva_trasladado, mov_id, layout_version, fecha_efecto, clase, uuid_cfdi) "
-                      "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                      [a["documento_id"], poliza_id, a["importe"], a["iva"], a["mov_id"], a.get("layout_version"), fecha, a["clase"], a["uuid_cfdi"]])
+            _escribir_aplicacion(c, a["documento_id"], poliza_id, a["importe"], a["iva"], fecha, a["clase"], mov_id=a["mov_id"],
+                                 layout_version=a.get("layout_version"), uuid_cfdi=a["uuid_cfdi"], transito=a.get("transito", CERO),
+                                 rectificacion_id=rect.id if rect is not None else None)
         # Contrapartida de una póliza con cartera: devuelve el saldo de lo que aplicó y deja en cero lo que dio de alta.
         for r in cartera_revertida:
-            c.execute("UPDATE documento_cartera SET insoluto = insoluto - %s, iva_pendiente = iva_pendiente - %s WHERE id = %s",
-                      [r["importe"], r["iva"], r["documento_id"]])
-            c.execute("INSERT INTO aplicacion (documento_id, poliza_id, importe, iva_trasladado, fecha_efecto, clase, revierte_a) "
-                      "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                      [r["documento_id"], poliza_id, r["importe"], r["iva"], fecha, r["clase"], r["revierte_a"]])
+            _escribir_aplicacion(c, r["documento_id"], poliza_id, r["importe"], r["iva"], fecha, r["clase"], revierte_a=r["revierte_a"],
+                                 transito=r.get("transito", CERO))
+        if rect is not None:
+            c.execute("UPDATE rectificacion SET estado = 'aprobada', aprobada_por = %s, aprobada_en = clock_timestamp(), motivo = %s, "
+                      "huella = %s, poliza_ajuste_id = %s WHERE id = %s",
+                      [ctx.nombre_usuario, str(p.get("evidencia") or "").strip(), vigente, poliza_id, rect.id])
         for l in lineas:
             c.execute("INSERT INTO saldo_cuenta (periodo, cuenta, apertura, debe, haber) VALUES (%s, %s, %s, %s, %s) "
                       "ON CONFLICT (periodo, cuenta, apertura) DO UPDATE SET debe = saldo_cuenta.debe + EXCLUDED.debe, "
@@ -584,7 +596,22 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                                        "documentos": [a["folio"] for a in altas],
                                        "propuesta": preparada.id if preparada is not None else None,
                                        "aplicaciones": [[a["folio"], str(a["importe"])] for a in aplicaciones]})
+    if rect is not None:
+        registrar("RECTIFICA_APLICACION", {"rectificacion": rect.id, "mov": rect.mov_id, "layout_anterior": rect.layout_anterior,
+                                           "layout_nuevo": rect.layout_nuevo, "clase": "reclasificacion", "poliza": folio,
+                                           "de": [[r["folio"], str(r["importe"])] for r in devoluciones],
+                                           "a": [[a["folio"], str(a["importe"])] for a in aplicaciones], "huella": vigente})
     return Resultado(folio, poliza_id, True, ejercicio)
+
+
+def _escribir_aplicacion(c, documento_id, poliza_id, importe, iva, fecha, clase, *, mov_id=None, layout_version=None, uuid_cfdi=None,
+                         revierte_a=None, transito=CERO, rectificacion_id=None):
+    """El saldo del documento y su renglón de aplicación cambian juntos. `transito` es el IVA que entra (+) o sale (−) de tránsito."""
+    c.execute("UPDATE documento_cartera SET insoluto = insoluto - %s, iva_pendiente = iva_pendiente - %s, "
+              "iva_en_transito = iva_en_transito + %s WHERE id = %s", [importe, iva, transito, documento_id])
+    c.execute("INSERT INTO aplicacion (documento_id, poliza_id, importe, iva_trasladado, mov_id, layout_version, fecha_efecto, clase, uuid_cfdi, "
+              "revierte_a, iva_transito, rectificacion_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+              [documento_id, poliza_id, importe, iva, mov_id, layout_version, fecha, clase, uuid_cfdi, revierte_a, transito, rectificacion_id])
 
 
 # ── C10 ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -649,24 +676,43 @@ def _fecha_opcional(valor, folio):
         raise Rechazo("C10", f"La fecha «{valor}» del documento {folio} no es válida.", "Regenera la propuesta.")
 
 
-def _validar_aplicaciones(crudas, lineas):
+def _validar_aplicaciones(crudas, lineas, devoluciones=()):
     """Cobros y pagos aplicados a documentos: mismo tercero, insoluto ≥ 0, partida bloqueada (V-27)."""
     aplicaciones, pedido = [], {}
     for a in crudas:
         importe = _importe(a.get("importe"), "el importe aplicado", codigo="C10")
-        if importe <= 0 or a.get("documento_id") is None:
+        clase = str(a.get("clase") or "").strip() or None
+        # Sólo el IVA de un cheque que el banco ya reflejó se aplica sin importe (DEC-25): el documento se liquidó al entregarlo.
+        if (importe <= 0 and clase != "iva_cheque") or (importe != 0 and clase == "iva_cheque") or a.get("documento_id") is None:
             raise Rechazo("C10", "Aplicación mal definida: falta el documento o el importe.", "Regenera la propuesta.")
         iva = None if a.get("iva") in (None, "") else _importe(a.get("iva"), "el IVA de la aplicación", codigo="C10")
         aplicaciones.append(dict(documento_id=int(a["documento_id"]), importe=importe, tercero_id=a.get("tercero_id"),
                                  mov_id=(str(a["mov_id"]).strip() or None) if a.get("mov_id") is not None else None,
-                                 clase=str(a.get("clase") or "").strip() or None, iva=iva, uuid_cfdi=a.get("uuid_cfdi") or None))
+                                 clase=clase, iva=iva, uuid_cfdi=a.get("uuid_cfdi") or None))
     # Bloqueo en orden estable: dos operadores sobre las mismas partidas nunca se traban entre sí.
     documentos = {}
-    for doc_id in sorted({a["documento_id"] for a in aplicaciones}):
+    for doc_id in sorted({a["documento_id"] for a in aplicaciones} | {r["documento_id"] for r in devoluciones}):
         d = DocumentoCartera.objects.select_for_update().filter(pk=doc_id).first()
         if d is None:
             raise Rechazo("C10", f"El documento {doc_id} no existe en la cartera de esta empresa.", "Regenera la propuesta.")
         documentos[doc_id] = d
+    # F04 · rectificación con póliza: lo que la aplicación anterior tomó vuelve al documento antes de aplicar lo nuevo.
+    devuelto = {}
+    for r in devoluciones:
+        d = documentos[r["documento_id"]]
+        r["folio"] = d.folio
+        devuelto[d.id] = devuelto.get(d.id, CERO) + r["importe"]
+        d.insoluto += r["importe"]
+        d.iva_pendiente += r["iva"]
+        if d.insoluto > d.total:
+            raise Rechazo("C10", f"Devolver {fm(r['importe'])} a {d.folio} dejaría su saldo por encima de su total.", "Revisa el estado de cuenta.")
+    for d_id, importe in devuelto.items():
+        d = documentos[d_id]
+        if _movido(lineas, d.cuenta_id, d.folio, TIPOS_DOCUMENTO[d.tipo][1]) != importe:
+            raise Rechazo("C10", f"La devolución a {d.folio} por {fm(importe)} no coincide con su línea en {d.cuenta_id}.",
+                          "La póliza de reclasificación devuelve al documento exactamente lo que la aplicación anterior tomó.")
+    for d in documentos.values():
+        pedido.setdefault(d.id, CERO)
     for a in aplicaciones:
         d = documentos[a["documento_id"]]
         a["folio"] = d.folio
@@ -681,14 +727,15 @@ def _validar_aplicaciones(crudas, lineas):
         if _movido(lineas, d.cuenta_id, d.folio, lado) != pedido[d.id]:
             raise Rechazo("C10", f"La aplicación a {d.folio} por {fm(pedido[d.id])} no coincide con su línea en {d.cuenta_id}.",
                           "El importe aplicado debe ser el de la línea de la cuenta de control.")
-    _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas)
+    _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas, sum((r["iva"] for r in devoluciones), CERO))
     return aplicaciones
 
 
-def _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas):
+def _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas, iva_devuelto=CERO):
     """F03A.3 · Cada aplicación lleva su clase y su IVA: proporcional, y el remanente en la que liquida (DEC-41, RQ-41)."""
     saldo = {d.id: d.insoluto for d in documentos.values()}
-    pendiente = {d.id: d.iva_pendiente for d in documentos.values()}
+    # El IVA de un cheque en tránsito ya está comprometido: no lo traslada otra aplicación (DEC-25).
+    pendiente = {d.id: d.iva_pendiente - d.iva_en_transito for d in documentos.values()}
     por_tipo = {}
     for a in aplicaciones:
         d = documentos[a["documento_id"]]
@@ -696,7 +743,27 @@ def _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas):
         a["clase"] = a["clase"] or clases[0]
         if a["clase"] not in clases:
             raise Rechazo("C10", f"Una aplicación de clase «{a['clase']}» no corresponde a {d.folio}.", "Regenera la propuesta.")
+        if a["clase"] == "iva_cheque":
+            cheque = (Aplicacion.objects.filter(documento=d, mov_id=a["mov_id"], clase="cheque", reversiones__isnull=True).first()
+                      if a["mov_id"] else None)
+            if cheque is None or Aplicacion.objects.filter(documento=d, mov_id=a["mov_id"], clase="iva_cheque", reversiones__isnull=True).exists():
+                raise Rechazo("C10", f"{d.folio} no tiene IVA de un cheque en tránsito por acreditar ({a['mov_id'] or 'sin cheque'}).",
+                              "El IVA de un cheque se acredita una sola vez, cuando el banco refleja su cobro (DEC-25).")
+            if a["iva"] not in (None, cheque.iva_transito):
+                raise Rechazo("C10", f"IVA del cheque {a['mov_id']} a {d.folio}: corresponde {fm(cheque.iva_transito)}, no {fm(a['iva'])} (DEC-25).",
+                              "Regenera la propuesta.")
+            a["iva"], a["transito"] = cheque.iva_transito, -cheque.iva_transito
+            por_tipo[d.tipo] = por_tipo.get(d.tipo, CERO) + a["iva"]
+            continue
         esperado = iva_de_aplicacion(d.total, d.iva, saldo[d.id], pendiente[d.id], a["importe"])
+        if a["clase"] == "cheque":
+            if a["iva"] not in (None, CERO):
+                raise Rechazo("C10", f"El cheque a {d.folio} no acredita IVA al entregarse: se acredita cuando el banco lo refleja (DEC-25).",
+                              "Regenera la propuesta.")
+            a["iva"], a["transito"] = CERO, esperado
+            saldo[d.id] -= a["importe"]
+            pendiente[d.id] -= esperado
+            continue
         if a["iva"] is None:
             a["iva"] = esperado
         elif a["clase"] in ("cobro", "pago"):
@@ -716,14 +783,21 @@ def _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas):
         if d.tipo in IVA_PENDIENTE:
             por_tipo[d.tipo] = por_tipo.get(d.tipo, CERO) + a["iva"]
     # El IVA que sale del submayor sale también del mayor: misma cifra en la cuenta de IVA pendiente.
+    if iva_devuelto and len(por_tipo) <= 1:
+        # Rectificación: el IVA que la aplicación anterior había trasladado vuelve al pendiente; cuenta el neto.
+        tipo = next(iter(por_tipo), None) or next((d.tipo for d in documentos.values() if d.tipo in IVA_PENDIENTE), None)
+        if tipo is not None:
+            por_tipo[tipo] = por_tipo.get(tipo, CERO) - iva_devuelto
     for tipo, total_iva in por_tipo.items():
-        if total_iva == 0:
+        if total_iva == 0 and not iva_devuelto:
             continue
         funcion, lado = IVA_PENDIENTE[tipo]
         f = CuentaFuncion.objects.filter(funcion=funcion).first()
         if f is None:
             continue
         movido = sum((l[lado] for l in lineas if l["cuenta"] == f.cuenta_id), CERO)
+        if iva_devuelto:
+            movido -= sum((l["haber" if lado == "debe" else "debe"] for l in lineas if l["cuenta"] == f.cuenta_id), CERO)
         if movido != total_iva:
             raise Rechazo("C10", f"El IVA de las aplicaciones ({fm(total_iva)}) no coincide con el movimiento en {f.cuenta_id}: {fm(movido)} (DEC-41).",
                           "La póliza debe mover de la cuenta de IVA pendiente exactamente el IVA de sus aplicaciones.")
@@ -742,7 +816,10 @@ def _cartera_de_la_contrapartida(original):
     if original is None:
         return []
     efectos = []
-    apls = list(Aplicacion.objects.filter(poliza=original).exclude(clase="reversion").order_by("id"))
+    apls = list(Aplicacion.objects.filter(poliza=original).exclude(clase__in=("reversion", "rectificacion")).order_by("id"))
+    if Rectificacion.objects.filter(poliza_ajuste=original).exists():
+        raise Rechazo("C10", f"{original.folio} es la póliza de una rectificación aprobada: no se revierte.",
+                      "Si el layout volvió a cambiar, confirma su nueva versión: la rectificación siguiente corrige el submayor.")
     altas = list(DocumentoCartera.objects.filter(poliza=original).order_by("id"))
     docs = {d.id: d for d in DocumentoCartera.objects.select_for_update().filter(
         pk__in=sorted({a.documento_id for a in apls} | {d.id for d in altas})).order_by("id")}
@@ -750,13 +827,17 @@ def _cartera_de_la_contrapartida(original):
         d = docs[a.documento_id]
         if Aplicacion.objects.filter(revierte_a=a).exists():
             continue
-        if a.clase == "cancelacion" or d.insoluto + a.importe > d.total:
+        acreditado = (a.clase == "cheque" and Aplicacion.objects.filter(documento=d, mov_id=a.mov_id, clase="iva_cheque",
+                                                                         reversiones__isnull=True).exists())
+        if a.clase == "cancelacion" or d.insoluto + a.importe > d.total or acreditado:
             raise Rechazo("C10", f"La aplicación de {original.folio} a {d.folio} ya no se puede devolver: el documento cambió después.",
                           "Revisa el estado de cuenta del tercero y corrige con una póliza del contador.")
-        efectos.append(dict(documento_id=d.id, folio=d.folio, importe=-a.importe, iva=-a.iva_trasladado, clase="reversion", revierte_a=a.id))
+        efectos.append(dict(documento_id=d.id, folio=d.folio, importe=-a.importe, iva=-a.iva_trasladado, clase="reversion", revierte_a=a.id,
+                            transito=-a.iva_transito))
         d.insoluto += a.importe
     for d in altas:
-        vivas = Aplicacion.objects.filter(documento=d).exclude(clase="reversion").exclude(reversiones__isnull=False).exclude(poliza=original)
+        vivas = (Aplicacion.objects.filter(documento=d).exclude(clase__in=("reversion", "rectificacion")).exclude(reversiones__isnull=False)
+                 .exclude(poliza=original))
         if d.insoluto != d.total or vivas.exists():
             raise Rechazo("C10", f"{d.folio} tiene aplicaciones vigentes (saldo {fm(d.insoluto)} de {fm(d.total)}): "
                                  f"{original.folio} no se revierte mientras existan.",
@@ -783,23 +864,193 @@ def _verificar_control_de_cartera(c, lineas, altas, aplicaciones, revertidas):
 
 
 # ── C11 ─────────────────────────────────────────────────────────────────────────────────────────────────
-def _validar_contra_layout(aplicaciones):
+def _validar_contra_layout(aplicaciones, lineas=(), rect=None):
+    """RQ-29 · la aplicación es idéntica al layout confirmado vigente; DEC-32 · el hecho bancario lo gobierna el original."""
     por_movimiento = {}
     for a in aplicaciones:
-        if a["mov_id"]:
+        if a["mov_id"] and a["clase"] != "iva_cheque":
             por_movimiento.setdefault(a["mov_id"], []).append(a)
     for mov_id, apls in por_movimiento.items():
         # Sólo la versión mayor confirmada es vigente (V-46).
         lay = LayoutVersion.objects.filter(mov_id=mov_id, estado="confirmado").order_by("-version").first()
         if lay is None:
             raise Rechazo("C11", f"El movimiento {mov_id} no tiene layout confirmado.", "Confirma el layout antes de validar.")
-        renglones = [(x.documento_id, x.importe, x.documento.folio) for x in lay.aplicaciones.select_related("documento")]
+        renglones = [(x.documento_id, x.importe, x.documento.folio) for x in lay.aplicaciones.select_related("documento")
+                     if x.documento_id is not None]
         if sorted((d, i) for d, i, _ in renglones) != sorted((a["documento_id"], a["importe"]) for a in apls):
-            dice = " · ".join(f"{folio} por {fm(importe)}" for _, importe, folio in renglones)
+            dice = " · ".join(f"{folio} por {fm(importe)}" for _, importe, folio in renglones) or "no se aplica a documentos"
             raise Rechazo("C11", f"No coincide con el layout v{lay.version}: {dice}.",
                           "Corrige la propuesta o solicita una nueva versión del layout.")
+        if rect is not None and (mov_id != rect.mov_id or lay.version != rect.layout_nuevo):
+            raise Rechazo("C11", f"La rectificación de {rect.mov_id} corresponde al layout v{rect.layout_nuevo}; el vigente es v{lay.version}.",
+                          "Abre la rectificación vigente del movimiento.")
         for a in apls:
             a["layout_version"] = lay.version
+    # DEC-32 · Si el movimiento existe en un estado importado, la línea de su cuenta bancaria es exactamente ese renglón.
+    referencias = {l["documento"] for l in lineas if l["documento"]} | set(por_movimiento)
+    if rect is not None:
+        referencias.add(rect.mov_id)
+    hechos = [(m.mov_id, m.cuenta_bancaria.cuenta_id, m.abono - m.cargo, m.cuenta_bancaria.alias, "el original bancario")
+              for m in MovimientoBancario.objects.filter(mov_id__in=referencias).select_related("cuenta_bancaria")]
+    hechos += [(t.clave, t.cuenta_bancaria.cuenta_id, t.importe if t.tipo == "deposito" else -t.importe, t.cuenta_bancaria.alias,
+                "la partida en tránsito")
+               for t in PartidaTransito.objects.filter(clave__in=referencias).select_related("cuenta_bancaria")]
+    for clave, cuenta, neto, alias, origen in hechos:
+        suyas = [l for l in lineas if l["cuenta"] == cuenta and l["documento"] == clave]
+        if rect is not None:
+            # RQ-30 · una rectificación nunca crea otro depósito: no toca la cuenta del banco.
+            if any(l["cuenta"] == cuenta for l in lineas):
+                raise Rechazo("C11", f"Una rectificación no mueve la cuenta bancaria ({cuenta}): el depósito ya está en libros (RQ-30).",
+                              "La póliza de reclasificación sólo cambia a qué se aplicó el movimiento.")
+            continue
+        if not suyas and clave not in por_movimiento:
+            continue                                  # la referencia es de otra cuenta (p. ej. el folio de un documento)
+        registrado = sum((l["debe"] - l["haber"] for l in suyas), CERO)
+        if registrado != neto:
+            raise Rechazo("C11", f"No coincide con {origen}: {clave} es un {'abono' if neto > 0 else 'cargo'} de {fm(abs(neto))} en {alias} "
+                                 f"y la póliza registra {fm(registrado)} en {cuenta} (DEC-32).",
+                          "El original gobierna el hecho bancario: corrige la propuesta, no el importe.")
+        ya = PolizaLinea.objects.filter(cuenta_id=cuenta, documento=clave).select_related("poliza").order_by("id")
+        if sum((l.debe - l.haber for l in ya), CERO) != 0:
+            raise Rechazo("C11", f"{clave} ya está en libros: {ya[0].poliza.folio}.", "Un movimiento del banco se contabiliza una sola vez.")
+
+
+# ── Rectificación de una aplicación publicada (DEC-31 · RQ-30 · A36) ────────────────────────────────────
+def _aplicaciones_vivas(mov_id):
+    """Aplicaciones publicadas de un movimiento que siguen vigentes: ni revertidas ni rectificadas."""
+    return list(Aplicacion.objects.filter(mov_id=mov_id, clase__in=CON_LAYOUT, reversiones__isnull=True).select_related("documento").order_by("id"))
+
+
+def _validar_rectificacion(p, rol):
+    """Póliza de reclasificación de una rectificación: la aprueba el contador (R01) y devuelve TODAS las aplicaciones vivas del movimiento."""
+    rect_id, crudas = p.get("rectificacion_id"), p.get("devoluciones") or []
+    if rect_id is None:
+        if crudas:
+            raise Rechazo("C10", "Sólo una rectificación devuelve aplicaciones publicadas.", "Regenera la propuesta.")
+        return None, []
+    if not puede(rol, "aprobar_rectificacion"):
+        raise Rechazo("R01", "La rectificación de una aplicación publicada la aprueba el contador.", "Pide al contador que la revise.")
+    rect = Rectificacion.objects.select_for_update().filter(pk=rect_id if str(rect_id).isdigit() else 0).first()
+    if rect is None or rect.estado != "pendiente" or rect.clase != "reclasificacion":
+        raise Rechazo("C12", "La rectificación ya no está pendiente.", "Recarga la pantalla de rectificaciones.")
+    vivas = {a.id: a for a in _aplicaciones_vivas(rect.mov_id)}
+    pedidas = [d.get("aplicacion_id") for d in crudas]
+    if sorted(vivas) != sorted(x for x in pedidas if isinstance(x, int)) or len(pedidas) != len(vivas):
+        raise Rechazo("C12", f"Las aplicaciones de {rect.mov_id} cambiaron desde que se preparó la rectificación.", "Recarga y revisa de nuevo.")
+    return rect, [dict(aplicacion_id=a.id, documento_id=a.documento_id, importe=a.importe, iva=a.iva_trasladado) for a in vivas.values()]
+
+
+def rectificar_aplicacion(rect_id, *, motivo, huella_vista, rfc_ruta, en_periodo_actual=None):
+    """A36 · Evento RECTIFICA_APLICACION sin póliza: el cobro pasa de un documento a otro del mismo tercero, cuenta e IVA.
+
+    No escribe en el diario: la cuenta de control, el banco y las ventas quedan igual; cambia el submayor. Lo aprueba el
+    contador (R01). Si cambia el tercero, la cuenta o el IVA se exige la póliza de reclasificación (R02); si el documento
+    destino no tiene saldo, R03. `en_periodo_actual` es la fecha de efecto cuando el periodo de la póliza está cerrado.
+    """
+    ctx = actual()
+    empresa = ctx.empresa
+    rol = rol_vigente(ctx.usuario, empresa)
+    estado = Empresa.objects.filter(pk=empresa.pk).values_list("estado", flat=True).first()
+    if rol is None or rol != ctx.rol or estado != "activa" or str(rfc_ruta or "").upper() != empresa.rfc:
+        registrar("CONTABILIZAR_DENEGADO", {"rfc_ruta": str(rfc_ruta), "rol_contexto": ctx.rol, "rol_vigente": rol, "servicio": "rectificar"})
+        raise Rechazo("C01", "No tienes permiso en esta empresa.", "Pide al socio que revise tu asignación.")
+    if not puede(rol, "aprobar_rectificacion"):
+        registrar("RECTIFICACION_DENEGADA", {"rectificacion": rect_id, "rol": rol})
+        raise Rechazo("R01", "La rectificación de una aplicación publicada la aprueba el contador.", "Pide al contador que la revise.")
+    motivo = " ".join(str(motivo or "").split())
+    if not motivo:
+        raise Rechazo("C12", "Indica el motivo de la rectificación: queda en la bitácora.", "Escribe quién corrigió el folio y con qué evidencia.")
+    with como_servicio_contable():
+        reservar_cadena()
+        rect = Rectificacion.objects.select_for_update().filter(pk=rect_id).first()
+        if rect is None:
+            raise Rechazo("C12", "La rectificación no existe en esta empresa.", "Abre las rectificaciones del movimiento.")
+        if rect.estado == "aprobada":
+            return rect, False                         # repetir la aprobación no duplica el efecto (V-36)
+        lay = LayoutVersion.objects.filter(mov_id=rect.mov_id, estado="confirmado").order_by("-version").first()
+        if rect.estado != "pendiente" or lay is None or lay.version != rect.layout_nuevo:
+            raise Rechazo("C12", f"La rectificación de {rect.mov_id} fue sustituida por un layout más reciente.", "Abre la rectificación vigente.")
+        if not huella_vista or huella_vista != huella_rectificacion(rect):
+            raise Rechazo("C12", "La rectificación cambió desde que la viste. Recarga.", "Recarga, revisa de nuevo y aprueba.")
+        if rect.clase != "evento":
+            raise Rechazo("R02", f"La rectificación de {rect.mov_id} cambia tercero, cuenta o IVA: requiere póliza de reclasificación.",
+                          "Aprueba su póliza de reclasificación.")
+        vivas = _aplicaciones_vivas(rect.mov_id)
+        nuevas = [(x.documento_id, x.importe) for x in lay.aplicaciones.all() if x.documento_id is not None]
+        if not vivas or not nuevas or len(nuevas) != lay.aplicaciones.count():
+            raise Rechazo("R02", f"El layout v{lay.version} de {rect.mov_id} ya no se aplica sólo a documentos: requiere póliza de reclasificación.",
+                          "Confirma de nuevo el layout para preparar la reclasificación.")
+        docs = {d.id: d for d in DocumentoCartera.objects.select_for_update().filter(
+            pk__in=sorted({a.documento_id for a in vivas} | {d for d, _ in nuevas})).order_by("id")}
+        poliza = vivas[0].poliza
+        per = Periodo.objects.select_for_update().filter(anio_mes=poliza.periodo).first()
+        fecha = poliza.fecha_economica
+        if per is None or per.estado != "abierto":
+            # A36 · periodo cerrado: reapertura (DEC-40) o efecto en el periodo actual, que decide el contador.
+            if en_periodo_actual is None:
+                raise Rechazo("C03", f"{nombre_periodo(poliza.periodo).capitalize()} está cerrado: la rectificación de {poliza.folio} necesita "
+                                     "reapertura o surtir efecto en el periodo actual.",
+                              "Solicita la reapertura o aprueba con efecto en el periodo actual.")
+            fecha = _fecha(en_periodo_actual)
+            actual_ = Periodo.objects.select_for_update().filter(anio_mes=fecha.strftime("%Y-%m")).first()
+            if actual_ is None or actual_.estado != "abierto" or fecha < poliza.fecha_economica:
+                raise Rechazo("C03", f"El {fecha:%d/%m/%Y} no cae en un periodo abierto posterior a {poliza.folio}.", "Elige una fecha del periodo abierto.")
+        cuenta, tercero = {a.documento.cuenta_id for a in vivas}, {a.documento.tercero_id for a in vivas}
+        iva_anterior = sum((a.iva_trasladado for a in vivas), CERO)
+        for a in vivas:
+            d = docs[a.documento_id]
+            d.insoluto += a.importe
+            d.iva_pendiente += a.iva_trasladado
+        plan, iva_nuevo = [], CERO
+        for doc_id, importe in nuevas:
+            d = docs[doc_id]
+            if {d.cuenta_id} != cuenta or {d.tercero_id} != tercero or any(a.poliza_id != poliza.id or a.clase == "cheque" for a in vivas):
+                raise Rechazo("R02", f"{d.folio} es de otro tercero o de otra cuenta: la rectificación requiere póliza de reclasificación.",
+                              "Confirma de nuevo el layout para preparar la reclasificación.")
+            if d.insoluto - importe < 0:
+                raise Rechazo("R03", f"{d.folio} no tiene saldo suficiente: {fm(d.insoluto)} < {fm(importe)}.",
+                              "Revisa el layout: el documento destino debe tener saldo para recibir el cobro.")
+            iva = iva_de_aplicacion(d.total, d.iva, d.insoluto, d.iva_pendiente - d.iva_en_transito, importe)
+            d.insoluto -= importe
+            d.iva_pendiente -= iva
+            iva_nuevo += iva
+            plan.append((d, importe, iva))
+        if iva_nuevo != iva_anterior:
+            raise Rechazo("R02", f"La rectificación cambia el IVA trasladado ({fm(iva_anterior)} → {fm(iva_nuevo)}): requiere póliza de ajuste.",
+                          "Confirma de nuevo el layout para preparar la póliza.")
+        huella = huella_rectificacion(rect)
+        clase = vivas[0].clase
+        with connection.cursor() as c:
+            for a in vivas:
+                _escribir_aplicacion(c, a.documento_id, poliza.id, -a.importe, -a.iva_trasladado, fecha, "rectificacion", revierte_a=a.id,
+                                     rectificacion_id=rect.id)
+            for d, importe, iva in plan:
+                _escribir_aplicacion(c, d.id, poliza.id, importe, iva, fecha, clase, mov_id=rect.mov_id, layout_version=lay.version,
+                                     rectificacion_id=rect.id)
+            c.execute("UPDATE rectificacion SET estado = 'aprobada', aprobada_por = %s, aprobada_en = clock_timestamp(), motivo = %s, "
+                      "huella = %s WHERE id = %s", [ctx.nombre_usuario, motivo, huella, rect.id])
+            # RQ-19 · la cuenta de control no se movió: sus documentos deben seguir sumando lo mismo.
+            _verificar_control_de_cartera(c, [dict(cuenta=x) for x in cuenta], [], [], [])
+        registrar("RECTIFICA_APLICACION", {"rectificacion": rect.id, "mov": rect.mov_id, "layout_anterior": rect.layout_anterior,
+                                           "layout_nuevo": rect.layout_nuevo, "clase": "evento", "poliza": poliza.folio, "polizas_nuevas": 0,
+                                           "de": [[a.documento.folio, str(a.importe)] for a in vivas],
+                                           "a": [[d.folio, str(i)] for d, i, _ in plan], "motivo": motivo, "fecha_efecto": fecha.isoformat(),
+                                           "huella": huella})
+        rect.refresh_from_db()
+        return rect, True
+
+
+def sustituir_rectificaciones(mov_id):
+    """Llegó una versión más nueva del layout: la rectificación pendiente del movimiento queda sustituida (no se borra)."""
+    with como_servicio_contable():
+        return Rectificacion.objects.filter(mov_id=mov_id, estado="pendiente").update(estado="sustituida")
+
+
+def huella_rectificacion(rect):
+    """Huella de lo que el contador ve al aprobar: movimiento, las dos versiones del layout y el detalle (de → a)."""
+    texto = json.dumps({"mov": rect.mov_id, "anterior": rect.layout_anterior, "nuevo": rect.layout_nuevo, "clase": rect.clase,
+                        "poliza": rect.poliza_id, "detalle": rect.detalle}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(texto.encode("utf8")).hexdigest()
 
 
 # ── Contrapartida (A16): lo publicado no se edita; se corrige con una póliza enlazada ───────────────────

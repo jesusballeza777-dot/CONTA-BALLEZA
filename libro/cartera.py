@@ -36,7 +36,10 @@ NOMBRES = {"CXC": "Cuentas por cobrar", "CXP": "Cuentas por pagar"}
 ROL = {t: v[0] for t, v in TIPOS_DOCUMENTO.items()}                 # CXC → cliente, CXP → proveedor, ANT_C → anticipo_cliente
 SIGNO = {t: v[3] for t, v in TIPOS_DOCUMENTO.items()}               # saldo deudor (+1) o acreedor (−1) de la subcuenta
 CLASES = {"cobro": "Cobro", "pago": "Pago", "nota": "Nota de crédito", "anticipo": "Anticipo aplicado", "cancelacion": "Cancelación",
-          "reversion": "Reversión"}
+          "reversion": "Reversión", "cheque": "Cheque entregado", "iva_cheque": "IVA del cheque cobrado",
+          "rectificacion": "Rectificación (layout nuevo)"}
+PAGOS = ("cobro", "pago", "cheque")                                 # aplicaciones de dinero: llevan número de parcialidad y layout
+DEVUELVEN = ("reversion", "rectificacion")                          # renglones que devuelven lo que otra aplicación tomó
 TRAMOS = ("0–30", "31–60", "61–90", "Más de 90")                    # antigüedad por vencimiento (biblia §8.6)
 MAX_RENGLONES = 5000
 SIN_CORTE = date(9999, 12, 31)                                      # «a hoy»: todos los efectos, sin importar su fecha
@@ -71,8 +74,8 @@ class Efecto:
     @property
     def descripcion(self):
         a = self.aplicacion
-        if a.clase in ("cobro", "pago"):
-            return f"parcialidad {self.numero}"
+        if a.clase in PAGOS:
+            return f"parcialidad {self.numero}" + (" · cheque en tránsito" if a.clase == "cheque" else "")
         return CLASES.get(a.clase, a.clase).lower()
 
     @property
@@ -82,7 +85,8 @@ class Efecto:
             return ""
         return {"cobro": "IVA trasladado a cobrado", "pago": "IVA acreditable a pagado", "nota": "IVA disminuido (art. 7 LIVA)",
                 "anticipo": "IVA ya cobrado con el anticipo", "cancelacion": "IVA cancelado",
-                "reversion": "IVA devuelto al pendiente"}.get(a.clase, "IVA")
+                "reversion": "IVA devuelto al pendiente", "rectificacion": "IVA devuelto al pendiente",
+                "iva_cheque": "IVA acreditable a pagado (el banco reflejó el cheque, DEC-25)"}.get(a.clase, "IVA")
 
 
 @dataclass
@@ -130,7 +134,7 @@ class Fila:
     # ── Eje financiero: lo que dice el insoluto
     @property
     def estado_financiero(self):
-        vivos = [e.aplicacion.clase for e in self.efectos if not e.revertida and e.aplicacion.clase != "reversion"]
+        vivos = [e.aplicacion.clase for e in self.efectos if not e.revertida and e.aplicacion.clase not in DEVUELVEN]
         if self.doc.tipo == "ANT_C":
             return "Recibido" if self.saldo == self.doc.total else ("Aplicado parcial" if self.saldo > 0 else
                                                                     ("Cancelado" if "cancelacion" in vivos else "Aplicado total"))
@@ -181,7 +185,7 @@ def _limite_rep(fecha_cobro):
 def _estado_rep(fila, reps):
     """REP frente a los cobros o pagos del documento (M21: «PPD cobrada sin REP al día 5» aparece en «PPD sin REP»)."""
     doc = fila.doc
-    cobros = [e.aplicacion for e in fila.efectos if e.aplicacion.clase in ("cobro", "pago") and not e.revertida]
+    cobros = [e.aplicacion for e in fila.efectos if e.aplicacion.clase in PAGOS and not e.revertida]
     cobrado = sum((a.importe for a in cobros), CERO)
     en_rep = sum((r["pagado"] for r in reps), CERO)
     base = dict(cobrado=cobrado, en_rep=en_rep, reps=reps, falta=False, vencido=False, limite=None)
@@ -249,11 +253,11 @@ def filas(tipo, corte, tercero=None, documentos=None):
         vigentes = [a for a in todas if a.fecha_efecto <= corte]
         saldo = d.insoluto + sum((a.importe for a in posteriores), CERO)
         iva_pend = d.iva_pendiente + sum((a.iva_trasladado for a in posteriores), CERO)
-        revertidas = {a.revierte_a_id for a in vigentes if a.clase == "reversion"}
+        revertidas = {a.revierte_a_id for a in vigentes if a.clase in DEVUELVEN}
         efectos, n = [], 0
         for a in vigentes:
             e = Efecto(a, revertida=a.id in revertidas)
-            if a.clase in ("cobro", "pago"):
+            if a.clase in PAGOS and a.id not in revertidas:
                 n += 1
                 e.numero = n
             efectos.append(e)
@@ -304,7 +308,7 @@ def _coincide_con_layout(filas_):
     for f in filas_:
         for e in f.efectos:
             a = e.aplicacion
-            if a.mov_id and not e.revertida and a.clase in ("cobro", "pago"):
+            if a.mov_id and not e.revertida and a.clase in PAGOS:
                 por_mov.setdefault(a.mov_id, []).append(a)
     if not por_mov:
         return []
@@ -314,7 +318,7 @@ def _coincide_con_layout(filas_):
         if lay is None:
             diferencias.append(f"{mov_id}: sin layout confirmado")
             continue
-        suyos = {(x.documento_id, x.importe) for x in lay.aplicaciones.all()}
+        suyos = {(x.documento_id, x.importe) for x in lay.aplicaciones.all() if x.documento_id is not None}
         for a in apls:
             if a.layout_version != lay.version or (a.documento_id, a.importe) not in suyos:
                 diferencias.append(f"{mov_id}: la póliza {a.poliza.folio} usó el layout v{a.layout_version} y el vigente es v{lay.version}")
@@ -437,12 +441,13 @@ def _mes_terminado(fecha, corte):
 
 
 # ══════════════════════════════════════════════════════════════════ Preparación de cobros y pagos (los valida una persona)
-def propuesta_de_aplicacion(mov_id, fecha, cuenta_banco, aplicaciones, concepto=None):
+def propuesta_de_aplicacion(mov_id, fecha, cuenta_banco, aplicaciones, concepto=None, clase=None):
     """Arma la propuesta de un cobro o pago identificado: Bancos + IVA no cobrado / Clientes + IVA cobrado (M21), o su
     espejo de proveedores (M22). El IVA de cada aplicación es proporcional y la que liquida traslada el remanente (DEC-41).
 
     `aplicaciones`: [(DocumentoCartera, importe)], todas de clientes o todas de proveedores. No escribe: la propuesta la
     valida una persona y la publica `contabilizar()`, que vuelve a verificar el IVA, el saldo y el layout confirmado.
+    `clase="cheque"` (F04 · DEC-25): el cheque liquida el documento al entregarse y su IVA queda en tránsito, sin moverse.
     """
     if not aplicaciones:
         raise ErrorCartera("CAR-2", "El movimiento no trae documentos a los que aplicarse.")
@@ -455,13 +460,15 @@ def propuesta_de_aplicacion(mov_id, fecha, cuenta_banco, aplicaciones, concepto=
     total = iva_total = CERO
     for d, importe in aplicaciones:
         importe = Decimal(str(importe)).quantize(CENT)
-        s, p = saldo.get(d.id, d.insoluto), pendiente.get(d.id, d.iva_pendiente)
+        s, p = saldo.get(d.id, d.insoluto), pendiente.get(d.id, d.iva_pendiente - d.iva_en_transito)
         iva = iva_de_aplicacion(d.total, d.iva, s, p, importe)
         saldo[d.id], pendiente[d.id] = s - importe, p - iva
         total += importe
+        if clase == "cheque" and not cobro:
+            iva = CERO                               # queda en tránsito: lo calcula y lo guarda contabilizar()
         iva_total += iva
         apl.append(dict(documento_id=d.id, importe=f"{importe:.2f}", tercero_id=d.tercero_id, mov_id=mov_id,
-                        clase="cobro" if cobro else "pago", iva=f"{iva:.2f}"))
+                        clase=("cobro" if cobro else (clase or "pago")), iva=f"{iva:.2f}"))
         lineas_doc.append(linea(d.cuenta_id, documento=d.folio, **{"haber" if cobro else "debe": f"{importe:.2f}"}))
     f_pend = CuentaFuncion.objects.filter(funcion="iva.trasladado.no_cobrado" if cobro else "iva.acreditable.pendiente").first()
     f_real = CuentaFuncion.objects.filter(funcion="iva.trasladado.cobrado" if cobro else "iva.acreditable.pagado").first()

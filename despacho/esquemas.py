@@ -67,6 +67,22 @@ PRIVILEGIOS = {
     "parametro": "SELECT, INSERT, UPDATE",
     "cartera_marca": "SELECT, INSERT, UPDATE",         # UPDATE sólo retira la marca (lo vigila su disparador)
     "comparacion_externa": "SELECT, INSERT",
+    # F04 · bancos: cortes y movimientos (originales, no se editan), layout, aclaraciones, tránsito, conciliación, caja y préstamos.
+    # Nada de esto es el diario. La rectificación de una aplicación la pide el layout nuevo y la resuelve el servicio contable.
+    "cuenta_bancaria": "SELECT, INSERT, UPDATE",
+    "mapeo_bancario": "SELECT, INSERT",
+    "corte_bancario": "SELECT, INSERT",
+    "movimiento_bancario": "SELECT, INSERT",
+    "corte_movimiento": "SELECT, INSERT",
+    "partida_transito": "SELECT, INSERT, UPDATE",      # UPDATE sólo la liga a su renglón del banco (lo vigila su disparador)
+    "aclaracion_bancaria": "SELECT, INSERT, UPDATE",   # UPDATE sólo responde una vez
+    "rectificacion": "SELECT, INSERT",
+    "conciliacion": "SELECT, INSERT",
+    "fondo_caja": "SELECT, INSERT",
+    "vale_caja": "SELECT, INSERT, UPDATE",             # UPDATE sólo avanza el estado (lo vigila su disparador)
+    "arqueo_caja": "SELECT, INSERT",
+    "prestamo": "SELECT, INSERT",
+    "prestamo_pago": "SELECT, INSERT",
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
@@ -82,6 +98,7 @@ PRIVILEGIOS_SERVICIO = {
     "periodo": "SELECT, INSERT, UPDATE",
     "bitacora": "SELECT, INSERT",
     "propuesta": "SELECT, UPDATE",          # sólo para marcarla validada junto con su póliza
+    "rectificacion": "SELECT, UPDATE",      # F04 · DEC-31: el servicio aprueba la rectificación junto con su efecto en el submayor
 }
 
 

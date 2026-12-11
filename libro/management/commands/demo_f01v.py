@@ -144,7 +144,7 @@ class Command(BaseCommand):
                     "La balanza muestra banco y capital", f"{self.apertura} · 102 Bancos 30,000.00 D · 301 Capital 30,000.00 A")
             n_fun = CuentaFuncion.objects.count()
         self.ok(self.saldos() == (CERO, CERO, CERO, 1), "Antes de validar: Clientes 0.00 · Ventas 0.00 · IVA no cobrado 0.00", "1 póliza (AP-00)")
-        self.ok(self.subcuenta_sasb == CLIENTE and n_fun == 11, "Operadora SASB es cliente con su subcuenta; la plantilla trae las cuentas de función",
+        self.ok(self.subcuenta_sasb == CLIENTE and n_fun == 15, "Operadora SASB es cliente con su subcuenta; la plantilla trae las cuentas de función",
                 f"{CLIENTE} · {n_fun} funciones (ventas 16 %, 0 %, exentas e IVA no cobrado; desde F03, IVA pendiente y retenciones; desde F03A, devoluciones, IVA cobrado y pagado, y banco de anticipos)")
         r = can.get(f"{BASE}/bandeja/")
         self.ok("No hay facturas por validar." in r.content.decode(), "La bandeja «Por validar» está vacía y lo dice")
