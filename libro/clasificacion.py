@@ -132,13 +132,33 @@ def _un_anio_antes(d):
 
 
 def reglas_para(fecha):
-    """Reglas que clasifican un documento de esa fecha: la versión más alta cuya vigencia la cubre. Las suspendidas no clasifican."""
+    """Reglas que clasifican un documento de esa fecha: la versión más alta cuya vigencia la cubre, si sigue aprobada.
+
+    Una versión reemplazada (o suspendida) no clasifica nada, ni siquiera dentro de la vigencia que tuvo: quien la reemplazó
+    dijo que esa cuenta ya no es la buena, así que sus documentos pendientes bajan a historial o a «por clasificar» y los
+    decide una persona. Si la versión nueva debe regir también hacia atrás, el contador la aprueba con esa fecha."""
     por_llave = {}
     for r in ReglaClasificacion.objects.filter(estado__in=("aprobada", "reemplazada"), vigente_desde__lte=fecha).order_by("version"):
         if r.vigente_hasta is not None and fecha > r.vigente_hasta:
             continue
         por_llave[r.llave] = r                          # la versión mayor pisa a la anterior
     return {k: r for k, r in por_llave.items() if r.estado == "aprobada"}
+
+
+def validadas_en_pie():
+    """DEC-33 · La evidencia es lo validado que sigue en pie: ni revertido con contrapartida ni cancelado después en el SAT."""
+    return (Propuesta.objects.filter(estado="validada").exclude(poliza__contrapartida__isnull=False)
+            .exclude(documento__estado_sat="cancelado"))
+
+
+def _correcciones_por_regla(desde=None, regla=None):
+    """Correcciones a una regla, UNA por factura (una factura con tres conceptos corregidos es una corrección: V-24, DEC-33)."""
+    q = CorreccionClasificacion.objects.filter(regla_antes__isnull=False)
+    if regla is not None:
+        q = q.filter(regla_antes=regla)
+    if desde is not None:
+        q = q.filter(corregida_en__gt=desde)
+    return dict(q.values_list("regla_antes_id").annotate(n=Count("documento_id", distinct=True)))
 
 
 def historial(rfc, fecha, excepto_documento=None):
@@ -151,7 +171,7 @@ def historial(rfc, fecha, excepto_documento=None):
     fueron a esa cuenta y hasta cinco facturas comparables. La cuenta de una factura es la de su concepto mayor.
     """
     filas = (ClasificacionLinea.objects
-             .filter(propuesta__estado="validada", propuesta__documento__rol="recibido", propuesta__documento__emisor_rfc=rfc,
+             .filter(propuesta__in=validadas_en_pie(), propuesta__documento__rol="recibido", propuesta__documento__emisor_rfc=rfc,
                      propuesta__documento__fecha_economica__gt=_un_anio_antes(fecha),
                      cuenta__isnull=False)
              .exclude(propuesta__documento_id=excepto_documento)
@@ -173,9 +193,17 @@ def historial(rfc, fecha, excepto_documento=None):
 
 def marcador(regla):
     """(k, n) de una regla: validaciones sin corrección y total de veces que una persona la tuvo enfrente."""
-    usos = (ClasificacionLinea.objects.filter(regla=regla, propuesta__estado="validada").values("propuesta_id").distinct().count())
-    correcciones = CorreccionClasificacion.objects.filter(regla_antes=regla).count()
+    usos = (ClasificacionLinea.objects.filter(regla=regla, propuesta__in=validadas_en_pie()).values("propuesta_id").distinct().count())
+    correcciones = _correcciones_por_regla(regla=regla).get(regla.id, 0)
     return usos, usos + correcciones
+
+
+def marcadores():
+    """{regla_id: (k, n)} de todas las reglas, con el mismo criterio que `marcador`."""
+    usos = dict(ClasificacionLinea.objects.filter(regla__isnull=False, propuesta__in=validadas_en_pie())
+                .values_list("regla_id").annotate(n=Count("propuesta_id", distinct=True)))
+    corr = _correcciones_por_regla()
+    return {r: (usos.get(r, 0), usos.get(r, 0) + corr.get(r, 0)) for r in set(usos) | set(corr)}
 
 
 def _impuestos_del_concepto(c):
@@ -379,18 +407,24 @@ def refrescar_orden():
     No cambia lo que la persona valida (contenido y huella): sólo el orden de la cola. El historial N2 de un RFC se
     refresca al preparar de nuevo sus documentos.
     """
-    vivas = {p.id: p for p in Propuesta.objects.filter(estado__in=VIVAS, documento__rol="recibido")}
+    vivas = {p.id: p for p in Propuesta.objects.filter(estado__in=VIVAS, documento__rol="recibido").select_related("documento")}
     if not vivas:
         return 0
-    usos = dict(ClasificacionLinea.objects.filter(regla__isnull=False, propuesta__estado="validada")
-                .values_list("regla_id").annotate(n=Count("propuesta_id", distinct=True)))
-    corr = dict(CorreccionClasificacion.objects.filter(regla_antes__isnull=False).values_list("regla_antes_id").annotate(n=Count("id")))
+    marcas = marcadores()
+    historiales = {}
     por_prop = {}
     for c in ClasificacionLinea.objects.filter(propuesta_id__in=list(vivas)):
         k, n = int(c.evidencia.get("k", 0)), int(c.evidencia.get("n", 0))
         if c.regla_id is not None:
-            k = usos.get(c.regla_id, 0)
-            n = k + corr.get(c.regla_id, 0)
+            k, n = marcas.get(c.regla_id, (0, 0))
+        elif c.nivel == "N2":
+            # El historial del RFC también se mueve con cada validación: se usa el de hoy, no el que se guardó al preparar.
+            doc = vivas[c.propuesta_id].documento
+            if doc.id not in historiales:
+                historiales[doc.id] = historial(doc.emisor_rfc, doc.fecha_economica, excepto_documento=doc.id)
+            hist = historiales[doc.id]
+            if hist["cuenta"] == (c.cuenta_propia_id or c.cuenta_id) or hist["cuenta"] == c.cuenta_id:
+                k, n = hist["k"], hist["n"]
         por_prop.setdefault(c.propuesta_id, []).append(Linea(renglon=c.renglon, clave="", descripcion="", importe=c.importe,
                                                              cuenta=c.cuenta_id, nivel=c.nivel, k=k, n=n))
     cambiadas = 0
@@ -565,12 +599,11 @@ def correcciones_seguidas(regla):
     desde = regla.aprobada_en
     if regla.decidida_en and regla.estado == "aprobada":
         desde = max(desde, regla.decidida_en)                              # reactivada: la cuenta empieza de nuevo
-    ultima_buena = (ClasificacionLinea.objects.filter(regla=regla, propuesta__estado="validada")
+    ultima_buena = (ClasificacionLinea.objects.filter(regla=regla, propuesta__in=validadas_en_pie())
                     .aggregate(m=Max("propuesta__decidida_en"))["m"])
     if ultima_buena and (desde is None or ultima_buena > desde):
         desde = ultima_buena
-    q = CorreccionClasificacion.objects.filter(regla_antes=regla)
-    return (q.filter(corregida_en__gt=desde) if desde else q).count()
+    return _correcciones_por_regla(desde=desde, regla=regla).get(regla.id, 0)        # una por factura, no una por concepto
 
 
 @transaccion_empresa
@@ -677,6 +710,14 @@ def corregir(prop, renglon, cuenta, alcance):
     cta = cuenta_valida(cuenta)
     if linea.cuenta_id == cta.codigo and alcance == "factura":
         raise ErrorClasificacion("CLA-3", f"El concepto ya va a {cta.codigo}: no hay nada que corregir.")
+    if linea.cuenta_id == cta.codigo:
+        # Regla 6 · La misma corrección repetida (doble envío, botón atrás): si la regla ya está propuesta o vigente con
+        # esa cuenta, no hay otra corrección ni otra versión de la propuesta.
+        nivel_, alcance_, rfc_, clave_, uso_ = _normalizar_llave(alcance, doc.emisor_rfc, linea.clave_prod_serv if alcance == "rfc_clave" else "", "")
+        ya = ReglaClasificacion.objects.filter(alcance=alcance_, rfc=rfc_, clave_prod_serv=clave_, uso_cfdi=uso_, cuenta=cta,
+                                               estado__in=("borrador", "aprobada")).order_by("-version").first()
+        if ya is not None:
+            return Correccion(prop, ya if ya.estado == "borrador" else None, None)
     if alcance == "rfc_clave" and not (len(linea.clave_prod_serv) == 8 and linea.clave_prod_serv.isdigit()):
         raise ErrorClasificacion("CLA-4", "El concepto no trae una ClaveProdServ de 8 dígitos: usa «siempre este RFC» o «sólo esta factura».")
     regla_antes = linea.regla if (linea.regla_id and not linea.agrupada and linea.cuenta_id != cta.codigo) else None
@@ -792,5 +833,15 @@ def tiempos_del_dia(dia=None, usuario=None):
 
 def documentos_sin_propuesta():
     """Documentos que deberían tener borrador y no lo tienen (los que entraron antes de F03 o cuya propuesta se detuvo)."""
-    con = Propuesta.objects.exclude(estado="obsoleta").values_list("documento_id", flat=True)
+    con = Propuesta.objects.exclude(estado="obsoleta").filter(documento__isnull=False).values_list("documento_id", flat=True)
     return DocumentoFiscal.objects.filter(tipo__in=("I", "E"), estado_sat="vigente").exclude(pk__in=con).select_related("tercero")
+
+
+def sin_borrador(desde, hasta):
+    """Regla 7 · Del periodo: (documentos a los que les falta su borrador, documentos que no generan póliza en esta fase).
+    Los segundos no son un pendiente de «Preparar»: se muestran aparte con su motivo."""
+    from . import preparacion
+    faltan, no_generan = [], []
+    for d in documentos_sin_propuesta().filter(fecha_economica__range=(desde, hasta)):
+        (faltan if preparacion.preparable(d) else no_generan).append(d)
+    return faltan, no_generan

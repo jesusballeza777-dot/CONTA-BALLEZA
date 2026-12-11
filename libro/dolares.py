@@ -370,6 +370,7 @@ class Partida:
     documento: DocumentoCartera | None = None
     contenido: dict | None = None
     huella: str = ""
+    version: int = 1              # valuaciones de la partida deshechas en el mismo mes + 1
 
     @property
     def efecto(self):
@@ -409,7 +410,8 @@ def _contenido_valuacion(p, periodo, fin):
     val = dict(unidades=f"{p.unidades:.2f}", tipo_cambio=str(p.tipo.valor), diferencia=f"{p.diferencia:.2f}")
     val.update({"documento_id": p.documento.id} if p.clase == "documento" else {"cuenta": p.cuenta})
     return propuesta("valuacion", fin.isoformat(), f"Valuación de {p.referencia}: {p.moneda} {fm(p.unidades)} a {fmt_tc(p.tipo.valor)}",
-                     dict(tipo="VALUACION", origen=_origen(periodo, p.clave), version=1, referencia=f"{p.referencia} · {periodo}"), lineas,
+                     dict(tipo="VALUACION", origen=_origen(periodo, p.clave), version=p.version, referencia=f"{p.referencia} · {periodo}"),
+                     lineas,
                      evidencia=f"Tipo de cierre {fmt_tc(p.tipo.valor)} ({NOMBRE_FUENTE[p.tipo.fuente]}) del {fin:%d/%m/%Y}: {p.tipo.referencia}",
                      valuaciones=[val])
 
@@ -422,8 +424,16 @@ def partidas(periodo):
     salida = []
     vals = {(v.documento_id, v.cuenta_id): v for v in Valuacion.objects.filter(periodo=periodo, revertida_por__isnull=True)
             .select_related("poliza", "tipo_cambio_ref")}
-    revertidas = {(v.documento_id, v.cuenta_id): v for v in Valuacion.objects.filter(periodo=periodo, revertida_por__isnull=False)
-                  .select_related("poliza", "tipo_cambio_ref")}
+    # Una valuación revertida dentro del mismo mes se deshizo (una corrección): la partida se valúa de nuevo, como versión
+    # siguiente. La que se revierte ya en el mes siguiente (día 1, DEC-37) sigue siendo la valuación de este cierre.
+    revertidas, deshechas = {}, {}
+    for v in (Valuacion.objects.filter(periodo=periodo, revertida_por__isnull=False).select_related("poliza", "tipo_cambio_ref", "revertida_por")
+              .order_by("id")):
+        k = (v.documento_id, v.cuenta_id)
+        if v.revertida_por.fecha_economica > fin:
+            revertidas[k] = v
+        else:
+            deshechas[k] = deshechas.get(k, 0) + 1
     tipos_cierre = {}
 
     def cierre(moneda):
@@ -432,6 +442,7 @@ def partidas(periodo):
         return tipos_cierre[moneda]
 
     def completar(p, v):
+        p.version = deshechas.get((p.documento.id if p.documento is not None else None, p.cuenta), 0) + 1
         if v is not None:
             p.unidades, p.libros, p.tipo, p.valuado, p.diferencia = v.unidades, v.valor_libros, v.tipo_cambio_ref, v.valor_valuado, v.diferencia
             p.valuacion, p.estado = v, "valuada" if v.revertida_por_id is None else "revertida"
@@ -482,7 +493,8 @@ def validar_valuacion(periodo, clave, huella_vista, rfc_ruta):
         raise ErrorDolares("VAL-PARTIDA", "Esa partida no tiene valuación por validar en este periodo "
                                           "(sin unidades, sin tipo de cierre o sin diferencia).")
     rfc = actual().rfc
-    return contabilizar(p.contenido, clave_idem=clave_idempotente(rfc, "VALUACION", _origen(periodo, clave), 1), huella_vista=huella_vista,
+    return contabilizar(p.contenido, clave_idem=clave_idempotente(rfc, "VALUACION", _origen(periodo, clave), p.version),
+                        huella_vista=huella_vista,
                         rfc_ruta=rfc_ruta, periodo=periodo)
 
 

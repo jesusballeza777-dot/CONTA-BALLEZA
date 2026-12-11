@@ -48,9 +48,12 @@ def confirmar_layout(mov_id, aplicaciones, evidencia, origen="despacho"):
     previas = LayoutVersion.objects.select_for_update().filter(mov_id=mov_id)
     version = max((v.version for v in previas), default=0) + 1
     LayoutVersion.objects.filter(mov_id=mov_id, estado="confirmado").update(estado="sustituido")
-    lay = LayoutVersion.objects.create(mov_id=mov_id, version=version, estado="confirmado", origen=origen, preparo=ctx.nombre_usuario,
+    # Nace en borrador, recibe sus renglones y se confirma: desde ahí la base no admite editarlo ni agregarle renglones (V-46).
+    lay = LayoutVersion.objects.create(mov_id=mov_id, version=version, estado="borrador", origen=origen, preparo=ctx.nombre_usuario,
                                        confirmo=ctx.nombre_usuario, confirmado_en=timezone.now(), evidencia=evidencia)
     LayoutAplicacion.objects.bulk_create([LayoutAplicacion(layout_version=lay, linea=i, documento_id=d, importe=imp)
                                           for i, (d, imp) in enumerate(renglones, start=1)])
+    LayoutVersion.objects.filter(pk=lay.pk).update(estado="confirmado")
+    lay.estado = "confirmado"
     registrar("LAYOUT_CONFIRMADO", {"mov": mov_id, "version": version, "aplicaciones": [[d, str(i)] for d, i in renglones]})
     return lay

@@ -331,6 +331,16 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
     if prop is None and lista:
         listas = [x for x in lista if not x.pendiente and (x.estado != "en_revision" or puede(ctx.rol, "responder_aclaracion"))]
         prop = (listas or lista)[0]                  # recuperación de sesión: el primer pendiente del mismo filtro
+        if prop.estado in VIVAS and prop.documento is not None and puede(ctx.rol, "subir_original"):
+            # Lo que se muestra es lo vigente también cuando la ficha se abre por omisión (sin ?p=).
+            vigente = preparacion.preparar(prop.documento)
+            if vigente is not None and vigente.id != prop.id:
+                prop = Propuesta.objects.filter(pk=vigente.id).select_related("documento", "documento__tercero", "poliza").first() or prop
+                lista = list(_pendientes(periodo, f))
+                for x in lista:
+                    x.tercero_nombre = (x.documento.tercero.nombre if x.documento and x.documento.tercero else
+                                        (x.documento.contraparte_nombre if x.documento else NOMBRE_EVENTO.get(x.evento_tipo, "—").capitalize()))
+                    x.etiqueta = _etiqueta(x)
     ficha = None
     if prop is not None:
         doc = prop.documento
@@ -370,7 +380,10 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
     if hecha is not None:
         hecha.cuenta_cartera = next((d.cuenta_id for d in hecha.documentos.all()), None)
     tiempos = clasificacion.tiempos_del_dia(usuario=ctx.nombre_usuario)
-    sin_propuesta = clasificacion.documentos_sin_propuesta().filter(fecha_economica__range=(ini, fin)).count()
+    faltan, no_generan = clasificacion.sin_borrador(ini, fin)
+    sin_propuesta = len(faltan)
+    for d in no_generan:
+        d.motivo = preparacion.por_que_sin_propuesta(d)
     return render(request, "libro/bandeja.html", _base(
         request, lista=lista, ficha=ficha, rechazo=rechazo, validadas_hoy=validadas_hoy, hecha=hecha,
         rechazos=IngestaRechazo.objects.filter(registrado_en__gte=ini_per, registrado_en__lt=fin_per)[:20] if not f else [],
@@ -381,7 +394,7 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
         filtro=f, qs=_qs(f), estados_filtro=ESTADOS_FILTRO, niveles=clasificacion.NIVELES, editar=editar,
         listas=sum(1 for x in lista if not x.pendiente and x.estado != "en_revision"),
         tiempo_promedio=_mm_ss(tiempos["promedio"]), tiempo_mediana=_mm_ss(tiempos["mediana"]), fichas_medidas=tiempos["n"],
-        sin_propuesta=sin_propuesta, borradores=ReglaClasificacion.objects.filter(estado="borrador").count(),
+        sin_propuesta=sin_propuesta, no_generan=no_generan, borradores=ReglaClasificacion.objects.filter(estado="borrador").count(),
         alcances=clasificacion.ALCANCES_CORRECCION,
         cuentas_dl=sorted(clasificacion.cuentas_proponibles().values(), key=lambda c: c.codigo) if (ficha and ficha["editable"]) else []),
         status=status)
@@ -602,14 +615,11 @@ def reglas(request, rfc, periodo):
     """Reglas N1, N3 y N4 con su estado, su marcador y quién las propuso y aprobó; política DEC-14 y tabla 4.3."""
     ctx = request.contexto
     todas = list(ReglaClasificacion.objects.select_related("cuenta", "origen_documento"))
-    usos = dict(ClasificacionLinea.objects.filter(regla__isnull=False, propuesta__estado="validada")
-                .values_list("regla_id").annotate(n=Count("propuesta_id", distinct=True)))
-    corr = dict(CorreccionClasificacion.objects.filter(regla_antes__isnull=False).values_list("regla_antes_id").annotate(n=Count("id")))
+    marcas = clasificacion.marcadores()
     for r in todas:
-        r.k = usos.get(r.id, 0)
-        r.n = r.k + corr.get(r.id, 0)
+        r.k, r.n = marcas.get(r.id, (0, 0))
         r.limite = confianza.cuatro(confianza.wilson_inferior(r.k, r.n)) if r.n else None
-        r.seguidas = clasificacion.correcciones_seguidas(r) if r.estado == "aprobada" and corr.get(r.id) else 0
+        r.seguidas = clasificacion.correcciones_seguidas(r) if r.estado == "aprobada" and r.n > r.k else 0
     grupos = [("Borradores por aprobar", [r for r in todas if r.estado == "borrador"]),
               ("Suspendidas (tres correcciones seguidas, V-24)", [r for r in todas if r.estado == "suspendida"]),
               ("Aprobadas", [r for r in todas if r.estado == "aprobada"]),

@@ -653,7 +653,7 @@ def propuesta_viva(doc):
 
 def _orden_de_venta(regla, total):
     """Las ventas siguen una regla fija (cuentas de función): su marcador son las ventas ya validadas con esa misma regla."""
-    n = Propuesta.objects.filter(estado="validada", regla_version=regla).count()
+    n = clasificacion.validadas_en_pie().filter(regla_version=regla).count()
     return clasificacion.orden_por_marcador(total, n, n)
 
 
@@ -662,7 +662,7 @@ def refrescar_orden_de_ventas(regla):
     vivas = list(Propuesta.objects.filter(estado__in=VIVAS, regla_version=regla, documento__rol="emitido"))
     if not vivas:
         return 0
-    n = Propuesta.objects.filter(estado="validada", regla_version=regla).count()
+    n = clasificacion.validadas_en_pie().filter(regla_version=regla).count()
     for p in vivas:
         _poner_orden(p, clasificacion.orden_por_marcador(p.total, n, n))
     return len(vivas)

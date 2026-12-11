@@ -13,7 +13,7 @@ from despacho.contexto import actual
 from despacho.permisos import puede
 
 from .catalogo import ErrorCatalogo
-from .models import Parametro
+from .models import Parametro, Periodo
 
 NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (PPD) cuando no hay contrato",
            "rep.dia_limite": "Día del mes siguiente en que debe existir el REP de un cobro a plazo",
@@ -65,6 +65,11 @@ def definir(clave, valor, fuente, desde):
         raise ErrorCatalogo("PAR-2", f"Parámetro «{clave}» desconocido.")
     if not valor.isdigit() or not fuente:
         raise ErrorCatalogo("PAR-3", "Indica un valor entero y la fuente (contrato, política del despacho, disposición).")
+    # Regla 9 · Un parámetro no cambia hacia atrás lo que ya se cerró con el valor anterior.
+    cerrado = Periodo.objects.filter(anio_mes__gte=f"{desde:%Y-%m}").exclude(estado="abierto").order_by("anio_mes").first()
+    if cerrado is not None:
+        raise ErrorCatalogo("PAR-5", f"El periodo {cerrado.anio_mes} ya no está abierto: el valor nuevo rige desde un periodo abierto "
+                                     "(lo cerrado se calculó con el valor anterior).")
     anterior = vigente(clave, desde)
     if anterior is not None and anterior.vigente_desde == desde:
         raise ErrorCatalogo("PAR-4", f"Ya hay un valor vigente desde el {desde:%d/%m/%Y}: elige una fecha posterior.")
@@ -75,4 +80,7 @@ def definir(clave, valor, fuente, desde):
     Parametro.objects.create(clave=clave, valor=valor, fuente=fuente, vigente_desde=desde, definido_por=ctx.nombre_usuario)
     registrar("PARAMETRO_DEFINIDO", {"clave": clave, "valor": valor, "fuente": fuente, "desde": desde.isoformat(),
                                     "anterior": anterior.valor if anterior else None})
+    # Regla 9 · El plazo entra en lo que la persona valida (vencimiento): las propuestas vivas se preparan de nuevo con él.
+    from . import preparacion
+    preparacion.actualizar_propuestas()
     return vigente(clave, desde)

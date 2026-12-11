@@ -25,7 +25,7 @@
 </div><div>
 {% for t in partidas %}{% if puede_identificar %}<div class="box warn" id="partida_{{ t.id }}"><b>¿Es {{ t.clave }}?</b> {{ t.concepto }} por {{ t.importe|dinero }}, en libros desde el {{ t.fecha_libro|date:"d/m/Y" }}.
 <form method="post" action="{% url 'libro:banco_ligar' empresa.rfc ctx.periodo m.id %}" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="partida" value="{{ t.id }}"><button id="btn_ligar">Sí, el banco ya lo refleja</button></form></div>{% endif %}{% endfor %}
-{% if puede_identificar %}
+{% if ligada %}<p class="small" id="ligado">Este renglón es el reflejo en el banco de la partida en tránsito <b>{{ ligada.clave }}</b>: lo que está en libros es la partida. Su identificación se corrige en el layout de {{ ligada.clave }}, no aquí.</p>{% elif puede_identificar %}
 <h2>{% if en_libros %}Corregir con una versión nueva del layout{% elif versiones %}Cambiar el layout (versión nueva){% else %}Identificar{% endif %}</h2>
 {% if en_libros %}<div class="box warn" id="aviso_rectificacion">Este movimiento ya está contabilizado. Una versión nueva abre una <b>rectificación</b> que aprueba el contador: no se crea otro depósito ni otra venta (RQ-30).</div>{% endif %}
 {% if cand.empate and not en_libros %}<div class="box warn" id="empate"><b>Empate:</b> {{ cand.exactos }} facturas tienen saldo de {{ m.importe|dinero }}. No se elige por antigüedad: confirma con evidencia o pide la aclaración.</div>{% endif %}

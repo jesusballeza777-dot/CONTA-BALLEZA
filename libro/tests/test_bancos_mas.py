@@ -209,11 +209,12 @@ class Estados(Nucleo, TestCase):
             v1 = caja.capturar_vale(fondo, "VC-01", date(2026, 12, 9), "Papelería", PAPELERIA, "232.00", "32.00", "uuid-papeleria")
             v2 = caja.capturar_vale(fondo, "VC-02", date(2026, 12, 10), "Gasolina", COMBUSTIBLE, "500.00", "68.97", "uuid-gasolina")
             v3 = caja.capturar_vale(fondo, "VC-03", date(2026, 12, 11), "Propinas", PAPELERIA, "100.00")
-            v4 = caja.capturar_vale(fondo, "VC-04", date(2026, 12, 20), "Reparación urgente", "601-03-000", "2320.00", "320.00", "uuid-reparacion")
-            self.assertEqual([(v.subtotal, v.iva, v.no_deducible, v.motivo) for v in (v1, v2, v3, v4)],
+            with self.assertRaises(ErrorBanco) as cm:                                  # un fondo de 1,000.00 no paga 2,320.00
+                caja.capturar_vale(fondo, "VC-04", date(2026, 12, 20), "Reparación urgente", "601-03-000", "2320.00", "320.00", "uuid-reparacion")
+            self.assertEqual(cm.exception.codigo, "CAJ-FONDO")
+            self.assertEqual([(v.subtotal, v.iva, v.no_deducible, v.motivo) for v in (v1, v2, v3)],
                              [(D("200.00"), D("32.00"), D("0.00"), ""), (D("0.00"), D("0.00"), D("500.00"), "combustible pagado en efectivo"),
-                              (D("0.00"), D("0.00"), D("100.00"), "sin comprobante fiscal"),
-                              (D("0.00"), D("0.00"), D("2320.00"), "pago en efectivo mayor a 2,000.00")])
+                              (D("0.00"), D("0.00"), D("100.00"), "sin comprobante fiscal")])
             with self.assertRaises(ErrorBanco) as cm:
                 caja.capturar_vale(fondo, "VC-01", date(2026, 12, 9), "Repetido", PAPELERIA, "10.00")
             self.assertEqual(cm.exception.codigo, "CAJ-DATOS")
@@ -244,7 +245,7 @@ class Estados(Nucleo, TestCase):
         p = publica(self, r.propuesta)
         self.assertEqual(self.lineas(p), [(CAJA, "832.00", "0.00", None), (BANCO, "0.00", "832.00", "MB-32")])
         with _ctx(self):
-            self.assertEqual((saldo(CAJA), [v.folio for v in caja.vales_pendientes(fondo)]), (D("1000.00"), ["VC-04"]))
+            self.assertEqual((saldo(CAJA), [v.folio for v in caja.vales_pendientes(fondo)]), (D("1000.00"), []))
             self.assertEqual(set(ValeCaja.objects.filter(reposicion="MB-32").values_list("folio", flat=True)), {"VC-01", "VC-02", "VC-03"})
 
     # ── F04.6 · préstamos

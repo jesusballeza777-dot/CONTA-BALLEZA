@@ -112,7 +112,9 @@ class Comprobaciones(Nucleo, TestCase):
             e = self.assertRechazo("C04", None, self.simple(tipo="cierre", fecha=date(2026, 12, 15)))
             self.assertIn("último día", e.mensaje)
             self.assertRechazo("C04", None, self.simple(tipo="valuacion", fecha=date(2026, 12, 30)))
-            self.assertEqual(self.val(self.simple(tipo="valuacion", fecha=date(2026, 12, 31))).folio, "VA-01")
+            # Auditoría F03–F04FX · la valuación no se captura a mano: pasa la regla de fecha y la detiene C10 (DEC-37).
+            e = self.assertRechazo("C10", None, self.simple(tipo="valuacion", fecha=date(2026, 12, 31)))
+            self.assertIn("no se captura a mano", e.mensaje)
             self.assertEqual(self.val(self.simple(tipo="cierre", fecha=date(2026, 12, 31))).folio, "CI-01")
 
     # ── C05 ─────────────────────────────────────────────────────────────────────────────────────────

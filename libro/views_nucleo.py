@@ -248,7 +248,8 @@ def _importe_texto(v):
 
 
 def _tipos_para(rol):
-    return [(t, NOMBRES_TIPO[t]) for t in PREFIJOS if t not in RESERVADOS or puede(rol, "contabilizar_reservada")]
+    # La valuación no se captura a mano: nace de «Dólares · Valuación» con su partida y su tipo de cierre (DEC-37).
+    return [(t, NOMBRES_TIPO[t]) for t in PREFIJOS if t != "valuacion" and (t not in RESERVADOS or puede(rol, "contabilizar_reservada"))]
 
 
 def _propuesta_del_formulario(request, periodo):
@@ -340,7 +341,7 @@ def _pantalla_captura(request, p, clave, rechazo=None, status=200):
     ctx = request.contexto
     return render(request, "libro/poliza_captura.html", _base(
         request, p=p, clave=clave, lineas=_lineas_para_pantalla(p, minimo=4), tipos=_tipos_para(ctx.rol), rechazo=rechazo,
-        varias_sucursales=len(_base(request)["sucursales"]) > 1, tc_fuentes=TC_FUENTES), status=status)
+        varias_sucursales=len(_base(request)["sucursales"]) > 1, tc_fuentes=[f for f in TC_FUENTES if f != "libros"]), status=status)
 
 
 def _pantalla_ficha(request, p, clave, rechazo=None, status=200):

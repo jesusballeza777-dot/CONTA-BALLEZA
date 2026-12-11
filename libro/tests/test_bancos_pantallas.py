@@ -276,7 +276,8 @@ class Conciliada(Pantallas, TestCase):
         cb, _, _ = self.ids()
         r = self.aux.get(f"{A}/bancos/")
         self.assertContains(r, "✓ todos en libros")
-        self.assertContains(r, "Cuadra · por revisar")
+        self.assertContains(r, "Cuadra al 07/12 · falta el estado al 31/12")               # cuadra, pero el estado no llega al cierre
+        self.assertNotContains(r, "Cuadra · por revisar")
         r = self.con.get(f"{A}/bancos/{cb}/conciliacion/")
         for clave, valor in (("c_banco", "37,584.00"), ("c_cheques", "0.00"), ("c_depositos", "0.00"), ("c_conciliado", "37,584.00"),
                              ("c_libros", "37,584.00"), ("c_diferencia", "0.00")):

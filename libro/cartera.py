@@ -27,7 +27,7 @@ from despacho.permisos import puede
 from . import consultas, parametros
 from .contabilidad import TIPOS_DOCUMENTO, fm, iva_de_aplicacion, linea, propuesta
 from .models import (Aplicacion, CarteraMarca, ComparacionExterna, CuentaFuncion, DocumentoCartera, DocumentoFiscal, DocumentoRelacion,
-                     LayoutVersion, Tercero, TerceroRol)
+                     LayoutVersion, Tercero, TerceroRol, Valuacion)
 from .originales import celda_csv, guardar_original
 
 CERO = Decimal("0.00")
@@ -101,11 +101,17 @@ class Fila:
     cancelado: Decimal = CERO
     disputa: CarteraMarca | None = None
     rep: dict = field(default_factory=dict)
+    valuacion: Decimal = CERO           # F04FX · efecto neto de las valuaciones de cierre vigentes al corte (pesos)
+
+    @property
+    def valor(self):
+        """Valor en libros con que el documento se compara al corte: su total más lo que la valuación le ha movido."""
+        return self.doc.total + self.valuacion
 
     @property
     def aplicado(self):
         """Cobrado, pagado, acreditado con nota o aplicado de anticipo al corte."""
-        return self.doc.total - self.saldo - self.cancelado
+        return self.valor - self.saldo - self.cancelado
 
     @property
     def abierto(self):
@@ -139,7 +145,7 @@ class Fila:
             return "Recibido" if self.saldo == self.doc.total else ("Aplicado parcial" if self.saldo > 0 else
                                                                     ("Cancelado" if "cancelacion" in vivos else "Aplicado total"))
         if self.saldo > 0:
-            return "Pendiente" if self.saldo == self.doc.total else "Parcial"
+            return "Pendiente" if self.saldo == self.valor else "Parcial"
         if "cancelacion" in vivos:
             return "Cancelada"
         if vivos and all(c == "nota" for c in vivos) and not self.previo:
@@ -246,12 +252,24 @@ def filas(tipo, corte, tercero=None, documentos=None):
                 pagado = CERO
             reps.setdefault(r.uuid_destino, []).append(dict(referencia=r.origen.referencia, uuid=str(r.origen.uuid), pagado=pagado,
                                                             fecha_pago=(r.datos or {}).get("fecha_pago"), documento_id=r.origen_id))
+    # F04FX · la valuación de cierre y su reversión mueven el valor en libros del documento sin aplicación: son efectos
+    # fechados (RQ-32). Al corte cuenta la valuación ya hecha y aún no revertida a esa fecha.
+    valuado, valuado_despues = {}, {}
+    en_dolares = [d.id for d in docs if d.total_original is not None]
+    if en_dolares:
+        for v in Valuacion.objects.filter(documento_id__in=en_dolares).select_related("revertida_por"):
+            for fecha_efecto, importe in ((v.fecha, v.diferencia),
+                                          (v.revertida_por.fecha_economica if v.revertida_por_id else None, -v.diferencia)):
+                if fecha_efecto is None:
+                    continue
+                destino = valuado if fecha_efecto <= corte else valuado_despues
+                destino[v.documento_id] = destino.get(v.documento_id, CERO) + importe
     salida = []
     for d in docs:
         todas = por_doc.get(d.id, [])
         posteriores = [a for a in todas if a.fecha_efecto > corte]
         vigentes = [a for a in todas if a.fecha_efecto <= corte]
-        saldo = d.insoluto + sum((a.importe for a in posteriores), CERO)
+        saldo = d.insoluto + sum((a.importe for a in posteriores), CERO) - valuado_despues.get(d.id, CERO)
         iva_pend = d.iva_pendiente + sum((a.iva_trasladado for a in posteriores), CERO)
         revertidas = {a.revierte_a_id for a in vigentes if a.clase in DEVUELVEN}
         efectos, n = [], 0
@@ -262,9 +280,9 @@ def filas(tipo, corte, tercero=None, documentos=None):
                 e.numero = n
             efectos.append(e)
         cancelado = sum((a.importe for a in vigentes if a.clase == "cancelacion" and a.id not in revertidas), CERO)
-        previo = d.total - saldo - sum((a.importe for a in vigentes), CERO)
+        previo = d.total + valuado.get(d.id, CERO) - saldo - sum((a.importe for a in vigentes), CERO)
         f = Fila(doc=d, corte=corte, saldo=saldo, iva_pendiente=iva_pend, efectos=efectos, previo=previo, cancelado=cancelado,
-                 disputa=marcas.get(d.id))
+                 disputa=marcas.get(d.id), valuacion=valuado.get(d.id, CERO))
         f.rep = _estado_rep(f, reps.get(d.uuid_cfdi, []))
         salida.append(f)
     return salida
@@ -330,16 +348,27 @@ def estado_de_cuenta(tercero, tipo, corte):
     """B-22 · Estado de cuenta de un cliente o proveedor a una fecha, con sus parcialidades, anticipos y controles."""
     if tipo not in NOMBRES:
         raise ErrorCartera("CAR-1", "El estado de cuenta es de clientes (CXC) o de proveedores (CXP).")
-    rol = TerceroRol.objects.filter(tercero=tercero, rol=ROL[tipo]).order_by("moneda").first()
+    # Un tercero puede tener una subcuenta por moneda (F04FX): el control RQ-19 se prueba subcuenta por subcuenta y el saldo
+    # total, en pesos (valor en libros), se compara con la suma de todas.
+    roles = list(TerceroRol.objects.filter(tercero=tercero, rol=ROL[tipo]).order_by("moneda", "subcuenta_id"))
+    rol = roles[0] if roles else None
     fs = filas(tipo, corte, tercero=tercero)
     saldo = sum((f.saldo for f in fs), CERO)
     vencido = sum((f.vencido for f in fs), CERO)
-    mayor = _saldo_mayor(rol.subcuenta_id, tipo, corte) if rol else None
+    subcuentas = []
+    for r in roles:
+        suyo = sum((f.saldo for f in fs if f.doc.cuenta_id == r.subcuenta_id), CERO)
+        en_mayor = _saldo_mayor(r.subcuenta_id, tipo, corte)
+        subcuentas.append(dict(cuenta=r.subcuenta_id, moneda=r.moneda, mayor=en_mayor, documentos=suyo, coincide=en_mayor == suyo))
+    mayor = sum((x["mayor"] for x in subcuentas), CERO) if roles else None
+    de_otra = [f for f in fs if f.doc.cuenta_id not in {r.subcuenta_id for r in roles}]
+    monedas = sorted({r.moneda for r in roles})
     layout = _coincide_con_layout(fs)
     e = dict(tercero=tercero, tipo=tipo, nombre_tipo=NOMBRES[tipo], corte=corte, cuenta=rol.subcuenta_id if rol else None,
-             moneda=rol.moneda if rol else "MXN", filas=fs, abiertas=[f for f in fs if f.abierto], cerradas=[f for f in fs if not f.abierto],
+             moneda=monedas[0] if len(monedas) == 1 else "MXN", subcuentas=subcuentas,
+             filas=fs, abiertas=[f for f in fs if f.abierto], cerradas=[f for f in fs if not f.abierto],
              saldo=saldo, vencido=vencido, por_vencer=saldo - vencido, mayor=mayor,
-             coincide_mayor=rol is not None and mayor == saldo, layout=layout, coincide_layout=not layout,
+             coincide_mayor=bool(roles) and not de_otra and all(x["coincide"] for x in subcuentas), layout=layout, coincide_layout=not layout,
              iva_pendiente=sum((f.iva_pendiente for f in fs), CERO), en_disputa=sum((f.saldo for f in fs if f.disputa), CERO),
              anticipos=[], anticipos_saldo=CERO, anticipos_cuenta=None, anticipos_mayor=None, anticipos_coinciden=True)
     e["coincide"] = e["coincide_mayor"] and e["coincide_layout"]
@@ -362,8 +391,12 @@ def csv_estado_de_cuenta(e):
     w = csv.writer(buf)
     w.writerow(["Empresa", ctx.rfc, celda_csv(ctx.empresa.razon_social)])
     w.writerow([e["nombre_tipo"], celda_csv(e["tercero"].nombre), e["tercero"].rfc, "Saldo al", e["corte"].isoformat(), e["moneda"]])
-    w.writerow(["Saldo total", e["saldo"], "Vencido", e["vencido"], "Subcuenta", e["cuenta"] or "", "Mayor", "" if e["mayor"] is None else e["mayor"],
-                "Coincide con el mayor", "sí" if e["coincide_mayor"] else "no"])
+    w.writerow(["Saldo total", e["saldo"], "Vencido", e["vencido"], "Subcuenta", " + ".join(x["cuenta"] for x in e["subcuentas"]),
+                "Mayor", "" if e["mayor"] is None else e["mayor"], "Coincide con el mayor", "sí" if e["coincide_mayor"] else "no"])
+    if len(e["subcuentas"]) > 1:
+        for x in e["subcuentas"]:
+            w.writerow(["Subcuenta", x["cuenta"], x["moneda"], "Documentos (pesos en libros)", x["documentos"], "Mayor", x["mayor"],
+                        "Coincide", "sí" if x["coincide"] else "no"])
     w.writerow([])
     w.writerow(["Documento", "UUID", "Emisión", "Vence", "Método", "Total", "Aplicado", "Insoluto", "IVA", "IVA pendiente",
                 "Estado financiero", "Estado comercial", "REP"])

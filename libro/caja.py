@@ -13,7 +13,7 @@ from despacho.bitacora import registrar, transaccion_empresa
 from despacho.contexto import actual, candado
 from despacho.permisos import puede
 
-from . import parametros, terceros
+from . import consultas, parametros, terceros
 from .bancos import CERO, ErrorBanco, _importe_layout, identificar
 from .contabilidad import _decimal_estricto, clave_idempotente, fm, huella_propuesta, linea, propuesta
 from .models import ArqueoCaja, Cuenta, CuentaFuncion, FondoCaja, Prestamo, PrestamoPago, Propuesta, TerceroRol, ValeCaja
@@ -91,6 +91,12 @@ def capturar_vale(fondo, folio, fecha, concepto, cuenta_gasto, total, iva="0", c
         subtotal, iva_ac, no_ded = CERO, CERO, total
     else:
         subtotal, iva_ac, no_ded = total - iva, iva, CERO
+    # DEC-34 · Fondo fijo: lo que salió en vales y aún no se repone no puede ser más que el fondo.
+    candado(f"caja|{fondo.clave}")
+    sin_reponer = sum((x.total for x in ValeCaja.objects.filter(fondo=fondo, reposicion__isnull=True)), CERO)
+    if sin_reponer + total > fondo.monto:
+        raise ErrorBanco("CAJ-FONDO", f"El fondo {fondo.clave} es de {fm(fondo.monto)}: los vales sin reponer suman {fm(sin_reponer)} y este "
+                                      f"vale de {fm(total)} lo rebasa por {fm(sin_reponer + total - fondo.monto)}. Un pago mayor sale del banco.")
     v = ValeCaja.objects.create(fondo=fondo, folio=folio, fecha=fecha, concepto=concepto, cuenta_gasto=cta, subtotal=subtotal, iva=iva_ac,
                                 no_deducible=no_ded, total=total, comprobante=comprobante, motivo=motivo, capturado_por=actual().nombre_usuario)
     registrar("VALE_CAJA", {"fondo": fondo.clave, "folio": folio, "total": str(total), "no_deducible": str(no_ded), "motivo": motivo})
@@ -142,20 +148,38 @@ def reponer(fondo, movimiento, evidencia):
     """La reposición es un movimiento del banco por el importe exacto de los vales consumidos y no repuestos: Caja / Bancos."""
     _exigir("identificar_banco", "Tu función consulta: la reposición la identifica el auxiliar o el contador.")
     candado(f"caja|{fondo.clave}")
-    vales = list(ValeCaja.objects.select_for_update().filter(fondo=fondo, consumo__isnull=False, reposicion__isnull=True).order_by("fecha", "id"))
+    suyos = list(ValeCaja.objects.filter(fondo=fondo, reposicion=movimiento.mov_id))
+    if suyos:
+        # Repetir la misma reposición no vuelve a marcar nada: el layout responde «0 efectos».
+        return identificar(movimiento, "caja", desglose=[(fondo.cuenta_id, movimiento.importe, f"Reposición del fondo {fondo.clave}")],
+                           evidencia=evidencia, nota=f"reposición de {len(suyos)} vale(s)")
+    # Sólo se repone lo consumido en libros: un consumo que nadie ha validado todavía no salió de la caja.
+    validados = set(Propuesta.objects.filter(evento_tipo="CONSUMO_CAJA", estado="validada").values_list("evento_origen", flat=True))
+    vales = [v for v in ValeCaja.objects.select_for_update().filter(fondo=fondo, consumo__isnull=False, reposicion__isnull=True).order_by("fecha", "id")
+             if v.consumo in validados]
     total = sum((v.total for v in vales), CERO)
     if not vales or total != movimiento.importe:
-        raise ErrorBanco("CAJ-REPOSICION", f"La reposición de {fondo.clave} debe ser por los vales consumidos sin reponer: {fm(total)}; "
+        raise ErrorBanco("CAJ-REPOSICION", f"La reposición de {fondo.clave} debe ser por los vales consumidos (con póliza) sin reponer: {fm(total)}; "
                                            f"{movimiento.mov_id} es de {fm(movimiento.importe)}.")
     r = identificar(movimiento, "caja", desglose=[(fondo.cuenta_id, movimiento.importe, f"Reposición del fondo {fondo.clave}")],
                     evidencia=evidencia, nota=f"reposición de {len(vales)} vale(s)")
     ValeCaja.objects.filter(pk__in=[v.pk for v in vales]).update(reposicion=movimiento.mov_id)
+    registrar("REPOSICION_CAJA", {"fondo": fondo.clave, "mov": movimiento.mov_id, "vales": [v.folio for v in vales], "total": str(total)})
     return r
 
 
 @transaccion_empresa
 def fondear(fondo, movimiento, evidencia):
-    """El fondeo inicial (o un aumento del fondo) es un retiro del banco: Caja / Bancos."""
+    """El fondeo del fondo fijo es un retiro del banco: Caja / Bancos. Nunca por más de lo que le falta al fondo."""
+    from .bancos import en_libros, hecho_de
+    _exigir("identificar_banco", "Tu función consulta: el fondeo lo identifica el auxiliar o el contador.")
+    candado(f"caja|{fondo.clave}")
+    if not en_libros(hecho_de(movimiento)):
+        en_caja = consultas.saldo(fondo.cuenta_id)
+        if en_caja + movimiento.importe > fondo.monto:
+            raise ErrorBanco("CAJ-FONDO", f"El fondo {fondo.clave} es de {fm(fondo.monto)} y su caja ya tiene {fm(en_caja)} en libros: un retiro de "
+                                          f"{fm(movimiento.importe)} lo rebasa por {fm(en_caja + movimiento.importe - fondo.monto)}. Si repone "
+                                          "vales, identifícalo como reposición.")
     return identificar(movimiento, "caja", desglose=[(fondo.cuenta_id, movimiento.importe, f"Fondo fijo {fondo.clave}")], evidencia=evidencia)
 
 
@@ -172,6 +196,9 @@ def arqueo(fondo, fecha, efectivo, nota=""):
     vales = sum((v.total for v in vales_pendientes(fondo, fecha)), CERO)
     diferencia = efectivo + vales - fondo.monto
     nota = _limpio(nota)
+    igual = ArqueoCaja.objects.filter(fondo=fondo, fecha=fecha).order_by("-id").first()
+    if igual is not None and (igual.efectivo, igual.vales, igual.fondo_monto, igual.nota) == (efectivo, vales, fondo.monto, nota):
+        return igual                                  # el mismo arqueo repetido (doble clic): 0 efectos
     if diferencia != 0 and not nota:
         raise ErrorBanco("CAJ-ARQUEO", f"El arqueo no cuadra: efectivo {fm(efectivo)} + vales {fm(vales)} = {fm(efectivo + vales)}; el fondo es de "
                                        f"{fm(fondo.monto)} (diferencia {fm(diferencia)}). Explica la diferencia en la nota.")

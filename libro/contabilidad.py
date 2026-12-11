@@ -22,6 +22,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.db import connection
+from django.db.models import Q
 
 from despacho.bitacora import registrar, reservar_cadena
 from despacho.contexto import actual, como_servicio_contable
@@ -530,8 +531,9 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     # ── C10 · aplicaciones al mismo tercero, insoluto ≥ 0 y partida bloqueada durante la operación ───────
     altas = _validar_altas(p.get("altas") or [], lineas, cuentas)
     rect, devoluciones = _validar_rectificacion(p, rol)
-    aplicaciones = _validar_aplicaciones(p.get("aplicaciones") or [], lineas, devoluciones, fecha)
+    aplicaciones = _validar_aplicaciones(p.get("aplicaciones") or [], lineas, devoluciones, fecha, p.get("revierte_a") is not None)
     valuaciones = _validar_valuaciones(p.get("valuaciones") or [], tipo, fecha, per, lineas, p.get("revierte_a") is not None)
+    _exigir_sin_valuacion_posterior(lineas, fecha)
 
     # ── C11 · aplicación idéntica al renglón del layout confirmado vigente (RQ-29) y al original bancario (DEC-32) ──
     _validar_contra_layout(aplicaciones, lineas, rect, es_contrapartida=p.get("revierte_a") is not None)
@@ -568,6 +570,10 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         raise Rechazo("C12", "Falta la evidencia mínima de la póliza.", "Indica el soporte (XML, contrato, estado de cuenta, acta…).")
     if tipo in RESERVADOS and not puede(rol, "contabilizar_reservada"):
         raise Rechazo("C12", f"La póliza de {NOMBRES_TIPO[tipo].lower()} está reservada al contador.", "Pide al contador que la valide.")
+    if tipo == "valuacion" and not valuaciones and p.get("revierte_a") is None:
+        # DEC-37 · la valuación lleva su partida, sus unidades y el tipo de cierre registrado: no se captura a mano.
+        raise Rechazo("C10", "Una póliza de valuación valúa una partida en moneda extranjera con su tipo de cierre: no se captura a mano.",
+                      "Prepárala desde «Dólares · Valuación»; un ajuste distinto va como póliza de ajuste.")
     revierte = _validar_contrapartida(p.get("revierte_a"), lineas, rol, fecha)
     cartera_revertida = _cartera_de_la_contrapartida(revierte)
     valuaciones_revertidas = _valuaciones_de_la_contrapartida(revierte)
@@ -766,9 +772,12 @@ def _exigir_valuacion_previa(d, fecha):
         return
     anterior = _periodo_anterior(fecha.strftime("%Y-%m"))
     per = Periodo.objects.filter(anio_mes=anterior).first()
-    if per is None or per.solo_apertura or Valuacion.objects.filter(documento=d, periodo=anterior).exists():
-        return
     cierre = _ultimo_dia(date.fromisoformat(anterior + "-01"))
+    # Cuenta la valuación que seguía en pie al cierre: vigente, o revertida ya en el mes siguiente (reversión del día 1, DEC-37).
+    en_pie = Valuacion.objects.filter(documento=d, periodo=anterior).filter(
+        Q(revertida_por__isnull=True) | Q(revertida_por__fecha_economica__gt=cierre)).exists()
+    if per is None or per.solo_apertura or en_pie:
+        return
     tc = TipoCambio.objects.filter(moneda=d.moneda, finalidad="contable", fecha=cierre, estado="vigente").first()
     if tc is None:
         raise Rechazo("C08", f"{d.folio} viene de {nombre_periodo(anterior)} y no hay tipo de cierre de {d.moneda} registrado para el "
@@ -778,7 +787,19 @@ def _exigir_valuacion_previa(d, fecha):
                              "parte del valor valuado (DEC-37).", "El contador valida primero la valuación de cierre de esa partida.")
 
 
-def _validar_aplicaciones(crudas, lineas, devoluciones=(), fecha=None):
+def _exigir_sin_valuacion_posterior(lineas, fecha):
+    """DEC-37 · Una cuenta de efectivo en moneda extranjera ya valuada a una fecha no recibe unidades con fecha igual o
+    anterior: la valuación diría unidades que no eran. Primero se revierte la valuación y después se valúa de nuevo."""
+    for cuenta in sorted({l["cuenta"] for l in lineas if l["importe_original"] is not None}):
+        v = (Valuacion.objects.filter(documento__isnull=True, cuenta_id=cuenta, revertida_por__isnull=True, fecha__gte=fecha)
+             .select_related("poliza").order_by("-fecha").first())
+        if v is not None:
+            raise Rechazo("C10", f"{cuenta} ya está valuada al {v.fecha:%d/%m/%Y} ({v.poliza.folio}): un movimiento fechado el "
+                                 f"{fecha:%d/%m/%Y} cambiaría las unidades que se valuaron.",
+                          "Pide al contador revertir esa valuación; después de validar el movimiento se valúa de nuevo.")
+
+
+def _validar_aplicaciones(crudas, lineas, devoluciones=(), fecha=None, es_contrapartida=False):
     """Cobros y pagos aplicados a documentos: mismo tercero, insoluto ≥ 0, partida bloqueada (V-27)."""
     aplicaciones, pedido = [], {}
     for a in crudas:
@@ -837,6 +858,12 @@ def _validar_aplicaciones(crudas, lineas, devoluciones=(), fecha=None):
                               "El excedente se identifica como anticipo o saldo a favor, con soporte.")
             if fecha is not None and d.id not in pedido_o:
                 _exigir_valuacion_previa(d, fecha)
+                v = (Valuacion.objects.filter(documento=d, revertida_por__isnull=True, fecha__gte=fecha).select_related("poliza")
+                     .order_by("-fecha").first())
+                if v is not None:
+                    raise Rechazo("C10", f"{d.folio} ya está valuada al {v.fecha:%d/%m/%Y} ({v.poliza.folio}): un movimiento fechado el "
+                                         f"{fecha:%d/%m/%Y} cambiaría las unidades que se valuaron.",
+                                  "Pide al contador revertir esa valuación; después de validar el movimiento se valúa de nuevo.")
             libros = valor_en_libros(d.insoluto - pedido[d.id], disponible, a["original"])
             if a["importe"] != libros:
                 raise Rechazo("C10", f"{d.moneda} {fm(a['original'])} de {d.folio} valen {fm(libros)} en libros, no {fm(a['importe'])}.",
@@ -852,6 +879,26 @@ def _validar_aplicaciones(crudas, lineas, devoluciones=(), fecha=None):
             raise Rechazo("C10", f"La aplicación a {d.folio} por {fm(pedido[d.id])} no coincide con su línea en {d.cuenta_id}.",
                           "El importe aplicado debe ser el de la línea de la cuenta de control.")
     _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas, sum((r["iva"] for r in devoluciones), CERO))
+    if not es_contrapartida:
+        # M34 · «libros» es la fuente de la línea que LIQUIDA una partida: sale con las unidades que dice su aplicación.
+        unidades = {}
+        for a in aplicaciones:
+            if a["original"] is not None:
+                d = documentos[a["documento_id"]]
+                unidades[(d.cuenta_id, d.folio)] = unidades.get((d.cuenta_id, d.folio), CERO) + a["original"]
+        en_lineas = {}
+        for l in lineas:
+            if l["tc_fuente"] == "libros":
+                k = (l["cuenta"], l["documento"])
+                if k not in unidades:
+                    raise Rechazo("C08", f"La línea de {l['cuenta']} dice salir a valor en libros y no liquida ningún documento en moneda "
+                                         "extranjera.", "«Libros» sólo lo usa la liquidación de una partida: captura FIX, banco o pactado.")
+                en_lineas[k] = en_lineas.get(k, CERO) + l["importe_original"]
+        for (cuenta, folio), u in unidades.items():
+            if en_lineas.get((cuenta, folio), u) != u:
+                moneda = next(d.moneda for d in documentos.values() if d.folio == folio and d.cuenta_id == cuenta)
+                raise Rechazo("C10", f"La aplicación a {folio} cubre {moneda} {fm(u)} y su línea en {cuenta} dice "
+                                     f"{moneda} {fm(en_lineas[(cuenta, folio)])}.", "Regenera la propuesta.")
     return aplicaciones
 
 
@@ -1304,8 +1351,9 @@ def huella_rectificacion(rect):
 
 
 # ── Contrapartida (A16): lo publicado no se edita; se corrige con una póliza enlazada ───────────────────
-def _espejo(cuenta, debe, haber, moneda, original, tc):
-    return (cuenta, f"{debe:.2f}", f"{haber:.2f}", moneda, "" if original is None else f"{original:.2f}", "" if tc is None else f"{tc:.6f}")
+def _espejo(cuenta, debe, haber, moneda, original, tc, fuente=None, documento=None, sucursal=None):
+    return (cuenta, f"{debe:.2f}", f"{haber:.2f}", moneda, "" if original is None else f"{original:.2f}", "" if tc is None else f"{tc:.6f}",
+            fuente or "", documento or "", sucursal or "")
 
 
 def _validar_contrapartida(revierte_a, lineas, rol, fecha):
@@ -1324,10 +1372,12 @@ def _validar_contrapartida(revierte_a, lineas, rol, fecha):
     if fecha < original.fecha_economica:
         raise Rechazo("C04", f"La contrapartida de {original.folio} no puede fecharse antes que ella ({original.fecha_economica:%d/%m/%Y}).",
                       "Corrige la fecha.")
-    # Espejo completo: cuenta, lados invertidos, moneda, importe original y tipo de cambio (misma valuación que la original).
-    espejo = sorted(_espejo(l.cuenta_id, l.haber, l.debe, l.moneda, l.importe_original, l.tipo_cambio)
+    # Espejo completo: cuenta, lados invertidos, moneda, importe original, tipo de cambio con su fuente, documento y sucursal.
+    # El documento de cada línea es el de la póliza original: de él depende saber si el banco ya refleja el movimiento (C11, DEC-32).
+    espejo = sorted(_espejo(l.cuenta_id, l.haber, l.debe, l.moneda, l.importe_original, l.tipo_cambio, l.tc_fuente, l.documento, l.sucursal)
                     for l in PolizaLinea.objects.filter(poliza=original))
-    if sorted(_espejo(l["cuenta"], l["debe"], l["haber"], l["moneda"], l["importe_original"], l["tipo_cambio"]) for l in lineas) != espejo:
+    if sorted(_espejo(l["cuenta"], l["debe"], l["haber"], l["moneda"], l["importe_original"], l["tipo_cambio"], l["tc_fuente"],
+                      l["documento"], l["sucursal"]) for l in lineas) != espejo:
         raise Rechazo("C12", f"La contrapartida debe ser el espejo exacto de {original.folio}.", "Genera la contrapartida desde la póliza.")
     return original
 

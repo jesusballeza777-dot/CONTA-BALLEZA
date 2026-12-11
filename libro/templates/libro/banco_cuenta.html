@@ -6,7 +6,7 @@
 <div><b id="saldo_banco">{% if c.saldo_banco == None %}—{% else %}{{ c.saldo_banco|dinero }}{% endif %}</b><span>{% if c.saldo_banco == None %}Sin estado bancario hasta el {{ c.al|date:"d/m/Y" }}{% else %}Saldo del banco al {{ c.fecha_banco|date:"d/m/Y" }}{% endif %}</span></div>
 <div><b id="en_transito">{% if c.cheques %}−{{ c.cheques|dinero }}{% endif %}{% if c.depositos %} +{{ c.depositos|dinero }}{% endif %}{% if not c.cheques and not c.depositos %}0.00{% endif %}</b><span>En tránsito ({{ c.transito|length }})</span></div>
 <div><b id="saldo_libros">{{ c.libros|dinero }}</b><span>Saldo en libros al {{ c.al|date:"d/m/Y" }}</span></div>
-<div><b id="diferencia">{% if c.diferencia == None %}—{% else %}{{ c.diferencia|dinero }}{% endif %}</b><span>{% if c.cuadra %}Conciliado ✓{% elif c.sin_poliza %}{{ c.sin_poliza|length }} movimiento(s) del banco sin póliza{% else %}Diferencia por explicar{% endif %}</span></div></div>
+<div><b id="diferencia">{% if c.diferencia == None %}—{% else %}{{ c.diferencia|dinero }}{% endif %}</b><span>{% if c.cuadra and c.completo %}Conciliado ✓{% elif c.cuadra %}Conciliado al {{ c.fecha_banco|date:"d/m" }} · falta el estado al {{ c.al|date:"d/m" }}{% elif c.sin_poliza %}{{ c.sin_poliza|length }} movimiento(s) del banco sin póliza{% else %}Diferencia por explicar{% endif %}</span></div></div>
 <div class="cols" style="grid-template-columns:1fr 1fr"><div>
 <h2>Estados importados</h2>
 <table id="cortes"><thead><tr><th>Periodo</th><th class="r">Saldo inicial</th><th class="r">Abonos</th><th class="r">Cargos</th><th class="r">Saldo final</th><th>Original</th></tr></thead>

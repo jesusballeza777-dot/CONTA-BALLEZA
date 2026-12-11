@@ -11,7 +11,8 @@
 | F03A · Cartera: cuentas por cobrar y por pagar | ✅ Terminada (11/12/2026) | `make test`: 300 pruebas en verde (267 anteriores + 33 nuevas) · `make demo-f03a`: 55 de 55 comprobaciones · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | F04 · Bancos, layout, rectificación y conciliación | ✅ Terminada (11/12/2026) | `make test`: 348 pruebas en verde (300 anteriores + 48 nuevas) · `make demo-f04`: 45 de 45 comprobaciones · `make demo-f03a`: 55 de 55 · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | F04FX · Dólares | ✅ Terminada (11/12/2026) | `make test`: 379 pruebas en verde (348 anteriores + 31 nuevas) · `make demo-f04fx`: 35 de 35 comprobaciones · `make demo-f04`: 45 de 45 · `make demo-f03a`: 55 de 55 · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
-| F05 · Reportes operativos | ⏳ Siguiente | — |
+| Auditoría F03–F04FX | ✅ Aprobada con correcciones (11/12/2026) | `make test`: 407 pruebas en verde (379 anteriores + 28 de regresión de la auditoría) · las ocho demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 |
+| F05 · Consultas, auxiliares y sucursales | ⏳ Siguiente | — |
 | F06 … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
@@ -698,6 +699,74 @@ o `libro/tests/test_auditoria.py` (27).
   lo que sí se impide ya es liquidar en el mes siguiente una partida del mes anterior sin valuar.
 - **Consulta automática del FIX**: no hay conexión a Banxico ni al DOF; el tipo lo registra una persona con su fuente.
 - **Exposición en la cola**: una propuesta en dólares ordena por el total del comprobante en su moneda (la lista lo marca «USD»); no se convierte a pesos para ordenar.
+
+## Auditoría F03–F04FX · Qué se revisó y qué se corrigió
+Revisión completa de F03, F03A, F04 y F04FX (código, SQL, permisos, pantallas y demostraciones) con tres revisores
+independientes de sólo lectura; cada hallazgo se verificó contra el código antes de tocar nada. Ninguna cifra aceptada
+cambió. Cada corrección tiene su prueba en `libro/tests/test_auditoria_2.py` (28). Sin hallazgos en validación
+individual, permisos, aislamiento por empresa, trato del XML como dato, aritmética `Decimal`, idempotencia del núcleo ni
+escritor único.
+
+**Clasificación y cartera (F03, F03A)**
+- **Evidencia en pie:** el historial, el marcador de cada regla y el orden de la cola cuentan sólo validaciones que
+  siguen en pie (`clasificacion.validadas_en_pie()`): lo revertido por contrapartida o cancelado ante el SAT ya no suma.
+  Refrescar el orden ya no regresa el marcador del historial.
+- Una factura con tres conceptos corregidos por la misma regla cuenta como **una** corrección (por documento), y repetir
+  la misma corrección con alcance de regla no crea otra versión (0 efectos).
+- **Aclaración de la bandeja:** una propuesta con aclaración abierta la conserva al prepararse de nuevo (layout nuevo,
+  parámetro nuevo); antes volvía a «por validar».
+- **«Sin borrador»** cuenta sólo lo que se puede preparar y lista aparte lo que no genera propuesta con su motivo; lo ve
+  también quien sólo consulta.
+- **Parámetros (PAR-5):** un plazo no cambia hacia atrás un periodo que ya no está abierto; al definirlo se preparan de
+  nuevo las propuestas vivas. En la base un parámetro sólo se cierra (`vigente_hasta`), nunca se edita.
+
+**Bancos y caja (F04)**
+- **El original gobierna:** el saldo o la fecha tecleados sólo completan lo que el archivo no trae; si lo contradicen,
+  `BAN-SALDO` / `BAN-FECHA`. Un archivo ilegible es rechazo con código (`BAN-FORMATO`), no un error del servidor, y se lee
+  antes de abrir la transacción.
+- **Continuidad:** dos cortes contiguos cuyo saldo no empata se rechazan (`BAN-CONTINUIDAD`); los días sin estado entre
+  cortes se muestran como huecos, la conciliación dice «Cuadra al dd/mm · falta el estado al dd/mm» y no se marca
+  revisada con huecos (`CON-HUECO`). Revisar dos veces devuelve la misma revisión.
+- **Layout:** cambiar la identificación de un movimiento retira las propuestas vivas que nacieron del layout anterior
+  (anticipo, la otra punta de un traspaso) y prepara lo que corresponde; una clave de traspaso no se reutiliza con otra
+  cuenta, sentido o importe (`LAY-TRASPASO`); el renglón de un cheque ya ligado a una partida en tránsito no se identifica
+  aparte (`LAY-LIGADO`, `TRA-LIGA`); pedir aclaración detiene la propuesta viva del movimiento.
+- **Rectificación (DEC-31):** una segunda reclasificación del mismo movimiento parte de lo que hoy está en libros
+  (incluye el ajuste aprobado antes), sin duplicar depósito ni venta.
+- **Préstamos:** una disposición va completa a la cuenta del préstamo, lo dispuesto no rebasa el contrato y el capital
+  pagado no rebasa lo dispuesto (`LAY-PRESTAMO`).
+- **Caja chica (DEC-34):** los vales sin reponer y el fondeo no rebasan el fondo (`CAJ-FONDO`); la reposición sólo cubre
+  vales con consumo validado, es idempotente y se libera si el retiro se identifica de otra forma (ya publicada se corrige
+  con contrapartida: `LAY-REPOSICION`); un arqueo idéntico no se duplica.
+- `0010_auditoria_2.sql`: la base no deja borrar ni editar una versión de layout confirmada (sólo pasa a «sustituido»)
+  ni sus aplicaciones, la cuenta contable, tipo, signo y moneda de una cuenta bancaria, ni la identidad de un documento
+  de cartera (sólo cambian sus saldos).
+
+**Dólares (F04FX)**
+- El **saldo a una fecha** de un documento en dólares incluye la valuación desde su fecha (antes sólo la veía al cierre);
+  el estado de cuenta de un tercero con pesos y dólares concilia **por subcuenta y moneda** contra el mayor.
+- Una valuación revertida en su mes se puede valuar de nuevo (clave con versión) y no cuenta como valuación de cierre.
+- La contrapartida es espejo también en documento, sucursal y fuente del tipo de cambio.
+- Con una valuación vigente no entra un movimiento del documento fechado antes de ella (C10); la póliza de valuación no
+  se captura a mano (C10) y la fuente «libros» sólo se acepta al liquidar un documento, por sus unidades (C08, C10).
+
+**Pruebas anteriores ajustadas a propósito (3)**
+- `test_c04_regla_de_fecha_por_tipo`: una valuación capturada a mano ahora es C10.
+- `test_caja_chica_consumo_reposicion_y_arqueo`: el vale de 2,320.00 en un fondo de 1,000.00 ahora es `CAJ-FONDO`.
+- `test_el_contador_revisa_la_conciliacion_de_bbva`: con el estado al día 7 la pantalla dice «Cuadra al 07/12 · falta el
+  estado al 31/12» en vez de «Cuadra · por revisar».
+
+**Límites conocidos (documentados, no corregidos en esta auditoría)**
+- La propuesta de cobro o pago no guarda el identificador del movimiento bancario (contrato heredado de F01); el enlace
+  es por la clave del evento.
+- Sin identificador del banco, la huella de un renglón depende de fecha, importe, texto y saldo corrido: un banco que
+  reexpide el estado con otro texto produce renglones nuevos, que quedan a la vista como duplicados posibles.
+- Una versión de regla sustituida no vuelve a clasificar aunque su vigencia cubra la fecha del comprobante (decisión de
+  diseño: clasifica la versión vigente).
+- Abrir la bandeja prepara lo pendiente («lo que se muestra es lo vigente»): una lectura puede escribir propuestas, nunca
+  pólizas.
+- Sólo se verifican contradicción entre cortes contiguos y huecos; el traslape entre cortes no contiguos de la misma clase
+  no se revisa.
 
 ## Notas para F05
 - `dolares.flujo_de_efectivo(desde, hasta)` ya separa el efecto cambiario; el estado de flujo de F07 debe reutilizarlo.

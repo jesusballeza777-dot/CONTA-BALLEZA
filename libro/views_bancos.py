@@ -151,6 +151,9 @@ def importar(request, rfc, periodo, cb_id):
     c = r.corte
     if not r.nuevo:
         messages.info(request, f"Ese corte ya estaba importado ({c.fecha_ini:%d/%m}–{c.fecha_fin:%d/%m}, saldo final {bancos.fm(c.saldo_fin)}): 0 efectos.")
+        # La hoja «Aplicaciones» sí se procesa: cada layout es idempotente y así una carga interrumpida se completa al repetirla.
+        if r.lectura is not None and r.lectura.aplicaciones:
+            _avisar_layout(request, bancos.importar_layout(r.lectura, fuente=c.fuente))
         return destino
     messages.success(request, f"Corte {c.fecha_ini:%d/%m}–{c.fecha_fin:%d/%m} de {cb.alias}: {r.nuevos} movimiento(s) nuevo(s), "
                               f"{r.reconocidos} ya conocido(s). Saldo inicial {bancos.fm(c.saldo_ini)} + abonos {bancos.fm(c.abonos)} − cargos "
