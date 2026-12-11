@@ -61,6 +61,7 @@ make demo-f01     # demostración de la fase F01 (reinicia los datos de demo)
 make demo-f01v    # demostración de la fase F01V: deja V-001 por validar en la bandeja
 make demo-f02     # demostración de la fase F02: deja la cobertura del prototipo B-20 (ver con DESPACHO_HOY=2026-12-10 make run)
 make demo-f03     # demostración de la fase F03: clasificación, cola por exposición, reglas (ver con DESPACHO_HOY=2026-12-10 make run)
+make demo-f03a    # demostración de la fase F03A: cartera, estado de cuenta a dos fechas, IVA proporcional (ver con DESPACHO_HOY=2027-02-05 make run)
 make run          # servidor en http://127.0.0.1:8000
 python manage.py migrar_empresas            # migra el esquema de cada empresa
 python manage.py respaldar_empresa <RFC>    # respaldo de un RFC
@@ -79,7 +80,9 @@ python manage.py restaurar_empresa <archivo>
   bandeja «Por validar»; `sintetico.py` genera CFDI sintéticos para pruebas y demos. `lotes.py` procesa el ZIP, `metadatos.py` lee
   los metadatos del SAT, `cobertura.py` cruza ambos por día y sentido, `relaciones.py` enlaza REP, notas y sustituciones y
   `cancelaciones.py` trata la cancelación posterior. `clasificacion.py` clasifica cada concepto de una compra (N1–N4, N6), lleva reglas,
-  correcciones, política DEC-14, aclaraciones y tiempo por ficha; `confianza.py` calcula el orden de la cola (Wilson, DEC-33). `despacho/calendario.py` (días inhábiles) y `despacho/reloj.py` (fecha
+  correcciones, política DEC-14, aclaraciones y tiempo por ficha; `confianza.py` calcula el orden de la cola (Wilson, DEC-33). `cartera.py` da el saldo
+  por documento a una fecha (RQ-32), los tres ejes de estado, antigüedad, estado de cuenta, la propuesta de cobro o pago con IVA proporcional
+  (DEC-41) y la comparación externa por UUID; `views_cartera.py` trae sus pantallas y `parametros.py` los plazos con fuente y vigencia. `despacho/calendario.py` (días inhábiles) y `despacho/reloj.py` (fecha
   operativa) son comunes. Las tablas se crean con SQL versionado en
   `despacho/sql/empresa/NNNN_*.sql`, aplicado empresa por empresa. Todo servicio que escribe en una empresa usa
   `despacho.bitacora.transaccion_empresa` (toma primero el candado de la bitácora), nunca `@transaction.atomic`.

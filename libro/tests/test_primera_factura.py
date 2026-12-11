@@ -493,7 +493,7 @@ class PrimeraFactura(Nucleo, TestCase):
 
     def test_cuentas_de_funcion_en_pantalla_las_define_el_contador(self):
         r = self.con.get(f"{A}/cuentas/")
-        self.assertContains(r, "Cuentas de función · preparación automática de propuestas (7)")
+        self.assertContains(r, "Cuentas de función · preparación automática de propuestas (11)")
         self.assertContains(r, "Ventas con IVA 16 %")
         self.assertContains(r, '<span class="mono">209-01-000</span> IVA trasladado no cobrado')
         self.cargar(FIXTURE.read_bytes())

@@ -63,6 +63,10 @@ PRIVILEGIOS = {
     "aclaracion": "SELECT, INSERT, UPDATE",            # UPDATE sólo responde una vez
     "lote_preparacion": "SELECT, INSERT",
     "revision_tiempo": "SELECT, INSERT",
+    # F03A · cartera: parámetros con vigencia, marcas del eje comercial y comparaciones externas. El saldo no se toca aquí.
+    "parametro": "SELECT, INSERT, UPDATE",
+    "cartera_marca": "SELECT, INSERT, UPDATE",         # UPDATE sólo retira la marca (lo vigila su disparador)
+    "comparacion_externa": "SELECT, INSERT",
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).

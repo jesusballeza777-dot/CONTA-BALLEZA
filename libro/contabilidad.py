@@ -30,8 +30,8 @@ from despacho.models import Empresa
 from despacho.permisos import puede, rol_vigente
 
 from .catalogo import ErrorCatalogo, normalizar_codigo, rubro_efectivo
-from .models import (Cuenta, DocumentoCartera, EventoEconomico, FuenteArchivo, LayoutVersion, Moneda, Poliza, PolizaLinea,
-                     Propuesta, Sucursal, Tercero, TerceroRol)
+from .models import (Aplicacion, Cuenta, CuentaFuncion, DocumentoCartera, EventoEconomico, FuenteArchivo, LayoutVersion, Moneda, Poliza,
+                     PolizaLinea, Propuesta, Sucursal, Tercero, TerceroRol)
 
 CENT = Decimal("0.01")
 CERO = Decimal("0.00")
@@ -45,6 +45,12 @@ RESERVADOS = ("ajuste", "valuacion", "cierre")          # C12 · los valida el c
 FECHA_AL_CIERRE = ("valuacion", "cierre")               # C04 · regla de fecha del tipo: último día del periodo
 TC_FUENTES = ("FIX", "banco", "pactado")                # RQ-35
 PROPUESTAS_VIVAS = ("preparada", "en_revision", "devuelta")
+# F03A · Documento de cartera → (rol de la subcuenta de control, lado en que nace, lado en que se aplica, signo del saldo en el mayor).
+TIPOS_DOCUMENTO = {"CXC": ("cliente", "debe", "haber", 1), "CXP": ("proveedor", "haber", "debe", -1),
+                   "ANT_C": ("anticipo_cliente", "haber", "debe", -1)}
+CLASES_APLICACION = {"CXC": ("cobro", "nota", "anticipo"), "CXP": ("pago", "nota"), "ANT_C": ("anticipo",)}
+# Función contable donde vive el IVA pendiente de cada tipo de documento y lado en que sale al aplicar (DEC-41).
+IVA_PENDIENTE = {"CXC": ("iva.trasladado.no_cobrado", "debe"), "CXP": ("iva.acreditable.pendiente", "haber")}
 # Un importe se escribe con punto decimal; la coma sólo se admite como separador de miles bien puesto (1,500.50).
 NUMERO_RE = re.compile(r"^[+-]?([0-9]{1,3}(,[0-9]{3})+|[0-9]+)(\.[0-9]+)?$|^[+-]?\.[0-9]+$")       # sólo dígitos 0-9
 TOPE = Decimal("100000000000000")                       # 10^14: cabe holgado en NUMERIC(18,2) y NUMERIC(18,6)
@@ -169,16 +175,41 @@ def canonica(p):
             "tipo_cambio": _canon_importe(l.get("tipo_cambio")),
             "tc_fuente": _canon_texto(l.get("tc_fuente")) or None,
         } for l in (p.get("lineas") or [])],
-        "altas": [{
+        "altas": [_con_opcionales({
             "tipo": _canon_texto(a.get("tipo")), "folio": _canon_texto(a.get("folio")), "tercero_id": a.get("tercero_id"),
             "cuenta": _canon_texto(a.get("cuenta")), "total": _canon_importe(a.get("total")),
             "moneda": _canon_texto(a.get("moneda")) or "MXN", "uuid_cfdi": _canon_texto(a.get("uuid_cfdi")),
-        } for a in (p.get("altas") or [])],
-        "aplicaciones": [{
+        }, a, ("insoluto", "iva", "iva_pendiente"), ("vence", "metodo", "fecha")) for a in (p.get("altas") or [])],
+        "aplicaciones": [_con_opcionales({
             "documento_id": a.get("documento_id"), "importe": _canon_importe(a.get("importe")),
             "tercero_id": a.get("tercero_id"), "mov_id": _canon_texto(a.get("mov_id")),
-        } for a in (p.get("aplicaciones") or [])],
+        }, a, ("iva",), ("clase", "uuid_cfdi")) for a in (p.get("aplicaciones") or [])],
     }
+
+
+def _con_opcionales(base, origen, importes, textos):
+    """Campos de F03A (IVA, vencimiento, clase…): entran a la huella sólo si vienen, para no cambiar las huellas ya publicadas."""
+    for k in importes:
+        if origen.get(k) not in (None, ""):
+            base[k] = _canon_importe(origen.get(k))
+    for k in textos:
+        if origen.get(k) not in (None, ""):
+            v = origen.get(k)
+            base[k] = v.isoformat() if isinstance(v, date) else _canon_texto(v)
+    return base
+
+
+def iva_de_aplicacion(total, iva, insoluto, iva_pendiente, importe):
+    """IVA que traslada (o acredita) una aplicación (DEC-41, RQ-41).
+
+    Proporcional al importe sobre el total del documento; la aplicación que liquida el documento traslada el
+    IVA remanente (nunca se recalcula por división) y ninguna excede lo que falta por trasladar.
+    """
+    if iva_pendiente <= 0 or importe <= 0 or total <= 0:
+        return CERO
+    if importe >= insoluto:
+        return iva_pendiente
+    return min((importe * iva / total).quantize(CENT, ROUND_HALF_UP), iva_pendiente)
 
 
 def huella_propuesta(p):
@@ -339,7 +370,7 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         ref = ev["referencia"] or previo.referencia or ev["origen"]
         if ev["tipo"] == "PROVISION":
             raise Rechazo("C05", f"{ref} ya tiene provisión: {previo.poliza.folio}.", "Abre esa póliza; no se contabiliza dos veces.")
-        raise Rechazo("C05", f"{ref} ya está contabilizado ({ev['tipo'].lower()}): {previo.poliza.folio}.",
+        raise Rechazo("C05", f"{ref} ya está contabilizado ({ev['tipo'].lower().replace('_', ' ')}): {previo.poliza.folio}.",
                       "Abre esa póliza; no se contabiliza dos veces.")
     ajena = (Propuesta.objects.filter(evento_tipo=ev["tipo"], evento_origen=ev["origen"], estado__in=PROPUESTAS_VIVAS)
              .exclude(clave_idem=clave).first())
@@ -354,17 +385,22 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     # ── C06 · cuentas vigentes, afectables y con rubro (o pendiente de mapeo permitido) ──────────────────
     crudas = p.get("lineas") or []
     codigos = []
+
+    def _lo_que_falta():
+        # M06 · «Sin regla: no se puede validar sin cuenta». Si es una propuesta preparada a la que le falta algo, se dice
+        # qué le falta (el renglón por clasificar, la factura que espera una nota) en lugar de «cuenta vacía» o «sin líneas».
+        falta = Propuesta.objects.filter(clave_idem=clave).exclude(estado="obsoleta").exclude(pendiente="").order_by("-version").first()
+        if falta is not None:
+            raise Rechazo("C12", f"A la propuesta de {falta.referencia} le falta: {falta.pendiente}",
+                          "Completa lo que falta; la propuesta se prepara de nuevo y entonces se valida.")
+    if not crudas:
+        _lo_que_falta()
     for l in crudas:
         try:
             codigos.append(normalizar_codigo(l.get("cuenta")))
         except ErrorCatalogo:
             if not l.get("cuenta"):
-                # M06 · «Sin regla: no se puede validar sin cuenta». Si es una propuesta preparada a la que le falta algo,
-                # se dice qué le falta (el renglón por clasificar) en lugar de «cuenta vacía».
-                falta = Propuesta.objects.filter(clave_idem=clave).exclude(estado="obsoleta").exclude(pendiente="").order_by("-version").first()
-                if falta is not None:
-                    raise Rechazo("C12", f"A la propuesta de {falta.referencia} le falta: {falta.pendiente}",
-                                  "Completa lo que falta; la propuesta se prepara de nuevo y entonces se valida.")
+                _lo_que_falta()
             raise Rechazo("C06", f"La cuenta {l.get('cuenta') or '(vacía)'} no existe o es acumulativa.", "Elige una cuenta afectable con F3.")
     cuentas = {c.codigo: c for c in Cuenta.objects.filter(codigo__in=codigos)}
     de_tercero = {tr.subcuenta_id: tr for tr in TerceroRol.objects.filter(subcuenta_id__in=codigos).select_related("tercero")}
@@ -486,6 +522,7 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     if tipo in RESERVADOS and not puede(rol, "contabilizar_reservada"):
         raise Rechazo("C12", f"La póliza de {NOMBRES_TIPO[tipo].lower()} está reservada al contador.", "Pide al contador que la valide.")
     revierte = _validar_contrapartida(p.get("revierte_a"), lineas, rol, fecha)
+    cartera_revertida = _cartera_de_la_contrapartida(revierte)
     if not str(p.get("concepto") or "").strip():
         raise Rechazo("C12", "Falta el concepto de la póliza.", "Describe la operación.")
 
@@ -510,14 +547,23 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         c.execute("INSERT INTO evento_economico (tipo, origen, version, referencia, poliza_id) VALUES (%s, %s, %s, %s, %s)",
                   [ev["tipo"], ev["origen"], ev["version"], ev["referencia"], poliza_id])
         for a in altas:
-            c.execute("INSERT INTO documento_cartera (tipo, folio, uuid_cfdi, tercero_id, cuenta, moneda, total, insoluto, fecha, poliza_id) "
-                      "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                      [a["tipo"], a["folio"], a["uuid_cfdi"], a["tercero_id"], a["cuenta"], a["moneda"], a["total"], a["total"], fecha, poliza_id])
+            c.execute("INSERT INTO documento_cartera (tipo, folio, uuid_cfdi, tercero_id, cuenta, moneda, total, insoluto, fecha, poliza_id, "
+                      "iva, iva_pendiente, vence, metodo) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                      [a["tipo"], a["folio"], a["uuid_cfdi"], a["tercero_id"], a["cuenta"], a["moneda"], a["total"], a["insoluto"],
+                       a["fecha"] or fecha, poliza_id, a["iva"], a["iva_pendiente"], a["vence"], a["metodo"]])
         for a in aplicaciones:
-            c.execute("UPDATE documento_cartera SET insoluto = insoluto - %s WHERE id = %s", [a["importe"], a["documento_id"]])
-            c.execute("INSERT INTO aplicacion (documento_id, poliza_id, importe, mov_id, layout_version, fecha_efecto) "
-                      "VALUES (%s, %s, %s, %s, %s, %s)",
-                      [a["documento_id"], poliza_id, a["importe"], a["mov_id"], a.get("layout_version"), fecha])
+            c.execute("UPDATE documento_cartera SET insoluto = insoluto - %s, iva_pendiente = iva_pendiente - %s WHERE id = %s",
+                      [a["importe"], a["iva"], a["documento_id"]])
+            c.execute("INSERT INTO aplicacion (documento_id, poliza_id, importe, iva_trasladado, mov_id, layout_version, fecha_efecto, clase, uuid_cfdi) "
+                      "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                      [a["documento_id"], poliza_id, a["importe"], a["iva"], a["mov_id"], a.get("layout_version"), fecha, a["clase"], a["uuid_cfdi"]])
+        # Contrapartida de una póliza con cartera: devuelve el saldo de lo que aplicó y deja en cero lo que dio de alta.
+        for r in cartera_revertida:
+            c.execute("UPDATE documento_cartera SET insoluto = insoluto - %s, iva_pendiente = iva_pendiente - %s WHERE id = %s",
+                      [r["importe"], r["iva"], r["documento_id"]])
+            c.execute("INSERT INTO aplicacion (documento_id, poliza_id, importe, iva_trasladado, fecha_efecto, clase, revierte_a) "
+                      "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                      [r["documento_id"], poliza_id, r["importe"], r["iva"], fecha, r["clase"], r["revierte_a"]])
         for l in lineas:
             c.execute("INSERT INTO saldo_cuenta (periodo, cuenta, apertura, debe, haber) VALUES (%s, %s, %s, %s, %s) "
                       "ON CONFLICT (periodo, cuenta, apertura) DO UPDATE SET debe = saldo_cuenta.debe + EXCLUDED.debe, "
@@ -526,6 +572,8 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
             # La propuesta queda validada en la misma transacción que su póliza: nunca una sin la otra.
             c.execute("UPDATE propuesta SET estado = 'validada', poliza_id = %s, decidida_por = %s, decidida_en = clock_timestamp(), error = '' "
                       "WHERE id = %s", [poliza_id, ctx.nombre_usuario, preparada.id])
+        # RQ-19 · en cada validación: Σ saldos por documento = subcuenta de control del tercero. Si no, nada se publica.
+        _verificar_control_de_cartera(c, lineas, altas, aplicaciones, cartera_revertida)
         # El disparador diferido de cuadre se ejecuta aquí, dentro de la transacción del servicio.
         c.execute("SET CONSTRAINTS ALL IMMEDIATE")
         c.execute("SET CONSTRAINTS ALL DEFERRED")
@@ -549,8 +597,9 @@ def _validar_altas(crudas, lineas, cuentas):
     altas = []
     for a in crudas:
         tipo, folio = a.get("tipo"), str(a.get("folio") or "").strip()
-        if tipo not in ("CXC", "CXP") or not folio:
+        if tipo not in TIPOS_DOCUMENTO or not folio:
             raise Rechazo("C10", "Documento de cartera mal definido: falta el folio o el tipo (CXC o CXP).", "Regenera la propuesta.")
+        rol_doc, lado_alta = TIPOS_DOCUMENTO[tipo][:2]
         total = _importe(a.get("total"), f"el total del documento {folio}", codigo="C10")
         tercero = Tercero.objects.filter(pk=a.get("tercero_id")).first()
         try:
@@ -558,20 +607,46 @@ def _validar_altas(crudas, lineas, cuentas):
         except ErrorCatalogo:
             cuenta = None
         tr = TerceroRol.objects.filter(subcuenta_id=cuenta).first() if cuenta else None
-        if tercero is None or tr is None or tr.tercero_id != tercero.id or tr.rol != ("cliente" if tipo == "CXC" else "proveedor"):
+        if tercero is None or tr is None or tr.tercero_id != tercero.id or tr.rol != rol_doc:
             raise Rechazo("C10", f"El documento {folio} no está ligado a la subcuenta de su tercero.",
                           "Da de alta al tercero con su rol y usa su subcuenta.")
         if total <= 0:
             raise Rechazo("C10", f"El documento {folio} debe tener un total mayor que cero.", "Regenera la propuesta.")
         if DocumentoCartera.objects.filter(tipo=tipo, tercero_id=tercero.id, folio=folio).exists():
             raise Rechazo("C10", f"El documento {folio} ya existe en la cartera de {tercero.nombre}.", "Abre el documento existente.")
-        movido = _movido(lineas, cuenta, folio, "debe" if tipo == "CXC" else "haber")
-        if movido != total:
-            raise Rechazo("C10", f"El documento {folio} por {fm(total)} no coincide con su línea en {cuenta}: {fm(movido)}.",
+        # F03A · un documento puede nacer con saldo menor a su total (apertura con parcialidades ya cobradas).
+        insoluto = total if a.get("insoluto") in (None, "") else _importe(a.get("insoluto"), f"el saldo del documento {folio}", codigo="C10")
+        if insoluto <= 0 or insoluto > total:
+            raise Rechazo("C10", f"El saldo con que nace {folio} ({fm(insoluto)}) debe ser mayor que cero y no exceder su total ({fm(total)}).",
+                          "Regenera la propuesta.")
+        movido = _movido(lineas, cuenta, folio, lado_alta)
+        if movido != insoluto:
+            raise Rechazo("C10", f"El documento {folio} por {fm(insoluto)} no coincide con su línea en {cuenta}: {fm(movido)}.",
                           "El total del documento debe ser el importe de su línea en la cuenta de control.")
-        altas.append(dict(tipo=tipo, folio=folio, tercero_id=tercero.id, cuenta=cuenta, total=total,
-                          moneda=str(a.get("moneda") or "MXN").upper(), uuid_cfdi=a.get("uuid_cfdi") or None))
+        iva = CERO if a.get("iva") in (None, "") else _importe(a.get("iva"), f"el IVA del documento {folio}", codigo="C10")
+        iva_pendiente = (iva if insoluto == total else None) if a.get("iva_pendiente") in (None, "") else _importe(
+            a.get("iva_pendiente"), f"el IVA pendiente del documento {folio}", codigo="C10")
+        if iva < 0 or iva > total or iva_pendiente is None or iva_pendiente < 0 or iva_pendiente > iva:
+            raise Rechazo("C10", f"El IVA del documento {folio} no es válido: debe estar entre cero y su total, y el pendiente no excede al IVA (RQ-41).",
+                          "Regenera la propuesta.")
+        metodo = str(a.get("metodo") or "").upper() or None
+        if metodo not in (None, "PUE", "PPD"):
+            raise Rechazo("C10", f"El método de pago de {folio} debe ser PUE o PPD.", "Regenera la propuesta.")
+        altas.append(dict(tipo=tipo, folio=folio, tercero_id=tercero.id, cuenta=cuenta, total=total, insoluto=insoluto, iva=iva,
+                          iva_pendiente=iva_pendiente, vence=_fecha_opcional(a.get("vence"), folio), fecha=_fecha_opcional(a.get("fecha"), folio),
+                          metodo=metodo, moneda=str(a.get("moneda") or "MXN").upper(), uuid_cfdi=a.get("uuid_cfdi") or None))
     return altas
+
+
+def _fecha_opcional(valor, folio):
+    if valor in (None, ""):
+        return None
+    if isinstance(valor, date):
+        return valor
+    try:
+        return date.fromisoformat(str(valor))
+    except ValueError:
+        raise Rechazo("C10", f"La fecha «{valor}» del documento {folio} no es válida.", "Regenera la propuesta.")
 
 
 def _validar_aplicaciones(crudas, lineas):
@@ -581,8 +656,10 @@ def _validar_aplicaciones(crudas, lineas):
         importe = _importe(a.get("importe"), "el importe aplicado", codigo="C10")
         if importe <= 0 or a.get("documento_id") is None:
             raise Rechazo("C10", "Aplicación mal definida: falta el documento o el importe.", "Regenera la propuesta.")
+        iva = None if a.get("iva") in (None, "") else _importe(a.get("iva"), "el IVA de la aplicación", codigo="C10")
         aplicaciones.append(dict(documento_id=int(a["documento_id"]), importe=importe, tercero_id=a.get("tercero_id"),
-                                 mov_id=(str(a["mov_id"]).strip() or None) if a.get("mov_id") is not None else None))
+                                 mov_id=(str(a["mov_id"]).strip() or None) if a.get("mov_id") is not None else None,
+                                 clase=str(a.get("clase") or "").strip() or None, iva=iva, uuid_cfdi=a.get("uuid_cfdi") or None))
     # Bloqueo en orden estable: dos operadores sobre las mismas partidas nunca se traban entre sí.
     documentos = {}
     for doc_id in sorted({a["documento_id"] for a in aplicaciones}):
@@ -600,11 +677,109 @@ def _validar_aplicaciones(crudas, lineas):
             raise Rechazo("C10", f"Saldo {fm(d.insoluto - pedido[d.id] + a['importe'])} < {fm(a['importe'])}; partida {d.folio}.",
                           "El excedente se identifica como anticipo o saldo a favor, con soporte.")
     for d in documentos.values():
-        lado = "haber" if d.tipo == "CXC" else "debe"
+        lado = TIPOS_DOCUMENTO[d.tipo][2]
         if _movido(lineas, d.cuenta_id, d.folio, lado) != pedido[d.id]:
             raise Rechazo("C10", f"La aplicación a {d.folio} por {fm(pedido[d.id])} no coincide con su línea en {d.cuenta_id}.",
                           "El importe aplicado debe ser el de la línea de la cuenta de control.")
+    _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas)
     return aplicaciones
+
+
+def _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas):
+    """F03A.3 · Cada aplicación lleva su clase y su IVA: proporcional, y el remanente en la que liquida (DEC-41, RQ-41)."""
+    saldo = {d.id: d.insoluto for d in documentos.values()}
+    pendiente = {d.id: d.iva_pendiente for d in documentos.values()}
+    por_tipo = {}
+    for a in aplicaciones:
+        d = documentos[a["documento_id"]]
+        clases = CLASES_APLICACION[d.tipo]
+        a["clase"] = a["clase"] or clases[0]
+        if a["clase"] not in clases:
+            raise Rechazo("C10", f"Una aplicación de clase «{a['clase']}» no corresponde a {d.folio}.", "Regenera la propuesta.")
+        esperado = iva_de_aplicacion(d.total, d.iva, saldo[d.id], pendiente[d.id], a["importe"])
+        if a["iva"] is None:
+            a["iva"] = esperado
+        elif a["clase"] in ("cobro", "pago"):
+            if a["iva"] != esperado:
+                raise Rechazo("C10", f"IVA de la aplicación a {d.folio}: corresponde {fm(esperado)}, no {fm(a['iva'])} (DEC-41).",
+                              "El IVA es proporcional al importe; la aplicación que liquida el documento traslada el remanente.")
+        else:
+            # Nota de crédito o anticipo aplicado: manda el IVA de su CFDI (RQ-41), sin exceder lo que falta del documento.
+            if a["iva"] > pendiente[d.id]:
+                raise Rechazo("C10", f"El IVA de la aplicación a {d.folio} ({fm(a['iva'])}) excede el IVA pendiente del documento "
+                                     f"({fm(pendiente[d.id])}) (RQ-41).", "Aclara con el contador: parte del IVA ya se trasladó.")
+            if a["importe"] == saldo[d.id] and a["iva"] != pendiente[d.id]:
+                raise Rechazo("C10", f"La aplicación liquida {d.folio}: debe llevar el IVA remanente, {fm(pendiente[d.id])} (DEC-41).",
+                              "Regenera la propuesta.")
+        saldo[d.id] -= a["importe"]
+        pendiente[d.id] -= a["iva"]
+        if d.tipo in IVA_PENDIENTE:
+            por_tipo[d.tipo] = por_tipo.get(d.tipo, CERO) + a["iva"]
+    # El IVA que sale del submayor sale también del mayor: misma cifra en la cuenta de IVA pendiente.
+    for tipo, total_iva in por_tipo.items():
+        if total_iva == 0:
+            continue
+        funcion, lado = IVA_PENDIENTE[tipo]
+        f = CuentaFuncion.objects.filter(funcion=funcion).first()
+        if f is None:
+            continue
+        movido = sum((l[lado] for l in lineas if l["cuenta"] == f.cuenta_id), CERO)
+        if movido != total_iva:
+            raise Rechazo("C10", f"El IVA de las aplicaciones ({fm(total_iva)}) no coincide con el movimiento en {f.cuenta_id}: {fm(movido)} (DEC-41).",
+                          "La póliza debe mover de la cuenta de IVA pendiente exactamente el IVA de sus aplicaciones.")
+    # V-29 · RQ-28: la aplicación de un anticipo nunca va a devoluciones y descuentos (reduciría el ingreso dos veces).
+    if any(a["clase"] == "anticipo" for a in aplicaciones):
+        dev = CuentaFuncion.objects.filter(funcion="venta.devolucion").first()
+        if dev is not None and any(l["cuenta"][:3] == dev.cuenta_id[:3] for l in lineas):
+            raise Rechazo("C10", f"La aplicación de un anticipo no se registra contra devoluciones y descuentos ({dev.cuenta_id[:3]}): "
+                                 "reduciría el ingreso dos veces (V-29).",
+                          "Usa Anticipos de clientes y el IVA trasladado no cobrado, como en el CFDI de egreso de aplicación.")
+
+
+def _cartera_de_la_contrapartida(original):
+    """Efectos de cartera de una contrapartida: devuelve el saldo de las aplicaciones de la póliza original y deja en
+    cero los documentos que esa póliza dio de alta (si nadie los ha aplicado). Todo con la fecha de la contrapartida."""
+    if original is None:
+        return []
+    efectos = []
+    apls = list(Aplicacion.objects.filter(poliza=original).exclude(clase="reversion").order_by("id"))
+    altas = list(DocumentoCartera.objects.filter(poliza=original).order_by("id"))
+    docs = {d.id: d for d in DocumentoCartera.objects.select_for_update().filter(
+        pk__in=sorted({a.documento_id for a in apls} | {d.id for d in altas})).order_by("id")}
+    for a in apls:
+        d = docs[a.documento_id]
+        if Aplicacion.objects.filter(revierte_a=a).exists():
+            continue
+        if a.clase == "cancelacion" or d.insoluto + a.importe > d.total:
+            raise Rechazo("C10", f"La aplicación de {original.folio} a {d.folio} ya no se puede devolver: el documento cambió después.",
+                          "Revisa el estado de cuenta del tercero y corrige con una póliza del contador.")
+        efectos.append(dict(documento_id=d.id, folio=d.folio, importe=-a.importe, iva=-a.iva_trasladado, clase="reversion", revierte_a=a.id))
+        d.insoluto += a.importe
+    for d in altas:
+        vivas = Aplicacion.objects.filter(documento=d).exclude(clase="reversion").exclude(reversiones__isnull=False).exclude(poliza=original)
+        if d.insoluto != d.total or vivas.exists():
+            raise Rechazo("C10", f"{d.folio} tiene aplicaciones vigentes (saldo {fm(d.insoluto)} de {fm(d.total)}): "
+                                 f"{original.folio} no se revierte mientras existan.",
+                          "Revierte primero sus cobros, pagos, notas o anticipos aplicados.")
+        efectos.append(dict(documento_id=d.id, folio=d.folio, importe=d.insoluto, iva=d.iva_pendiente, clase="cancelacion", revierte_a=None))
+    return efectos
+
+
+def _verificar_control_de_cartera(c, lineas, altas, aplicaciones, revertidas):
+    """RQ-19 · Σ saldos por documento = subcuenta de control por tercero, en la misma transacción que la póliza."""
+    cuentas = sorted({l["cuenta"] for l in lineas})
+    roles = {tr.subcuenta_id: tr.rol for tr in TerceroRol.objects.filter(subcuenta_id__in=cuentas)}
+    signo = {rol: s for rol, _, _, s in TIPOS_DOCUMENTO.values()}
+    for cuenta in cuentas:
+        if roles.get(cuenta) not in signo:
+            continue
+        c.execute("SELECT coalesce(sum(debe - haber), 0) FROM saldo_cuenta WHERE cuenta = %s", [cuenta])
+        mayor = c.fetchone()[0] * signo[roles[cuenta]]
+        c.execute("SELECT coalesce(sum(insoluto), 0), count(*) FROM documento_cartera WHERE cuenta = %s", [cuenta])
+        documentos, n = c.fetchone()
+        if mayor != documentos:
+            raise Rechazo("C10", f"La subcuenta {cuenta} quedaría en {fm(mayor)} y sus documentos suman {fm(documentos)} (RQ-19).",
+                          "Cada movimiento en la subcuenta de un tercero nace con un documento o se aplica contra uno.")
 
 
 # ── C11 ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -648,9 +823,6 @@ def _validar_contrapartida(revierte_a, lineas, rol, fecha):
     if fecha < original.fecha_economica:
         raise Rechazo("C04", f"La contrapartida de {original.folio} no puede fecharse antes que ella ({original.fecha_economica:%d/%m/%Y}).",
                       "Corrige la fecha.")
-    if original.documentos.exists() or original.aplicaciones.exists():
-        raise Rechazo("C10", f"{original.folio} tiene efectos en cartera: su contrapartida llega con la fase de cartera (F03A).",
-                      "Por ahora corrige con una póliza de ajuste del contador.")
     # Espejo completo: cuenta, lados invertidos, moneda, importe original y tipo de cambio (misma valuación que la original).
     espejo = sorted(_espejo(l.cuenta_id, l.haber, l.debe, l.moneda, l.importe_original, l.tipo_cambio)
                     for l in PolizaLinea.objects.filter(poliza=original))

@@ -327,6 +327,11 @@ class DocumentoCartera(models.Model):
     insoluto = models.DecimalField(max_digits=18, decimal_places=2)
     fecha = models.DateField()
     poliza = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, related_name="documentos")
+    # F03A · ejes comercial y fiscal (A45): vencimiento, IVA del documento y lo que falta por trasladar o acreditar.
+    iva = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    iva_pendiente = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    vence = models.DateField(null=True)
+    metodo = models.TextField(null=True)           # PUE | PPD
 
     class Meta:
         managed = False
@@ -370,11 +375,71 @@ class Aplicacion(models.Model):
     mov_id = models.TextField(null=True)
     layout_version = models.IntegerField(null=True)
     fecha_efecto = models.DateField()
+    clase = models.TextField(default="cobro")      # cobro | pago | nota | anticipo | cancelacion | reversion
+    revierte_a = models.ForeignKey("self", on_delete=models.DO_NOTHING, null=True, related_name="reversiones", db_column="revierte_a")
+    uuid_cfdi = models.UUIDField(null=True)
 
     class Meta:
         managed = False
         db_table = "aplicacion"
         ordering = ["id"]
+
+
+class Parametro(models.Model):
+    """Plazo o política con fuente y vigencia (regla 9). Se lee por fecha; nunca vive en el código."""
+    pk = models.CompositePrimaryKey("clave", "vigente_desde")
+    clave = models.TextField()
+    valor = models.TextField()
+    fuente = models.TextField()
+    vigente_desde = models.DateField()
+    vigente_hasta = models.DateField(null=True)
+    definido_por = models.TextField()
+    definido_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "parametro"
+        ordering = ["clave", "-vigente_desde"]
+
+
+class CarteraMarca(models.Model):
+    """Eje comercial: un documento «en disputa», con motivo y autor. No toca el saldo."""
+    documento = models.ForeignKey(DocumentoCartera, on_delete=models.DO_NOTHING, related_name="marcas")
+    marca = models.TextField(default="disputa")
+    motivo = models.TextField()
+    puesta_por = models.TextField()
+    puesta_en = models.DateTimeField()
+    retirada_por = models.TextField(null=True)
+    retirada_en = models.DateTimeField(null=True)
+    retiro_motivo = models.TextField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "cartera_marca"
+        ordering = ["-id"]
+
+
+class ComparacionExterna(models.Model):
+    """F03A.5 · Resultado de comparar la cartera contra la relación del cliente o de su agente, por UUID."""
+    tipo = models.TextField()
+    tercero = models.ForeignKey(Tercero, on_delete=models.DO_NOTHING, null=True, related_name="comparaciones")
+    corte = models.DateField()
+    fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING)
+    renglones = models.IntegerField()
+    coinciden = models.IntegerField()
+    diferentes = models.IntegerField()
+    solo_despacho = models.IntegerField()
+    solo_externo = models.IntegerField()
+    saldo_despacho = models.DecimalField(max_digits=18, decimal_places=2)
+    saldo_externo = models.DecimalField(max_digits=18, decimal_places=2)
+    detalle = models.JSONField(default=list)
+    hecha_por = models.TextField()
+    hecha_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "comparacion_externa"
+        ordering = ["-id"]
 
 
 # ════════════════════════════════════════════════════════════════════ F01V · documento fiscal y propuesta

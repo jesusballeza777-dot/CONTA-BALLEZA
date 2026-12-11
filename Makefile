@@ -1,5 +1,5 @@
 PY ?= python3
-.PHONY: setup migrate test demo-f00 demo-f01 demo-f01v demo-f02 demo-f03 run
+.PHONY: setup migrate test demo-f00 demo-f01 demo-f01v demo-f02 demo-f03 demo-f03a run
 
 setup:
 	$(PY) -m pip install -r requirements.txt
@@ -32,6 +32,10 @@ demo-f02:
 demo-f03:
 	$(PY) manage.py migrate --verbosity 0
 	$(PY) manage.py demo_f03
+
+demo-f03a:
+	$(PY) manage.py migrate --verbosity 0
+	$(PY) manage.py demo_f03a
 
 run:
 	$(PY) manage.py runserver 127.0.0.1:8000

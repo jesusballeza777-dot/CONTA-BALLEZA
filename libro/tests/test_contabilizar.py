@@ -344,5 +344,9 @@ class Comprobaciones(Nucleo, TestCase):
 
     def test_el_tercero_sale_de_su_subcuenta(self):
         with self.ctx():
-            r = self.val(self.pol([linea(self.CXC, debe="100.00"), linea(VENTAS, haber="100.00")]))
+            alta = dict(tipo="CXC", folio="V-9", tercero_id=self.cli_id, cuenta=self.CXC, total="100.00")
+            r = self.val(self.pol([linea(self.CXC, debe="100.00", documento="V-9"), linea(VENTAS, haber="100.00")], altas=[alta]))
             self.assertEqual(PolizaLinea.objects.get(poliza_id=r.poliza_id, cuenta_id=self.CXC).tercero_id, self.cli_id)
+            # F03A · RQ-19: la subcuenta de un tercero no se mueve sin documento.
+            self.assertRechazo("C10", "La subcuenta 105-01-001 quedaría en 150.00 y sus documentos suman 100.00 (RQ-19).",
+                               self.pol([linea(self.CXC, debe="50.00"), linea(VENTAS, haber="50.00")]))

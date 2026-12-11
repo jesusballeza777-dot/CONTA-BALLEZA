@@ -159,3 +159,42 @@ class Competencia(Nucleo, TransactionTestCase):
         with contexto_empresa(self.a, self.contador, "contador", PER):
             self.assertEqual(DocumentoCartera.objects.get(pk=doc.id).insoluto, D("500.00"))
             self.assertEqual(Aplicacion.objects.count(), 1)
+
+    def test_f7_dos_operadores_aplican_8_000_a_una_factura_de_10_000(self):
+        """F7 · F03A: cada operador validó su movimiento contra el saldo completo; con la partida bloqueada gana uno y el
+        otro recibe C10 «Saldo 2,000.00 < 8,000.00». El IVA proporcional (DEC-41) y el control RQ-19 quedan íntegros."""
+        from libro import cartera
+        from libro.layout import confirmar_layout
+        with contexto_empresa(self.a, self.aux_a, "auxiliar", PER):
+            p = propuesta("diario", date(2026, 12, 5), "V-080 Refacciones del Centro (PPD)", ("PROVISION", "uuid-V-080", 1, "V-080"),
+                          [linea(self.CXC, debe="10000.00", documento="V-080"), linea("401-01-000", haber="8620.69"), linea("209-01-000", haber="1379.31")],
+                          evidencia="CFDI V-080",
+                          altas=[dict(tipo="CXC", folio="V-080", tercero_id=self.cli_id, cuenta=self.CXC, total="10000.00", iva="1379.31", metodo="PPD",
+                                      vence="2027-01-04")])
+            contabilizar(p, clave_idem=clave_idempotente(SNO, "PROVISION", "V-080"), huella_vista=huella_propuesta(p), rfc_ruta=SNO)
+            doc = DocumentoCartera.objects.get(folio="V-080")
+            cobros = {}
+            for mov in ("MB-0230", "MB-0231"):
+                confirmar_layout(mov, [(doc.id, D("8000.00"))], "Layout del cliente")
+                cobros[mov] = cartera.propuesta_de_aplicacion(mov, date(2026, 12, 8), BANCO, [(doc, "8000.00")])
+            self.assertEqual(cobros["MB-0230"]["aplicaciones"][0]["iva"], "1103.45")
+        salida, barrera = {}, threading.Barrier(2)
+
+        def cobrar(mov):
+            def cuerpo():
+                barrera.wait(ESPERA)
+                return contabilizar(cobros[mov], clave_idem=clave_idempotente(SNO, "COBRO", mov, 1), huella_vista=huella_propuesta(cobros[mov]),
+                                    rfc_ruta=SNO)
+            return cuerpo
+        hilos = [self.hilo(mov, self.aux_a, "auxiliar", cobrar(mov), salida) for mov in cobros]
+        for t in hilos:
+            t.join(ESPERA)
+        self.assertEqual(sorted(type(r).__name__ for r in salida.values()), ["Rechazo", "Resultado"], salida)
+        rechazo = next(r for r in salida.values() if isinstance(r, Rechazo))
+        self.assertEqual((rechazo.codigo, rechazo.mensaje), ("C10", "Saldo 2,000.00 < 8,000.00; partida V-080."))
+        with contexto_empresa(self.a, self.contador, "contador", PER):
+            doc = DocumentoCartera.objects.get(folio="V-080")
+            (a,) = Aplicacion.objects.all()
+            self.assertEqual((doc.insoluto, doc.iva_pendiente, a.importe, a.iva_trasladado, a.clase), (D("2000.00"), D("275.86"), D("8000.00"), D("1103.45"), "cobro"))
+            self.assertEqual([c for c in cartera.verificar_control() if not c["coincide"]], [])
+            self.assertEqual(Poliza.objects.filter(tipo="ingreso").count(), 1, "El movimiento del segundo operador queda identificado, sin póliza")

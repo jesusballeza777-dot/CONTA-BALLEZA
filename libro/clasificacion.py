@@ -793,4 +793,4 @@ def tiempos_del_dia(dia=None, usuario=None):
 def documentos_sin_propuesta():
     """Documentos que deberían tener borrador y no lo tienen (los que entraron antes de F03 o cuya propuesta se detuvo)."""
     con = Propuesta.objects.exclude(estado="obsoleta").values_list("documento_id", flat=True)
-    return DocumentoFiscal.objects.filter(tipo="I", estado_sat="vigente").exclude(pk__in=con).select_related("tercero")
+    return DocumentoFiscal.objects.filter(tipo__in=("I", "E"), estado_sat="vigente").exclude(pk__in=con).select_related("tercero")

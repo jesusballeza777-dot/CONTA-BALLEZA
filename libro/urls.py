@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_documentos as d, views_nucleo as n
+from . import views, views_cartera as c, views_documentos as d, views_nucleo as n
 
 app_name = "libro"
 urlpatterns = [
@@ -35,6 +35,13 @@ urlpatterns = [
     # F01 · M03 terceros
     path("<str:periodo>/terceros/", n.terceros, name="terceros"),
     path("<str:periodo>/terceros/<int:tercero_id>/", n.tercero, name="tercero"),
+    # F03A · M21/M22 cartera: antigüedad, estado de cuenta a una fecha (B-22), comparación externa y marcas
+    path("<str:periodo>/cartera/documento/<int:documento_id>/disputa/", c.disputa, name="cartera_disputa"),
+    path("<str:periodo>/cartera/<str:clave>/", c.cartera_general, name="cartera"),
+    path("<str:periodo>/cartera/<str:clave>/comparar/", c.comparar, name="cartera_comparar"),
+    path("<str:periodo>/cartera/<str:clave>/parametro/", c.definir_parametro, name="cartera_parametro"),
+    path("<str:periodo>/cartera/<str:clave>/<int:tercero_id>/", c.estado_de_cuenta, name="estado_de_cuenta"),
+    path("<str:periodo>/cartera/<str:clave>/<int:tercero_id>/exportar.csv", c.exportar_estado_de_cuenta, name="exportar_estado_de_cuenta"),
     # F01 · M05 diario
     path("<str:periodo>/polizas/", n.polizas, name="polizas"),
     path("<str:periodo>/polizas/nueva/", n.poliza_nueva, name="poliza_nueva"),

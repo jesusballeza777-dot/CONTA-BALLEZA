@@ -23,7 +23,7 @@ from despacho import calendario, reloj
 from despacho.bitacora import registrar
 from despacho.permisos import puede, requiere
 
-from . import cancelaciones, clasificacion, cobertura, confianza, consultas, ingesta, lotes, metadatos, preparacion, relaciones
+from . import cancelaciones, cartera, clasificacion, cobertura, confianza, consultas, ingesta, lotes, metadatos, preparacion, relaciones
 from . import terceros as svc_terceros
 from .cfdi import IMPUESTOS, MAX_XML, TIPOS
 from .contabilidad import NOMBRES_TIPO, Rechazo, contabilizar
@@ -190,6 +190,7 @@ def factura(request, rfc, periodo, documento_id):
     return render(request, "libro/factura.html", _base(
         request, doc=doc, tasas=_tasas(doc), salientes=salientes, entrantes=entrantes, sustitutos=relaciones.sustitutos(doc),
         recargas=list(doc.recargas.all()), hallazgos=list(doc.hallazgos.select_related("poliza")),
+        cartera=cartera.del_comprobante(doc),
         meta=(CfdiMetadato.objects.filter(uuid=doc.uuid, sentido=doc.rol).select_related("carga", "carga__fuente").first()
               or CfdiMetadato.objects.filter(uuid=doc.uuid).select_related("carga", "carga__fuente").first()),
         detenidas=list(Propuesta.objects.filter(documento=doc, estado="obsoleta").order_by("-version")[:3]),
@@ -342,6 +343,7 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
         ficha = dict(
             prop=prop, doc=doc, p=p, lineas=lineas, cargos=cargos, abonos=abonos, diferencia=diferencia,
             efecto=consultas.efecto_esperado(p.get("lineas", [])), tasas=_tasas(doc) if doc else [],
+            cartera=cartera.efecto_en_cartera(p), evento=preparacion.EVENTOS.get(prop.evento_tipo, ""),
             tercero=tercero, por_confirmar=por_confirmar, tipo_nombre=NOMBRES_TIPO.get(p.get("tipo"), p.get("tipo")),
             validable=(prop.estado in VIVAS and not prop.pendiente and diferencia == 0 and bool(cargos)
                        and (prop.estado != "en_revision" or puede(ctx.rol, "responder_aclaracion"))),
@@ -454,6 +456,8 @@ def bandeja_validar(request, rfc, periodo):
                 clasificacion.refrescar_orden()
             else:
                 preparacion.refrescar_orden_de_ventas(vigente.regla_version)
+            # F03A · La factura o el anticipo recién validados ya tienen documento: sus notas y aplicaciones se preparan.
+            preparacion.actualizar_relacionados(vigente.documento)
     else:
         messages.info(request, f"{r.folio}: {vigente.referencia} ya estaba publicada; 0 efectos.")
     siguiente = _siguiente(periodo, f, request.contexto.rol, despues_de=vigente)

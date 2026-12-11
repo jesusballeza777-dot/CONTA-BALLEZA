@@ -131,6 +131,7 @@ CONTROL_TERCEROS = [
     ("cliente", "MXN", "105-01-000", "Clientes"),
     ("proveedor", "MXN", "201-01-000", "Proveedores"),
     ("socio", "MXN", "205-02-000", "Préstamo de socio"),
+    ("anticipo_cliente", "MXN", "206-01-000", "Anticipo de clientes"),      # F03A · RQ-28: el anticipo es un documento con saldo
 ]
 
 # ── Cuentas de función (F01V · M06): qué cuenta usa la preparación automática. Van a la tabla `cuenta_funcion`
@@ -144,6 +145,11 @@ FUNCIONES = [
     ("iva.acreditable.pendiente", "119-01-000"),
     ("isr.retenido", "216-04-000"),
     ("iva.retenido", "216-10-000"),
+    # F03A · cartera: nota de crédito (art. 7 LIVA), IVA al cobro y anticipos (biblia §8.6 y §9.4).
+    ("venta.devolucion", "402-01-000"),
+    ("iva.trasladado.cobrado", "208-01-000"),
+    ("iva.acreditable.pagado", "118-01-000"),
+    ("anticipo.banco", "102-01-001"),
 ]
 
 # ── Criterios del despacho (F03 · M20): a qué cuenta suele ir un concepto según su ClaveProdServ o el uso del CFDI.

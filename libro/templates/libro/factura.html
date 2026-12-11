@@ -23,6 +23,12 @@
 {% for p in detenidas %}<p class="small">Propuesta v{{ p.version }} detenida: {{ p.motivo }}</p>{% endfor %}
 {% for h in hallazgos %}<div class="box err"><b>Hallazgo {{ h.tipo }}.</b> {{ h.titulo }}. <a href="{% url 'libro:hallazgos' empresa.rfc ctx.periodo %}#h{{ h.id }}">Ver</a></div>{% endfor %}</div></div>
 
+{% if cartera %}<h2 id="cartera">Cartera · {{ cartera.doc.folio }}</h2>
+<p>{% if cartera.doc.tipo == "ANT_C" %}Anticipo por aplicar{% else %}Saldo{% endif %} <b class="mono" id="saldo_cartera">{{ cartera.saldo|dinero }}</b> de {{ cartera.doc.total|dinero }} · <span class="st {% if cartera.abierto %}rev{% else %}ok{% endif %}">{{ cartera.estado_financiero }}</span>{% if cartera.doc.vence %} · vence {{ cartera.doc.vence|date:"d/m/Y" }}{% endif %}{% if cartera.doc.iva %} · IVA pendiente {{ cartera.iva_pendiente|dinero }} de {{ cartera.doc.iva|dinero }}{% endif %}
+· <a href="{% url 'libro:estado_de_cuenta' empresa.rfc ctx.periodo cartera.clave cartera.doc.tercero_id %}#doc_{{ cartera.doc.id }}">Estado de cuenta de {{ cartera.doc.tercero.nombre }}</a></p>
+<table id="notas_relacionadas"><thead><tr><th>Aplicación</th><th>Fecha</th><th>Comprobante o movimiento</th><th>Póliza</th><th class="r">Importe</th><th class="r">IVA</th></tr></thead>
+{% for x in cartera.efectos %}<tr><td>{{ x.clase }}{% if x.numero %} · parcialidad {{ x.numero }}{% endif %}{% if x.revertida %} <span class="st blq">revertida</span>{% endif %}</td><td>{{ x.aplicacion.fecha_efecto|date:"d/m/Y" }}</td><td>{% if x.cfdi %}<a href="{% url 'libro:factura' empresa.rfc ctx.periodo x.cfdi.id %}">{{ x.cfdi.referencia }}</a>{% elif x.aplicacion.mov_id %}{{ x.aplicacion.mov_id }}{% else %}—{% endif %}</td><td><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo x.aplicacion.poliza_id %}">{{ x.aplicacion.poliza.folio }}</a></td><td class="r mono">{{ x.aplicacion.importe|dinero }}</td><td class="r mono">{{ x.aplicacion.iva_trasladado|dinero_nz }}</td></tr>
+{% empty %}<tr><td colspan="6">Sin cobros, pagos, notas ni anticipos aplicados.</td></tr>{% endfor %}</table>{% endif %}
 <h2>Relaciones</h2>
 <table id="relaciones"><thead><tr><th>Relación</th><th>Comprobante</th><th>Detalle</th><th>Estado</th></tr></thead>
 {% for r in salientes %}<tr><td>{{ r.tipo_nombre }} → {% if r.tipo == "pago" %}paga{% elif r.tipo == "nota" %}disminuye{% elif r.tipo == "sustitucion" %}sustituye a{% else %}se relaciona con{% endif %}</td>

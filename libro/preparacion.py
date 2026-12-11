@@ -10,10 +10,21 @@ Preparar no autoriza: una propuesta no mueve saldos. Sólo se publica cuando una
                                                            ISR retenido · IVA retenido            retenciones del CFDI
 
 La regla es la misma para PPD y PUE (DEC-38): el IVA pasa a «cobrado» o «pagado» al ligar el banco (F03A, F04).
+
+F03A · Además de la provisión, el CFDI puede ser (M24, M25 · A46):
+
+    Nota de crédito emitida (egreso, relación 01 o 03)      Anticipo de cliente (ingreso, clave 84111506)
+    Devoluciones y descuentos (402)      base               Bancos                              total
+    IVA trasladado no cobrado (209)      IVA                    Anticipos de clientes (206)     base
+        Clientes (subcuenta)             total                  IVA trasladado cobrado (208)    IVA
+
+    Egreso de aplicación de anticipo (forma de pago 30 o relación 07): Anticipos (206) + IVA no cobrado (209) / Clientes.
+    Nunca contra 402 (V-29). La nota de un proveedor reduce su documento y el gasto original en proporción.
 Los importes se toman del XML; las cuentas de impuestos y ventas, de la tabla `cuenta_funcion`; la cuenta de cada
 concepto de compra, del motor de clasificación (`clasificacion.py`). Si falta un dato la propuesta se prepara de
 todos modos y dice qué falta («lo que falta se ve»): no se puede validar hasta completarlo.
 """
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.utils import timezone
@@ -22,17 +33,27 @@ from despacho.bitacora import registrar, transaccion_empresa
 from despacho.contexto import actual, candado
 from despacho.permisos import puede
 
-from . import clasificacion
+from . import clasificacion, parametros, terceros
 from .catalogo import ErrorCatalogo, normalizar_codigo
 from .cfdi import IMPUESTOS
 from .contabilidad import clave_idempotente, fm, huella_propuesta, linea, propuesta
-from .models import Cuenta, CuentaFuncion, DocumentoCartera, DocumentoFiscal, LotePreparacion, Propuesta, TerceroRol
+from .models import Cuenta, CuentaFuncion, DocumentoCartera, DocumentoFiscal, LotePreparacion, PolizaLinea, Propuesta, TerceroRol
 from .plantillas import FUNCIONES
 
 CENT = Decimal("0.01")
 CERO = Decimal("0.00")
 REGLA_VENTA = "provisión de venta v1"
 REGLA_COMPRA = "provisión de compra v1"
+REGLA_NOTA = "nota de crédito v1"
+REGLA_ANTICIPO = "anticipo de cliente v1"
+REGLA_APLICACION = "aplicación de anticipo v1"
+# Tipo de evento económico que prepara cada CFDI. Un UUID produce a lo más un evento.
+EVENTOS = {"PROVISION": "provisión", "NOTA_CREDITO": "nota de crédito", "ANTICIPO": "anticipo de cliente",
+           "APLICACION_ANTICIPO": "aplicación de anticipo"}
+CLAVE_ANTICIPO = "84111506"        # ClaveProdServ del CFDI de anticipo (Anexo 20, guía de llenado: «Anticipo del bien o servicio»)
+FORMA_APLICACION = "30"            # FormaPago «Aplicación de anticipos»
+REL_NOTA = ("01", "03")            # TipoRelacion: nota de crédito, devolución de mercancía
+REL_ANTICIPO = "07"                # TipoRelacion: CFDI por aplicación de anticipo
 VIVAS = ("preparada", "en_revision", "devuelta")
 
 
@@ -55,7 +76,9 @@ def nombre_funcion(funcion):
     return {"venta.exento": "Ventas exentas de IVA", "venta.no_objeto": "Ventas no objeto de IVA",
             "iva.trasladado.no_cobrado": "IVA trasladado no cobrado", "iva.acreditable.pendiente": "IVA pendiente de pago",
             "isr.retenido": "ISR retenido por pagar", "iva.retenido": "IVA retenido por pagar",
-            "venta.isr_retenido": "ISR que retienen los clientes", "venta.iva_retenido": "IVA que retienen los clientes"}.get(funcion, funcion)
+            "venta.isr_retenido": "ISR que retienen los clientes", "venta.iva_retenido": "IVA que retienen los clientes",
+            "venta.devolucion": "Devoluciones y descuentos sobre ventas", "iva.trasladado.cobrado": "IVA trasladado cobrado",
+            "iva.acreditable.pagado": "IVA acreditable pagado", "anticipo.banco": "Banco donde se reciben los anticipos"}.get(funcion, funcion)
 
 
 def funciones():
@@ -203,10 +226,31 @@ def _provision_venta(doc):
     altas = []
     if cuenta_cliente:
         altas.append(dict(tipo="CXC", folio=folio, tercero_id=tercero_id, cuenta=cuenta_cliente, total=_dos(doc.total),
-                          moneda=doc.moneda, uuid_cfdi=str(doc.uuid)))
+                          moneda=doc.moneda, uuid_cfdi=str(doc.uuid), **_ejes(doc, pendientes)))
     regla = "N1 · " + REGLA_VENTA + "".join(f" · {f.funcion} v{f.version}" for f in usadas)
     return (propuesta("diario", doc.fecha_economica.isoformat(), concepto, evento, lineas, altas=altas, **base),
             " ".join(pendientes), regla)
+
+
+def _ejes(doc, pendientes):
+    """Ejes comercial y fiscal con que nace el documento (A45): IVA por trasladar o acreditar, método y vencimiento.
+
+    El plazo sale de la tabla de parámetros a la fecha del documento (regla 9). PUE vence el mismo día.
+    """
+    ejes = dict(iva=_dos(doc.iva_trasladado or 0))
+    metodo = (doc.metodo_pago or "").upper()
+    if metodo in ("PUE", "PPD"):
+        ejes["metodo"] = metodo
+    fecha = doc.fecha_economica
+    if metodo == "PPD":
+        dias = parametros.entero("cartera.dias_credito", fecha)
+        if dias is None:
+            pendientes.append("Falta el parámetro «días de crédito» vigente a la fecha del documento: lo define el contador.")
+        else:
+            ejes["vence"] = (fecha + timedelta(days=dias)).isoformat()
+    else:
+        ejes["vence"] = fecha.isoformat()
+    return ejes
 
 
 def _de_funcion(defs, clave_f, usadas, pendientes):
@@ -324,18 +368,252 @@ def _provision_compra(doc):
     altas = []
     if cuenta_prov and doc.total > 0:
         altas.append(dict(tipo="CXP", folio=folio, tercero_id=tercero_id, cuenta=cuenta_prov, total=_dos(doc.total),
-                          moneda=doc.moneda, uuid_cfdi=str(doc.uuid)))
+                          moneda=doc.moneda, uuid_cfdi=str(doc.uuid), **_ejes(doc, pendientes)))
     regla = clasificacion.descriptor(clas) + " · " + REGLA_COMPRA + "".join(f" · {f.funcion} v{f.version}" for f in usadas)
     return (propuesta("diario", doc.fecha_economica.isoformat(), concepto, evento, lineas, altas=altas, **base),
             " ".join(pendientes), regla, clas)
 
 
-def preparable(doc):
-    """Se prepara la provisión de una venta (ingreso emitido) o de una compra o gasto (ingreso recibido).
+def _relacionados(doc, claves):
+    """UUID que el comprobante declara con esas claves de relación, sin repetir y en su orden."""
+    rel = doc.relacionados if isinstance(doc.relacionados, dict) else {}
+    vistos = []
+    for r in rel.get("cfdi", []):
+        if r.get("tipo_relacion") in claves and r.get("uuid") and r["uuid"] not in vistos:
+            vistos.append(r["uuid"])
+    return vistos
 
-    Las notas de crédito y los anticipos se proponen con la cartera (F03A); el REP no genera póliza.
+
+def es_anticipo(doc):
+    """CFDI de anticipo: un ingreso cuyos conceptos llevan la clave de anticipo. Es dato del XML, no interpretación."""
+    conceptos = doc.conceptos or []
+    return doc.tipo == "I" and bool(conceptos) and all(str(c.get("clave") or "") == CLAVE_ANTICIPO for c in conceptos)
+
+
+def es_aplicacion_de_anticipo(doc):
+    """M24: «Egreso con forma de pago 30 → es aplicación de anticipo (M25), no descuento». También la relación 07."""
+    return doc.tipo == "E" and (doc.forma_pago == FORMA_APLICACION or bool(_relacionados(doc, (REL_ANTICIPO,))))
+
+
+def evento_de(doc):
+    """Tipo de evento económico que prepara el documento, o None si en esta fase no genera propuesta."""
+    if doc.rol not in ("emitido", "recibido"):
+        return None
+    if doc.tipo == "I":
+        if es_anticipo(doc):
+            return "ANTICIPO" if doc.rol == "emitido" else None
+        return "PROVISION"
+    if doc.tipo == "E":
+        if es_aplicacion_de_anticipo(doc):
+            return "APLICACION_ANTICIPO" if doc.rol == "emitido" else None
+        return "NOTA_CREDITO"
+    return None
+
+
+def preparable(doc):
+    """Se prepara la provisión de una venta o compra, la nota de crédito, el anticipo de un cliente y su aplicación.
+
+    El REP no genera póliza; los anticipos a proveedores nacen del pago identificado en el banco (F04).
     """
-    return doc.tipo == "I" and doc.rol in ("emitido", "recibido")
+    return evento_de(doc) is not None
+
+
+# ══════════════════════════════════════════════════════════════════ F03A.2 · aplicaciones sin banco (M24, M25)
+def _encabezado(doc, tipo_evento, etiqueta):
+    """Lo común de una propuesta de cartera: tercero, concepto, evento y evidencia."""
+    emitido = doc.rol == "emitido"
+    tercero = doc.tercero
+    nombre = tercero.nombre if tercero else (doc.contraparte_nombre or doc.contraparte_rfc)
+    evento = dict(tipo=tipo_evento, origen=str(doc.uuid), version=1, referencia=doc.referencia)
+    base = dict(evidencia=f"CFDI {doc.uuid}", fuente_id=doc.fuente_id)
+    return emitido, tercero, nombre, f"{doc.referencia} {etiqueta} {nombre}", evento, base
+
+
+def _vacia(doc, tipo, concepto, evento, base, motivo, regla):
+    return propuesta(tipo, doc.fecha_economica.isoformat(), concepto, evento, [], **base), motivo, "N1 · " + regla
+
+
+def _sin_otros_impuestos(doc, pendientes):
+    if _otros_traslados(doc) or _retenciones(doc):
+        pendientes.append("El comprobante trae otros impuestos o retenciones: su reparto lo revisa el contador.")
+
+
+def _documento_relacionado(doc, claves, tipo_cartera, pendientes, que):
+    """El documento de cartera que el CFDI dice afectar (por UUID relacionado). Devuelve (documento | None, fiscal | None)."""
+    uuids = _relacionados(doc, claves)
+    if not uuids:
+        pendientes.append(f"{doc.referencia} no dice a qué factura corresponde (el XML no trae CFDI relacionado): aclara con el contador.")
+        return None, None
+    if len(uuids) > 1:
+        pendientes.append(f"{doc.referencia} relaciona {len(uuids)} facturas: el reparto entre ellas lo decide el contador.")
+        return None, None
+    fiscal = DocumentoFiscal.objects.filter(uuid=uuids[0], rol=doc.rol).first()
+    cartera = DocumentoCartera.objects.filter(tipo=tipo_cartera, uuid_cfdi=uuids[0]).first()
+    if cartera is None:
+        if fiscal is None:
+            pendientes.append(f"La factura relacionada ({uuids[0]}) todavía no llega: {que} se propone cuando esté registrada y validada.")
+        else:
+            pendientes.append(f"{fiscal.referencia} todavía no tiene póliza: valida primero su provisión; {que} reduce ese documento.")
+        return None, fiscal
+    if doc.tercero_id is None or cartera.tercero_id != doc.tercero_id:
+        pendientes.append(f"{cartera.folio} pertenece a otro tercero: {que} no se aplica entre terceros distintos.")
+        return None, fiscal
+    return cartera, fiscal
+
+
+def _cabe(doc, cartera, importe, iva, pendientes, que):
+    """M24 · «NC > saldo → aclaración». También el IVA: no se disminuye más de lo que falta trasladar (RQ-41)."""
+    if importe > cartera.insoluto:
+        pendientes.append(f"{doc.referencia} por {fm(importe)} excede el saldo de {cartera.folio} ({fm(cartera.insoluto)}): "
+                          "aclaración — saldo a favor o devolución con soporte (M24).")
+        return False
+    if iva > cartera.iva_pendiente or (importe == cartera.insoluto and iva != cartera.iva_pendiente):
+        pendientes.append(f"El IVA de {doc.referencia} ({fm(iva)}) no corresponde al IVA pendiente de {cartera.folio} "
+                          f"({fm(cartera.iva_pendiente)}): {que} lo revisa el contador (RQ-41).")
+        return False
+    return True
+
+
+def _nota_de_credito(doc):
+    """M24 · La nota reduce el documento correcto, una sola vez (art. 7 LIVA: el IVA se disminuye con la restitución)."""
+    emitido, tercero, nombre, concepto, evento, base = _encabezado(doc, "NOTA_CREDITO", "nota de crédito")
+    if doc.moneda != actual().empresa.moneda_registro:
+        return _vacia(doc, "diario", concepto, evento, base, f"Comprobante en {doc.moneda}: llega con la fase F04FX.", REGLA_NOTA)
+    pendientes, usadas = [], []
+    cartera, _ = _documento_relacionado(doc, REL_NOTA, "CXC" if emitido else "CXP", pendientes, "la nota")
+    _sin_otros_impuestos(doc, pendientes)
+    total, iva = doc.total, doc.iva_trasladado or CERO
+    neto = doc.subtotal - doc.descuento
+    if neto + iva != total and not pendientes:
+        pendientes.append(f"El XML no cuadra: base {fm(neto)} + IVA {fm(iva)} ≠ total {fm(total)}.")
+    if cartera is None or not _cabe(doc, cartera, total, iva, pendientes, "la nota"):
+        return _vacia(doc, "diario", concepto, evento, base, " ".join(pendientes), REGLA_NOTA)
+    concepto = f"{doc.referencia} nota de crédito sobre {cartera.folio} {nombre}"
+    defs = funciones()
+    if emitido:
+        lineas = [linea(_de_funcion(defs, "venta.devolucion", usadas, pendientes), debe=_dos(neto))]
+        if iva:
+            lineas.append(linea(_de_funcion(defs, "iva.trasladado.no_cobrado", usadas, pendientes), debe=_dos(iva)))
+        lineas.append(linea(cartera.cuenta_id, haber=_dos(total), documento=cartera.folio))
+    else:
+        lineas = [linea(cartera.cuenta_id, debe=_dos(total), documento=cartera.folio)]
+        for cuenta, importe in _gasto_original(cartera, neto, defs, pendientes):
+            lineas.append(linea(cuenta, haber=_dos(importe)))
+        if iva:
+            lineas.append(linea(_de_funcion(defs, "iva.acreditable.pendiente", usadas, pendientes), haber=_dos(iva)))
+    apl = [dict(documento_id=cartera.id, importe=_dos(total), tercero_id=cartera.tercero_id, clase="nota", iva=_dos(iva), uuid_cfdi=str(doc.uuid))]
+    regla = "N1 · " + REGLA_NOTA + "".join(f" · {f.funcion} v{f.version}" for f in usadas)
+    return (propuesta("diario", doc.fecha_economica.isoformat(), concepto, evento, lineas, aplicaciones=apl, **base), " ".join(pendientes), regla)
+
+
+def _gasto_original(cartera, neto, defs, pendientes):
+    """M24 · «Se calcula base e IVA por línea en proporción»: la nota de un proveedor disminuye las mismas cuentas que
+    cargó la provisión original, en su proporción. El centavo de redondeo va a la línea de mayor importe."""
+    iva = defs.get("iva.acreditable.pendiente")
+    cargos = {}
+    for l in PolizaLinea.objects.filter(poliza_id=cartera.poliza_id, debe__gt=0).order_by("id"):
+        if iva is not None and l.cuenta_id == iva.cuenta_id:
+            continue
+        cargos[l.cuenta_id] = cargos.get(l.cuenta_id, CERO) + l.debe
+    suma = sum(cargos.values(), CERO)
+    if not cargos or suma <= 0 or neto > suma:
+        pendientes.append(f"La nota por {fm(neto)} no se puede repartir sobre el gasto original de {cartera.folio} ({fm(suma)}): lo revisa el contador.")
+        return [("", neto)]
+    partes = {c: (neto * v / suma).quantize(CENT, ROUND_HALF_UP) for c, v in cargos.items()}
+    mayor = max(partes, key=lambda c: (partes[c], c))
+    partes[mayor] += neto - sum(partes.values(), CERO)
+    return [(c, v) for c, v in partes.items() if v != 0]
+
+
+def _anticipo_de_cliente(doc):
+    """M25 paso 1 · Cobro del anticipo: Bancos / Anticipos de clientes (206) + IVA trasladado cobrado (208).
+
+    El anticipo nace como documento del cliente (ANT_C) en su subcuenta de anticipos: su saldo es lo que falta aplicar.
+    """
+    _, tercero, nombre, concepto, evento, base = _encabezado(doc, "ANTICIPO", "anticipo de")
+    if doc.moneda != actual().empresa.moneda_registro:
+        return _vacia(doc, "ingreso", concepto, evento, base, f"Comprobante en {doc.moneda}: llega con la fase F04FX.", REGLA_ANTICIPO)
+    pendientes, usadas = [], []
+    cuenta_anticipo, tercero_id = None, None
+    cliente = TerceroRol.objects.filter(tercero=tercero, rol="cliente", moneda=doc.moneda).first() if tercero else None
+    if tercero is None or tercero.estado == "propuesto" or cliente is None:
+        pendientes.append(f"Confirma a {nombre} ({doc.receptor_rfc}) como cliente para asignarle su subcuenta.")
+    elif tercero.estado != "activo":
+        pendientes.append(f"El expediente de {nombre} está inactivo: el contador decide si se reactiva.")
+    else:
+        rol = TerceroRol.objects.filter(tercero=tercero, rol="anticipo_cliente", moneda=doc.moneda).first()
+        if rol is None and puede(actual().rol, "editar_terceros"):
+            try:
+                rol = terceros.agregar_rol(tercero, "anticipo_cliente", doc.moneda)      # su subcuenta bajo Anticipos de clientes
+            except terceros.ErrorTercero as e:
+                pendientes.append(e.mensaje)
+        if rol is None:
+            if not pendientes:
+                pendientes.append(f"Falta la subcuenta de anticipos de {nombre}: se abre cuando el auxiliar prepara la propuesta.")
+        else:
+            cuenta_anticipo, tercero_id = rol.subcuenta_id, tercero.id
+    _sin_otros_impuestos(doc, pendientes)
+    total, iva = doc.total, doc.iva_trasladado or CERO
+    neto = total - iva
+    if doc.subtotal - doc.descuento != neto and not pendientes:
+        pendientes.append(f"El XML no cuadra: base {fm(doc.subtotal - doc.descuento)} + IVA {fm(iva)} ≠ total {fm(total)}.")
+    folio = doc.referencia
+    if cuenta_anticipo and DocumentoCartera.objects.filter(tipo="ANT_C", tercero_id=tercero_id, folio=folio).exclude(uuid_cfdi=doc.uuid).exists():
+        folio = f"{doc.referencia} ({str(doc.uuid)[:8]})"
+    defs = funciones()
+    lineas = [linea(_de_funcion(defs, "anticipo.banco", usadas, pendientes), debe=_dos(total)),
+              linea(cuenta_anticipo or "", haber=_dos(neto), documento=folio)]
+    if iva:
+        lineas.append(linea(_de_funcion(defs, "iva.trasladado.cobrado", usadas, pendientes), haber=_dos(iva)))
+    altas = []
+    if cuenta_anticipo and neto > 0:
+        altas.append(dict(tipo="ANT_C", folio=folio, tercero_id=tercero_id, cuenta=cuenta_anticipo, total=_dos(neto), moneda=doc.moneda,
+                          uuid_cfdi=str(doc.uuid), iva="0.00"))
+    regla = "N1 · " + REGLA_ANTICIPO + "".join(f" · {f.funcion} v{f.version}" for f in usadas)
+    return (propuesta("ingreso", doc.fecha_economica.isoformat(), concepto, evento, lineas, altas=altas, **base), " ".join(pendientes), regla)
+
+
+def _aplicacion_de_anticipo(doc):
+    """M25 paso 3 · Egreso de aplicación: Anticipos (206) + IVA no cobrado (209) / Clientes. Nunca contra 402 (V-29).
+
+    El egreso se relaciona (07) con la factura por el total; ésta, con el CFDI del anticipo. RQ-28: IVA del anticipo
+    + IVA del total − IVA del egreso = IVA de la operación.
+    """
+    _, tercero, nombre, concepto, evento, base = _encabezado(doc, "APLICACION_ANTICIPO", "aplicación de anticipo de")
+    if doc.moneda != actual().empresa.moneda_registro:
+        return _vacia(doc, "diario", concepto, evento, base, f"Comprobante en {doc.moneda}: llega con la fase F04FX.", REGLA_APLICACION)
+    pendientes, usadas = [], []
+    factura, fiscal = _documento_relacionado(doc, (REL_ANTICIPO,), "CXC", pendientes, "la aplicación del anticipo")
+    _sin_otros_impuestos(doc, pendientes)
+    total, iva = doc.total, doc.iva_trasladado or CERO
+    neto = total - iva
+    anticipo = None
+    if factura is not None:
+        origenes = _relacionados(fiscal, (REL_ANTICIPO,)) if fiscal is not None else []
+        anticipos = list(DocumentoCartera.objects.filter(tipo="ANT_C", tercero_id=factura.tercero_id, uuid_cfdi__in=origenes)) if origenes else []
+        if not origenes:
+            pendientes.append(f"{factura.folio} no declara el anticipo que se le aplica (relación 07): aclara con el contador qué anticipo es.")
+        elif not anticipos:
+            pendientes.append(f"El anticipo relacionado con {factura.folio} todavía no tiene póliza: valida primero su cobro.")
+        elif len(anticipos) > 1:
+            pendientes.append(f"{factura.folio} relaciona {len(anticipos)} anticipos: el reparto lo decide el contador.")
+        else:
+            anticipo = anticipos[0]
+            if neto > anticipo.insoluto:
+                pendientes.append(f"{doc.referencia} aplica {fm(neto)} y al anticipo {anticipo.folio} le quedan {fm(anticipo.insoluto)}: aclaración.")
+                anticipo = None
+    if factura is None or anticipo is None or not _cabe(doc, factura, total, iva, pendientes, "la aplicación"):
+        return _vacia(doc, "diario", concepto, evento, base, " ".join(pendientes), REGLA_APLICACION)
+    concepto = f"{doc.referencia} aplicación del anticipo {anticipo.folio} a {factura.folio} {nombre}"
+    defs = funciones()
+    lineas = [linea(anticipo.cuenta_id, debe=_dos(neto), documento=anticipo.folio)]
+    if iva:
+        lineas.append(linea(_de_funcion(defs, "iva.trasladado.no_cobrado", usadas, pendientes), debe=_dos(iva)))
+    lineas.append(linea(factura.cuenta_id, haber=_dos(total), documento=factura.folio))
+    apl = [dict(documento_id=anticipo.id, importe=_dos(neto), tercero_id=anticipo.tercero_id, clase="anticipo", iva="0.00", uuid_cfdi=str(doc.uuid)),
+           dict(documento_id=factura.id, importe=_dos(total), tercero_id=factura.tercero_id, clase="anticipo", iva=_dos(iva), uuid_cfdi=str(doc.uuid))]
+    regla = "N1 · " + REGLA_APLICACION + "".join(f" · {f.funcion} v{f.version}" for f in usadas)
+    return (propuesta("diario", doc.fecha_economica.isoformat(), concepto, evento, lineas, aplicaciones=apl, **base), " ".join(pendientes), regla)
 
 
 def rol_de_tercero(doc):
@@ -352,7 +630,9 @@ def por_que_sin_propuesta(doc):
         return "Nómina: fuera del alcance de esta fase (M33)."
     if doc.tipo == "T":
         return "Traslado: no genera póliza."
-    return "Las notas de crédito se proponen con la cartera (F03A)."
+    if doc.rol == "recibido" and (es_anticipo(doc) or es_aplicacion_de_anticipo(doc)):
+        return "Anticipo a proveedor: se registra al identificar su pago en el banco (F04)."
+    return "Este tipo de comprobante no genera póliza."
 
 
 def propuesta_viva(doc):
@@ -361,16 +641,16 @@ def propuesta_viva(doc):
 
 def _orden_de_venta(regla, total):
     """Las ventas siguen una regla fija (cuentas de función): su marcador son las ventas ya validadas con esa misma regla."""
-    n = Propuesta.objects.filter(estado="validada", evento_tipo="PROVISION", regla_version=regla).count()
+    n = Propuesta.objects.filter(estado="validada", regla_version=regla).count()
     return clasificacion.orden_por_marcador(total, n, n)
 
 
 def refrescar_orden_de_ventas(regla):
     """Al validar una venta sube el marcador de su regla: se actualiza el orden de las ventas vivas con esa misma regla."""
-    vivas = list(Propuesta.objects.filter(estado__in=VIVAS, evento_tipo="PROVISION", regla_version=regla, documento__rol="emitido"))
+    vivas = list(Propuesta.objects.filter(estado__in=VIVAS, regla_version=regla, documento__rol="emitido"))
     if not vivas:
         return 0
-    n = Propuesta.objects.filter(estado="validada", evento_tipo="PROVISION", regla_version=regla).count()
+    n = Propuesta.objects.filter(estado="validada", regla_version=regla).count()
     for p in vivas:
         _poner_orden(p, clasificacion.orden_por_marcador(p.total, n, n))
     return len(vivas)
@@ -391,19 +671,25 @@ def preparar(doc):
     Si cambió el origen o la regla, la propuesta anterior queda obsoleta y nace la versión siguiente (F03.5).
     """
     ctx = actual()
-    if not preparable(doc):
+    tipo_evento = evento_de(doc)
+    if tipo_evento is None:
         return None
-    clave = clave_idempotente(ctx.rfc, "PROVISION", doc.uuid, 1)
+    clave = clave_idempotente(ctx.rfc, tipo_evento, doc.uuid, 1)
     # El mismo candado que usa contabilizar(): preparar y validar el mismo evento nunca se cruzan.
     candado(f"idem|{clave}")
-    viva = Propuesta.objects.select_for_update().filter(evento_tipo="PROVISION", evento_origen=str(doc.uuid)).exclude(estado="obsoleta").first()
+    viva = Propuesta.objects.select_for_update().filter(evento_tipo=tipo_evento, evento_origen=str(doc.uuid)).exclude(estado="obsoleta").first()
     if viva is not None and viva.estado == "validada":
         return viva
     if getattr(doc, "estado_sat", "vigente") == "cancelado":
         if viva is not None:
             detener(viva, f"CFDI cancelado en el SAT ({doc.referencia}).")
         return None
-    if doc.rol == "emitido":
+    if tipo_evento != "PROVISION":
+        contenido, pendiente, regla = {"NOTA_CREDITO": _nota_de_credito, "ANTICIPO": _anticipo_de_cliente,
+                                       "APLICACION_ANTICIPO": _aplicacion_de_anticipo}[tipo_evento](doc)
+        clas = None
+        orden = _orden_de_venta(regla, doc.total)
+    elif doc.rol == "emitido":
         contenido, pendiente, regla = _provision_venta(doc)
         clas = None
         orden = _orden_de_venta(regla, doc.total)
@@ -414,11 +700,11 @@ def preparar(doc):
     if viva is not None and viva.hash == huella and viva.pendiente == pendiente and viva.regla_version == regla:
         _poner_orden(viva, orden)                    # lo que la persona valida no cambió; el orden de la cola sí puede
         return viva
-    ultima = Propuesta.objects.filter(evento_tipo="PROVISION", evento_origen=str(doc.uuid)).order_by("-version").first()
+    ultima = Propuesta.objects.filter(evento_tipo=tipo_evento, evento_origen=str(doc.uuid)).order_by("-version").first()
     version = (ultima.version if ultima else 0) + 1
     if viva is not None:
         detener(viva, f"Se preparó la versión {version}: cambió el origen o la regla.")
-    nueva = Propuesta.objects.create(documento=doc, evento_tipo="PROVISION", evento_origen=str(doc.uuid), version=version, clave_idem=clave,
+    nueva = Propuesta.objects.create(documento=doc, evento_tipo=tipo_evento, evento_origen=str(doc.uuid), version=version, clave_idem=clave,
                                      hash=huella, contenido=contenido, regla_version=regla, referencia=doc.referencia,
                                      fecha=doc.fecha_economica, total=doc.total, pendiente=pendiente, preparada_por=ctx.nombre_usuario,
                                      nivel=orden[0], evidencia_k=orden[1], evidencia_n=orden[2], confianza=orden[3], exposicion=orden[4])
@@ -486,6 +772,17 @@ def actualizar_propuestas(documentos=None):
         ids = Propuesta.objects.filter(estado__in=VIVAS, documento__isnull=False).values_list("documento_id", flat=True)
         documentos = DocumentoFiscal.objects.filter(pk__in=list(ids)).select_related("tercero")
     return [p for p in (preparar(d) for d in documentos) if p is not None]
+
+
+def actualizar_relacionados(doc):
+    """Al validar un documento, las notas, anticipos y aplicaciones del mismo tercero que lo esperaban se preparan de nuevo
+    (ya existe el documento de cartera que reducen)."""
+    if doc is None or doc.tercero_id is None:
+        return []
+    validados = Propuesta.objects.filter(estado="validada", documento__tercero_id=doc.tercero_id).values_list("documento_id", flat=True)
+    docs = (DocumentoFiscal.objects.filter(tercero_id=doc.tercero_id, rol=doc.rol, tipo="E", estado_sat="vigente")
+            .exclude(pk__in=validados).select_related("tercero"))
+    return actualizar_propuestas([d for d in docs if preparable(d)])
 
 
 def actualizar_del_tercero(tercero):

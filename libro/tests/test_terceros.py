@@ -39,7 +39,8 @@ class Terceros(Nucleo, TestCase):
             self.assertEqual(terceros.agregar_rol(t, "cliente").subcuenta_id, "105-01-002")     # pedirlo otra vez no crea otra
             self.assertEqual(terceros.tercero_de_subcuenta("201-01-002"), t)
             # La subcuenta recibe pólizas y la línea queda ligada al tercero.
-            r = self.val(self.pol([linea("105-01-002", debe="116.00"), linea(VENTAS, haber="116.00")]))
+            r = self.val(self.pol([linea("105-01-002", debe="116.00", documento="V-1"), linea(VENTAS, haber="116.00")],
+                                  altas=[dict(tipo="CXC", folio="V-1", tercero_id=t.id, cuenta="105-01-002", total="116.00")]))
             self.assertEqual(PolizaLinea.objects.get(poliza_id=r.poliza_id, cuenta_id="105-01-002").tercero_id, t.id)
             self.assertEqual((consultas.saldo("105-01-002"), consultas.saldo("105")), (D("116.00"), D("116.00")))
 

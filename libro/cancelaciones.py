@@ -21,11 +21,11 @@ def _fecha(d):
 
 
 def _poliza_de(doc):
-    """La póliza que provisionó el comprobante, si existe."""
+    """La póliza que registró el comprobante (provisión, nota, anticipo o su aplicación), si existe."""
     prop = preparacion.propuesta_viva(doc)
     if prop is not None and prop.estado == "validada" and prop.poliza_id:
         return prop.poliza
-    ev = EventoEconomico.objects.filter(tipo="PROVISION", origen=str(doc.uuid)).select_related("poliza").first()
+    ev = EventoEconomico.objects.filter(tipo__in=list(preparacion.EVENTOS), origen=str(doc.uuid)).select_related("poliza").first()
     return ev.poliza if ev else None
 
 

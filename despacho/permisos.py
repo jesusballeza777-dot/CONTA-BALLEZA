@@ -34,6 +34,10 @@ PERMISOS = {
     "aprobar_regla": {"contador"},
     "pedir_aclaracion": {"auxiliar", "contador"},
     "responder_aclaracion": {"contador"},
+    # F03A · cartera: consultar el estado de cuenta lo permite «ver»; marcar una disputa y comparar con la relación externa, no.
+    "marcar_cartera": {"auxiliar", "contador"},
+    "comparar_cartera": {"auxiliar", "contador"},
+    "definir_parametro": {"contador"},        # plazos con fuente y vigencia (regla 9)
 }
 
 # Quién puede entrar según el estado de la empresa.

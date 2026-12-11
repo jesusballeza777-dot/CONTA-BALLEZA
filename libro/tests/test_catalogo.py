@@ -159,7 +159,7 @@ class PlantillaYMapa(Nucleo, TestCase):
                 self.assertEqual((c.tipo, c.naturaleza), (c.padre.tipo, c.padre.naturaleza), c.codigo)
             self.assertEqual(Cuenta.objects.filter(codigo__in=["105-01-000", "201-01-000", "205-02-000"], afectable=False).count(), 3)
             self.assertEqual(sorted(ControlTercero.objects.values_list("rol", "cuenta_padre_id")),
-                             [("cliente", "105-01-000"), ("proveedor", "201-01-000"), ("socio", "205-02-000")])
+                             [("anticipo_cliente", "206-01-000"), ("cliente", "105-01-000"), ("proveedor", "201-01-000"), ("socio", "205-02-000")])
             # DEC-36 · cada cuenta mapeada lleva rubro en las dos presentaciones.
             v = MapaVersion.objects.get()
             self.assertEqual((v.version, v.estado), (1, "borrador"))

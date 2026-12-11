@@ -1,0 +1,70 @@
+"""Regla 9 · Plazos y políticas con fuente y vigencia. Viven en la tabla `parametro` de cada empresa, nunca en el código.
+
+Un parámetro se lee a una fecha: vale el renglón cuya vigencia la contiene. Cambiarlo no reescribe el pasado: se
+cierra la vigencia anterior y nace una nueva, con quién, cuándo y con qué fuente. Si falta, se dice («lo que falta se ve»).
+"""
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
+
+from django.db.models import Q
+
+from despacho.bitacora import registrar, transaccion_empresa
+from despacho.contexto import actual
+from despacho.permisos import puede
+
+from .catalogo import ErrorCatalogo
+from .models import Parametro
+
+NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (PPD) cuando no hay contrato",
+           "rep.dia_limite": "Día del mes siguiente en que debe existir el REP de un cobro a plazo"}
+
+
+def vigente(clave, fecha):
+    """El renglón vigente a la fecha, o None."""
+    return (Parametro.objects.filter(clave=clave, vigente_desde__lte=fecha).filter(Q(vigente_hasta__isnull=True) | Q(vigente_hasta__gte=fecha))
+            .order_by("-vigente_desde").first())
+
+
+def entero(clave, fecha):
+    """Valor entero del parámetro a la fecha; None si no está definido (quien lo usa lo dice en pantalla)."""
+    p = vigente(clave, fecha)
+    try:
+        return int(p.valor) if p is not None else None
+    except ValueError:
+        return None
+
+
+def decimal(clave, fecha):
+    p = vigente(clave, fecha)
+    try:
+        return Decimal(p.valor) if p is not None else None
+    except InvalidOperation:
+        return None
+
+
+def todos(fecha):
+    return [(clave, NOMBRES[clave], vigente(clave, fecha)) for clave in sorted(NOMBRES)]
+
+
+@transaccion_empresa
+def definir(clave, valor, fuente, desde):
+    """El contador cambia un parámetro desde una fecha. La vigencia anterior se cierra el día previo; nada se borra."""
+    ctx = actual()
+    if not puede(ctx.rol, "definir_parametro"):
+        raise ErrorCatalogo("PAR-1", "Los parámetros de la empresa los define el contador.")
+    valor, fuente = str(valor or "").strip(), str(fuente or "").strip()
+    if clave not in NOMBRES:
+        raise ErrorCatalogo("PAR-2", f"Parámetro «{clave}» desconocido.")
+    if not valor.isdigit() or not fuente:
+        raise ErrorCatalogo("PAR-3", "Indica un valor entero y la fuente (contrato, política del despacho, disposición).")
+    anterior = vigente(clave, desde)
+    if anterior is not None and anterior.vigente_desde == desde:
+        raise ErrorCatalogo("PAR-4", f"Ya hay un valor vigente desde el {desde:%d/%m/%Y}: elige una fecha posterior.")
+    if Parametro.objects.filter(clave=clave, vigente_desde__gt=desde).exists():
+        raise ErrorCatalogo("PAR-4", "Ya hay un valor con vigencia posterior a esa fecha.")
+    if anterior is not None:
+        Parametro.objects.filter(clave=clave, vigente_desde=anterior.vigente_desde).update(vigente_hasta=desde - timedelta(days=1))
+    Parametro.objects.create(clave=clave, valor=valor, fuente=fuente, vigente_desde=desde, definido_por=ctx.nombre_usuario)
+    registrar("PARAMETRO_DEFINIDO", {"clave": clave, "valor": valor, "fuente": fuente, "desde": desde.isoformat(),
+                                    "anterior": anterior.valor if anterior else None})
+    return vigente(clave, desde)

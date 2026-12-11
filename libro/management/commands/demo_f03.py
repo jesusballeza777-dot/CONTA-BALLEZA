@@ -188,8 +188,8 @@ class Command(F02):
             vivos = list(Propuesta.objects.filter(estado__in=("preparada", "devuelta", "en_revision")))
             formula = all(x.exposicion == confianza.exposicion(x.total, x.confianza or 0) for x in vivos)
         expos = [x[3] for x in cola]
-        self.ok(len(cola) == 47 and expos == sorted(expos, reverse=True) and formula,
-                "47 pendientes (15 ventas y 32 compras) de mayor a menor exposición", "cada exposición sale de su total y su límite inferior")
+        self.ok(len(cola) == 48 and expos == sorted(expos, reverse=True) and formula,
+                "48 pendientes (15 ventas, 1 nota de crédito y 32 compras) de mayor a menor exposición", "cada exposición sale de su total y su límite inferior")
         for ref, total, nivel, exp, estado in cola[:5]:
             self.stdout.write(f"     {ref:<7} total {dinero(total):>10}   {nivel:<28} exposición {dinero(exp):>10}   {estado}")
         self.ok("validar todas" not in pagina.lower().replace("no existe «validar todas»", "") and pagina.count('id="btn_validar"') == 1,

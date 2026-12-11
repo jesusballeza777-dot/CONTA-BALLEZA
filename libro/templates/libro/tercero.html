@@ -4,7 +4,7 @@
 · {% if t.estado == "activo" %}<span class="st ok">✓ Activo</span>{% elif t.estado == "propuesto" %}<span class="st rev">! Propuesto</span>{% else %}<span class="st blq">✕ Inactivo</span>{% endif %}</p>
 <h2>Roles y subcuentas</h2>
 <table><thead><tr><th>Rol</th><th>Moneda</th><th>Subcuenta de control</th><th class="r">Saldo publicado</th></tr></thead>
-{% for r in sus_roles %}<tr><td>{{ r.rol|capfirst }}</td><td>{{ r.moneda }}</td><td><a class="mono" href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}?cuenta={{ r.subcuenta_id }}">{{ r.subcuenta_id }}</a> {{ r.subcuenta.nombre }}</td><td class="r mono">{{ r.saldo|saldo }}</td></tr>
+{% for r in sus_roles %}<tr><td>{% if r.rol == "anticipo_cliente" %}Anticipos del cliente{% else %}{{ r.rol|capfirst }}{% endif %}{% if r.rol == "cliente" %} · <a href="{% url 'libro:estado_de_cuenta' empresa.rfc ctx.periodo 'clientes' t.id %}">Estado de cuenta</a>{% elif r.rol == "proveedor" %} · <a href="{% url 'libro:estado_de_cuenta' empresa.rfc ctx.periodo 'proveedores' t.id %}">Estado de cuenta</a>{% endif %}</td><td>{{ r.moneda }}</td><td><a class="mono" href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}?cuenta={{ r.subcuenta_id }}">{{ r.subcuenta_id }}</a> {{ r.subcuenta.nombre }}</td><td class="r mono">{{ r.saldo|saldo }}</td></tr>
 {% empty %}<tr><td colspan="4">Sin roles.</td></tr>{% endfor %}</table>
 {% if puede_editar and roles_libres %}<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="accion" value="rol"><select name="rol">{% for r in roles_libres %}<option value="{{ r }}">{{ r|capfirst }}</option>{% endfor %}</select> <button>Agregar rol y subcuenta</button></form>{% endif %}
 <h2>Alias y referencias</h2>

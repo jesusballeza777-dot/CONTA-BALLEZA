@@ -36,7 +36,8 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           "hallazgo", "cobertura_dia",
           # F03 · reglas, clasificación, correcciones, aclaraciones y medición
           "regla_clasificacion", "clasificacion_linea", "correccion_clasificacion", "politica_agrupacion", "aclaracion",
-          "lote_preparacion", "revision_tiempo"]
+          "lote_preparacion", "revision_tiempo",
+          "parametro", "cartera_marca", "comparacion_externa"]
 
 
 class RespaldoInvalido(Exception):

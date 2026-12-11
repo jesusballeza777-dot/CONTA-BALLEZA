@@ -227,17 +227,20 @@ class Command(BaseCommand):
         t = r.content.decode()
         with self.como():
             rels = sorted(DocumentoRelacion.objects.values_list("tipo", "origen__referencia", "destino__referencia"))
-            n_prop = Propuesta.objects.filter(estado="preparada", documento__rol="emitido").count()
+            n_prop = Propuesta.objects.filter(estado="preparada", documento__rol="emitido", evento_tipo="PROVISION").count()
             compras = sorted(set(Propuesta.objects.filter(documento__rol="recibido").values_list("estado", "nivel")))
             n_compras = Propuesta.objects.filter(documento__rol="recibido").count()
-            sin_nc = not Propuesta.objects.filter(referencia__in=("NC-001", "P-001")).exists()
+            sin_rep = not Propuesta.objects.filter(referencia="P-001").exists()
+            nota = list(Propuesta.objects.filter(referencia="NC-001", estado="preparada").values_list("evento_tipo", "pendiente"))
             vinc = Bitacora.objects.filter(evento="RELACION_VINCULADA").count()
         self.ok("cfdi_2026-12-07.zip: lote de 15 archivos: 15 nuevos · 0 reconocidos sin efecto · 0 aislados." in t
                 and rels == [("nota", "NC-001", "V-003"), ("pago", "P-001", "V-002"), ("sustitucion", "V-012", "V-011")] and vinc == 2,
                 "REP, nota de crédito y sustitución quedan enlazados a su comprobante", "P-001 → V-002 · NC-001 → V-003 · V-012 sustituye a V-011")
-        self.ok(self.conteo()[:3] == (49, 47, 1) and n_prop == 15 and sin_nc and n_compras == 32 and compras == [("preparada", "N6")],
+        self.ok(self.conteo()[:3] == (49, 49, 1) and n_prop == 15 and sin_rep and n_compras == 32 and compras == [("preparada", "N6")]
+                and nota == [("NOTA_CREDITO", "V-003 todavía no tiene póliza: valida primero su provisión; la nota reduce ese documento.")],
                 "49 comprobantes registrados; 15 propuestas de venta listas, cada una para validarse por separado",
-                "REP y nota de crédito no generan póliza en esta fase; las 32 compras tienen borrador «por clasificar» (F03) y nada se publica solo")
+                "El REP no genera póliza; la nota de crédito NC-001 espera a que V-003 tenga póliza (F03A); las 32 compras tienen borrador «por clasificar» (F03) "
+                "y nada se publica solo")
 
         self.titulo("4 · Metadatos del SAT del 01 al 09/12: la tabla del prototipo B-20")
         r = self.subir(can, meta=p["meta_emitidos"], sentido="emitido")
@@ -308,7 +311,7 @@ class Command(BaseCommand):
         with self.como():
             pol = Poliza.objects.exclude(folio=self.apertura).get()
             saldo_antes = (consultas.saldo("105-00-000"), -consultas.saldo("401-00-000"), -consultas.saldo("209-00-000"))
-            por_validar = Propuesta.objects.filter(estado="preparada", documento__rol="emitido").count()
+            por_validar = Propuesta.objects.filter(estado="preparada", documento__rol="emitido", evento_tipo="PROVISION").count()
         self.ok(r.status_code == 302 and pol.folio == "D-01" and saldo_antes == (D("11600.00"), D("10000.00"), D("1600.00")) and por_validar == 13,
                 "aux_norte valida V-004 — sólo esa póliza", "D-01 · Clientes 11,600.00 · Ventas 10,000.00 · IVA trasladado no cobrado 1,600.00")
         r = self.subir(can, meta=p["meta_emitidos_corte2"], sentido="emitido")
@@ -506,9 +509,9 @@ class Command(BaseCommand):
         t = self.subir(can, meta=p["meta_recibidos"], sentido="recibido").content.decode()
         self.ok([fila(t, n)[2:] for n in (7, 8, 9)] == [["6 · 9", "6 · 9", "0", "0", "0", "✓ Completo"], ["4 · 11", "4 · 11", "0", "1", "2", "✓ Completo"],
                                                         ["5 · 13", "5 · 12", "1", "0", "0", "! Parcial Emitidos: Completo · Recibidos: Parcial"]]
-                and self.conteo() == (49, 47, 1, 0, 50, 3),
+                and self.conteo() == (49, 48, 1, 0, 50, 3),
                 f"{BASE}/facturas/ muestra 07/12 Completo · 08/12 Completo · 09/12 Parcial (falta …4C7E)",
-                "49 comprobantes · 14 ventas por validar · 1 detenida · 32 compras por clasificar")
+                "49 comprobantes · 14 ventas por validar · 1 detenida · 1 nota de crédito en espera de V-003 · 32 compras por clasificar")
         self.imprimir_cobertura()
         shutil.rmtree(CARPETA, ignore_errors=True)
         CARPETA.mkdir(parents=True)

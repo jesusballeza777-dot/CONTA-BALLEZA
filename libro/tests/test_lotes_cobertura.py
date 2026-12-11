@@ -274,8 +274,10 @@ class Lotes(Nucleo, TestCase):
             # Repetir la reconstrucción no duplica relaciones.
             self.assertEqual(relaciones.reconstruir(), 0)
             self.assertEqual(DocumentoRelacion.objects.count(), 2)
-            # La nota de crédito (egreso) se registra sin propuesta: su póliza y su aplicación al saldo son de F03A.
-            self.assertFalse(Propuesta.objects.filter(referencia="NC-001").exists())
+            # F03A · La nota de crédito ya tiene propuesta, pero no se puede validar: espera a que su factura tenga póliza (M24).
+            nota = Propuesta.objects.exclude(estado="obsoleta").get(referencia="NC-001")
+            self.assertEqual((nota.evento_tipo, nota.contenido["lineas"], nota.pendiente),
+                             ("NOTA_CREDITO", [], "V-003 todavía no tiene póliza: valida primero su provisión; la nota reduce ese documento."))
 
     # ── F02.2 · cobertura por día y sentido ─────────────────────────────────────────────────────────
     def test_cobertura_del_prototipo_b20(self):

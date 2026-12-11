@@ -325,3 +325,66 @@ def b20():
         "clientes": (OPERADORA_SASB, COMERCIAL_DEL_VALLE), "proveedores": proveedores,
         "uuid": {k: u(k) for k in ("V-002", "V-003", "V-004", "V-011", "V-012", "NC-001", "P-001")} | {"G-033": falta_uuid},
     }
+
+
+# ── F03A · Cartera: el perfil P1 del laboratorio (Servicios Norte, enero de 2027) y la nota NC-02 de diciembre V4 ───────────────
+MERCADOS_DEL_VALLE = ("MVA150909HJ2", "MERCADOS DEL VALLE")
+EMPACADORA_PALMAS = ("EPA140203RT5", "EMPACADORA PALMAS")
+CLAVE_ANTICIPO = "84111506"
+
+
+def p1():
+    """Los CFDI del perfil P1 (biblia §15.5 · A46): diciembre de MX-01 y enero de 2027 con anticipo y nota de crédito.
+
+        V-001  02/12  12,000.00  Operadora SASB (PPD)          V-002  03/12  12,000.00  Operadora SASB (PPD)
+        G-001  03/12   5,800.00  Servicios Regio (PPD, recibido)
+        V-003  05/01  23,200.00  Mercados del Valle (PPD)      AN-01  13/01   5,800.00  anticipo (5,000 + IVA 800)
+        V-004  15/01  11,600.00  por el total, relación 07 con AN-01
+        EG-01  15/01   5,800.00  egreso de aplicación del anticipo (forma de pago 30, relación 07 con V-004)
+        NC-01  16/01   1,160.00  nota de crédito sobre V-003 (relación 01)
+        P-002  06/12  REP de la parcialidad de 11,600.00 de V-002 (para el eje fiscal)
+
+    Devuelve dict(nombre → (archivo, xml)) y «uuid» con los UUID por folio.
+    """
+    yo = (SNO, NOMBRES[SNO])
+    u = lambda ref: uuid_sintetico(f"P1/{ref}")
+    servicio = lambda texto, importe: [concepto(texto, importe)]
+    docs = {
+        "V-001": ("V-001.xml", v001()),
+        "V-002": ("V-002.xml", xml_cfdi(uuid=u("V-002"), emisor=yo, receptor=OPERADORA_SASB, fecha="2026-12-03T11:00:00", serie="V", folio="002",
+                                        conceptos=[concepto("Servicio de mantenimiento, segunda quincena", "10344.83")])),
+        "G-001": ("G-001.xml", xml_cfdi(uuid=u("G-001"), emisor=SERVICIOS_REGIO, receptor=yo, fecha="2026-12-03T16:20:00", serie="G", folio="001",
+                                        conceptos=[concepto("Servicio de mantenimiento a instalaciones", "5000.00", clave="72102900")])),
+        "V-003": ("V-003.xml", xml_cfdi(uuid=u("V-003"), emisor=yo, receptor=MERCADOS_DEL_VALLE, fecha="2027-01-05T10:00:00", serie="V", folio="003",
+                                        conceptos=servicio("Servicio de mantenimiento, enero de 2027", "20000.00"))),
+        "AN-01": ("AN-01.xml", xml_cfdi(uuid=u("AN-01"), emisor=yo, receptor=MERCADOS_DEL_VALLE, fecha="2027-01-13T09:30:00", serie="AN", folio="01",
+                                        metodo="PUE", forma="03", conceptos=[concepto("Anticipo del bien o servicio", "5000.00", clave=CLAVE_ANTICIPO,
+                                                                                      unidad="ACT")])),
+        "V-004": ("V-004.xml", xml_cfdi(uuid=u("V-004"), emisor=yo, receptor=MERCADOS_DEL_VALLE, fecha="2027-01-15T10:00:00", serie="V", folio="004",
+                                        relacionados=[("07", u("AN-01"))], conceptos=servicio("Proyecto de mantenimiento mayor", "10000.00"))),
+        "EG-01": ("EG-01.xml", xml_cfdi(uuid=u("EG-01"), emisor=yo, receptor=MERCADOS_DEL_VALLE, fecha="2027-01-15T10:05:00", serie="EG", folio="01",
+                                        tipo="E", metodo="PUE", forma="30", relacionados=[("07", u("V-004"))],
+                                        conceptos=[concepto("Aplicación de anticipo", "5000.00", clave=CLAVE_ANTICIPO, unidad="ACT")])),
+        "NC-01": ("NC-01.xml", xml_cfdi(uuid=u("NC-01"), emisor=yo, receptor=MERCADOS_DEL_VALLE, fecha="2027-01-16T12:00:00", serie="NC", folio="01",
+                                        tipo="E", metodo="PUE", forma="15", relacionados=[("01", u("V-003"))],
+                                        conceptos=[concepto("Descuento sobre V-003", "1000.00", clave="84111506", unidad="ACT")])),
+        "P-002": ("P-002.xml", xml_cfdi(uuid=u("P-002"), emisor=yo, receptor=OPERADORA_SASB, fecha="2026-12-06T12:00:00", serie="P", folio="002", tipo="P",
+                                        pagos=[dict(fecha="2026-12-05T11:00:00", monto="11600.00", forma="03", documentos=[dict(
+                                            uuid=u("V-002"), serie="V", folio="002", parcialidad=1, saldo_anterior="12000.00", pagado="11600.00",
+                                            saldo_insoluto="400.00")])])),
+    }
+    docs["uuid"] = {k: (uuid_sintetico("MX-01/V-001") if k == "V-001" else u(k)) for k in docs}
+    return docs
+
+
+def nc02(emisor=("MIC180522AB3", NOMBRES["MIC180522AB3"])):
+    """Diciembre V4 (biblia §15.4): A-103 por 3,480.00 y su nota NC-02 por 580.00, que la deja en 2,900.00 (M24)."""
+    u = lambda ref: uuid_sintetico(f"DIC-V4/{ref}")
+    return {
+        "A-103": ("A-103.xml", xml_cfdi(uuid=u("A-103"), emisor=emisor, receptor=EMPACADORA_PALMAS, fecha="2026-12-02T10:00:00", serie="A", folio="103",
+                                        conceptos=[concepto("Mantenimiento a línea de empaque", "3000.00")])),
+        "NC-02": ("NC-02.xml", xml_cfdi(uuid=u("NC-02"), emisor=emisor, receptor=EMPACADORA_PALMAS, fecha="2026-12-03T10:00:00", serie="NC", folio="02",
+                                        tipo="E", metodo="PUE", forma="15", relacionados=[("01", u("A-103"))],
+                                        conceptos=[concepto("Descuento sobre A-103", "500.00")])),
+        "uuid": {"A-103": u("A-103"), "NC-02": u("NC-02")},
+    }

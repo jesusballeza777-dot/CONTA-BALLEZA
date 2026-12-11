@@ -19,6 +19,8 @@ from .models import ControlTercero, Cuenta, Tercero, TerceroAlias, TerceroRol
 
 RFC_GENERICOS = ("XAXX010101000", "XEXX010101000")
 ROLES = ("cliente", "proveedor", "socio")
+# Subcuentas que el sistema abre por tercero sin que sean un rol comercial: el anticipo de un cliente (206, RQ-28).
+ROLES_INTERNOS = ("anticipo_cliente",)
 
 
 class ErrorTercero(ValueError):
@@ -53,7 +55,7 @@ def _siguiente_subcuenta(padre):
 def agregar_rol(tercero, rol, moneda="MXN"):
     """Da al tercero un rol y su subcuenta. El mismo RFC como cliente y proveedor tiene dos subcuentas."""
     _exigir("editar_terceros", "Tu función no permite dar de alta terceros.")
-    if rol not in ROLES:
+    if rol not in ROLES + ROLES_INTERNOS:
         raise ErrorTercero("TER-ROL", f"Rol «{rol}» no admitido: cliente, proveedor o socio.")
     existente = TerceroRol.objects.filter(tercero=tercero, rol=rol, moneda=moneda).first()
     if existente:

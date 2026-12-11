@@ -163,7 +163,7 @@ def registrar_cfdi(nombre, contenido: bytes, contenedor=None, preparar=True, lot
                                           "original": fuente.id, "huella": fuente.huella, "lote": lote.id if lote else None})
             # F02.3 · relaciones: las que declara y las que lo esperaban (REP o nota que llegaron antes).
             relaciones.registrar_relaciones(doc)
-            relaciones.vincular_pendientes(doc)
+            esperaban = relaciones.vincular_pendientes(doc)
             # F02.4 · si los metadatos ya lo reportan cancelado, nace cancelado y sin propuesta.
             meta = CfdiMetadato.objects.filter(uuid=cfdi.uuid, estatus="cancelado").filter(
                 Q(sentido=rol) | Q(emisor_rfc=F("receptor_rfc"))).first()
@@ -171,6 +171,8 @@ def registrar_cfdi(nombre, contenido: bytes, contenedor=None, preparar=True, lot
                 cancelaciones.aplicar_cancelacion(doc, meta.fecha_cancelacion, meta.cancelacion_carga)
                 doc.refresh_from_db()
             prop = preparacion.preparar(doc) if preparar else None
+            if preparar and esperaban:
+                preparacion.actualizar_relacionados(doc)     # F03A · la nota o el egreso que llegó antes ya puede decir qué le falta ahora
             if cubrir:
                 cobertura.actualizar(doc.fecha_economica, doc.fecha_economica)
             return Resultado("nuevo", nombre, documento=doc, propuesta=prop)

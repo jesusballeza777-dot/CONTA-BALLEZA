@@ -6,7 +6,9 @@ Las reglas para Claude Code están en `CLAUDE.md`; la hoja de ruta y un prompt p
 **Estado:** F00 (base, aislamiento por empresa, permisos, bitácora, originales, respaldo), F01 (catálogo 3-2-3, terceros,
 `contabilizar()` con sus 12 comprobaciones, diario, mayor, balanza y captura manual), F01V (primera factura: XML de venta →
 propuesta → «Validar esta póliza» → mayor y balanza → recarga sin efecto) y F02 (ZIP de CFDI y metadatos del SAT → cobertura
-por día, relaciones, cancelación posterior, lotes que se pueden repetir) terminadas. Sigue F03. Ver `docs/fases/ESTADO.md`.
+por día, relaciones, cancelación posterior, lotes que se pueden repetir), F03 (clasificación de compras N1–N4 y N6, cola por
+exposición, reglas con evidencia) y F03A (cartera: saldo por factura a cualquier fecha, parcialidades con IVA proporcional,
+notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. Sigue F04. Ver `docs/fases/ESTADO.md`.
 
 ## Requisitos
 - Python 3.12 o superior
@@ -20,8 +22,8 @@ por día, relaciones, cancelación posterior, lotes que se pueden repetir) termi
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02` y `make demo-f03` (o `python manage.py test despacho libro`,
-   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02` y `python manage.py demo_f03`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03` y `make demo-f03a` (o `python manage.py test despacho libro`,
+   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03` y `python manage.py demo_f03a`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
 Usuarios de la demostración (contraseña `demo1234`): `francisco` (socio), `contador` (ambas empresas),
@@ -60,6 +62,15 @@ para el contador. Como `contador`, «Reglas de clasificación» (liga al pie de 
 reglas suspendidas, carga los criterios del despacho y aprueba la política de conceptos pequeños; ahí está también la tabla que
 explica el orden de la cola. No existe «validar todas»: cada póliza es una decisión. Mes a volumen:
 `DESPACHO_HOY=2027-02-02 make run` y http://127.0.0.1:8000/e/RCN1905153K7/2027-01/bandeja/ (247 borradores).
+
+**Cartera (F03A):** corre `make demo-f03a` y `DESPACHO_HOY=2027-02-05 make run`. Como `francisco` abre
+http://127.0.0.1:8000/e/SNO2001019X1/2027-01/cartera/clientes/ (o Clientes → «Cuentas por cobrar») y entra a Operadora SASB:
+«Cambiar fecha de corte» al 31/12/2026 muestra 12,400.00 (V-001 12,000.00 y V-002 400.00) aunque en enero ya se cobró todo; al
+31/01/2027 muestra 0.00. Como `contador`, Mercados del Valle enseña cada aplicación con su IVA (parcialidad 1,379.31, nota de
+crédito 160.00, anticipo 800.00) y «Exportar estado de cuenta». Como `aux_norte`, en «Por validar» de enero la nota NC-03 muestra
+el saldo de V-004 antes y después, y NC-09 no se puede validar porque excede el saldo; en el estado de cuenta puede marcar un
+documento «en disputa» y subir una relación CSV `uuid,folio,saldo` en «Comparar por UUID». Los cobros y pagos de la demostración
+entran con su layout; la pantalla de bancos llega con F04.
 
 **Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
 `DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los

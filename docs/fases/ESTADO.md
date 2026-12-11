@@ -8,8 +8,9 @@
 | F02 · CFDI en lote y cobertura | ✅ Terminada (11/12/2026) | `make test`: 188 pruebas en verde (156 anteriores + 32 nuevas) · `make demo-f02`: 51 de 51 comprobaciones · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | Auditoría F00–F02 | ✅ Aprobada con correcciones (11/12/2026) | `make test`: 234 pruebas en verde (188 anteriores + 46 de regresión de la auditoría) · las cuatro demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 |
 | F03 · Propuestas y clasificación | ✅ Terminada (11/12/2026) | `make test`: 267 pruebas en verde (234 anteriores + 33 nuevas) · `make demo-f03`: 39 de 39 comprobaciones · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
-| F03A · Cartera | ⏳ Siguiente | — |
-| F04 … F12 | Pendientes | — |
+| F03A · Cartera: cuentas por cobrar y por pagar | ✅ Terminada (11/12/2026) | `make test`: 300 pruebas en verde (267 anteriores + 33 nuevas) · `make demo-f03a`: 55 de 55 comprobaciones · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
+| F04 · Bancos, layout, rectificación y conciliación | ⏳ Siguiente | — |
+| F04FX … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -420,3 +421,89 @@ o `libro/tests/test_auditoria.py` (27).
 - `contabilizar()` rechaza hoy con C10 la contrapartida de una póliza con efectos de cartera: F03A debe resolverla.
 - Las cuentas de función ya incluyen IVA trasladado no cobrado (209) e IVA acreditable pendiente (119-01): el traslado proporcional
   al cobro o pago (DEC-41) parte de ahí.
+
+## F03A · Qué quedó construido
+- **F03A.1 · Documento de cartera con tres ejes (M21, M22, A45).** `0007_cartera.sql` amplía `documento_cartera` con `iva`,
+  `iva_pendiente`, `vence`, `metodo` y el tipo `ANT_C` (anticipo de cliente); `CHECK (insoluto >= 0)`, `CHECK` del IVA pendiente y
+  «liquidado ⇒ IVA pendiente 0». `contabilizar()` bloquea la partida (`SELECT … FOR UPDATE`) antes de aplicar. `libro/cartera.py`
+  calcula por documento, a la fecha de corte, tres ejes independientes: **financiero** (Pendiente · Parcial · Pagada · Saldada con
+  nota de crédito · Anticipo aplicado · Cancelada), **comercial** (Por vencer · Vencida N días · En disputa) y **fiscal** (REP:
+  «Falta · vence 05/01», «Falta · venció 05/01», «Completo», «No requiere (PUE)»). La disputa es una marca (`cartera_marca`) con
+  motivo y bitácora: cambia el eje comercial, nunca el saldo.
+- **F03A.2 · Aplicaciones sin banco (M24, M25).** `preparacion.py` distingue cuatro eventos por CFDI: `PROVISION`, `NOTA_CREDITO`
+  (egreso con relación 01/03), `ANTICIPO` (ingreso con ClaveProdServ 84111506) y `APLICACION_ANTICIPO` (egreso con forma de pago 30
+  o relación 07). Nota emitida: 402 Devoluciones + 209 / Clientes (art. 7 LIVA). Nota recibida: Proveedor / gasto original en
+  proporción + 119. Anticipo: Bancos / 206 Anticipos de clientes (subcuenta por tercero) + 208, y nace un `ANT_C` por el importe sin
+  IVA. Egreso de aplicación: 206 + 209 / Clientes — **nunca contra 402** (V-29, RQ-28). Cada propuesta espera a que su documento
+  tenga póliza y lo dice; una nota mayor que el saldo queda en aclaración y no se valida (C12 si alguien lo intenta).
+- **F03A.3 · IVA proporcional (DEC-41, RQ-41).** Cada aplicación lleva su IVA: `importe × IVA / total` redondeado al centavo, y **la
+  que liquida traslada el remanente**, de modo que nunca queda un centavo en 209 o 119. `contabilizar()` recalcula ese IVA y rechaza
+  con C10 el que no corresponda. `cartera.propuesta_de_aplicacion()` arma la póliza de un cobro (Bancos + 209 / Clientes + 208) o de
+  un pago (Proveedor + 118 / Bancos + 119) a partir de un movimiento con layout confirmado.
+- **RQ-19 estricto.** Después de **cada** escritura `contabilizar()` comprueba, por subcuenta de tercero, que el saldo del mayor sea
+  la suma de sus documentos; si no, C10 y no se escribe nada. Ya no se puede mover la subcuenta de un tercero sin documento.
+- **Contrapartida con cartera.** Revertir una póliza con efectos de cartera devuelve el saldo y el IVA con aplicaciones de clase
+  `reversion`/`cancelacion`, fechadas, enlazadas a la aplicación que revierten (antes se rechazaba con C10).
+- **F03A.4 · Saldo a una fecha y antigüedad (RQ-32, B-22).** `saldo(corte) = insoluto actual + Σ aplicaciones con fecha de efecto
+  posterior al corte`; lo mismo para el IVA pendiente. `/e/<RFC>/<AAAA-MM>/cartera/clientes|proveedores/` muestra antigüedad por
+  vencimiento (0–30, 31–60, 61–90, más de 90), concentración, anticipos por aplicar, control RQ-19, «PPD cobradas sin REP» y «PUE
+  sin cobro al cierre de su mes» (DEC-26). El estado de cuenta por tercero es el prototipo B-22: saldo = cuenta de control,
+  vencido, documentos abiertos, «coincide con el layout y con el mayor», cada aplicación con su movimiento, póliza e IVA, cambio
+  de fecha de corte y exportación CSV (RFC en nombre y contenido, evento `EXPORTACION`).
+- **F03A.5 · Comparación externa por UUID (A46).** Se sube la relación del agente de cobranza o del proveedor (CSV `uuid,folio,saldo`);
+  queda como original con su huella y se clasifica: coincide · en tránsito · importe distinto · no registrada por ellos · no
+  registrada por nosotros, cada una con su tratamiento. Repetir la misma relación: 0 efectos. Comparar nunca toca el libro.
+- **Plazos parametrizados (regla 9).** Tabla `parametro` con fuente y vigencia: `cartera.dias_credito` = 30 y `rep.dia_limite` = 5,
+  sembrados como «por confirmar»; el contador los cambia con el permiso nuevo `definir_parametro` (evento `PARAMETRO_DEFINIDO`).
+- **Pantallas tocadas.** La ficha de «Por validar» muestra «Efecto en cartera» (saldo antes → después e IVA) y la clase del evento;
+  la factura muestra su saldo y sus notas relacionadas; Clientes y Proveedores enlazan a la cartera y al estado de cuenta.
+- **Permisos nuevos:** `marcar_cartera` y `comparar_cartera` (auxiliar, contador), `definir_parametro` (contador). El socio consulta
+  y exporta. La base niega al rol web escribir `documento_cartera`, `aplicacion`, `cartera_marca` y `comparacion_externa`.
+
+## F03A · Cifras de aceptación obtenidas (laboratorio MX-01 y perfil P1)
+| Cifra | Esperado | Obtenido |
+|---|---|---|
+| B-22 · Operadora SASB al 31/12/2026 | 12,400.00 = cuenta 105-01-001 · vencido 0.00 · 2 abiertos | ✓ (V-001 12,000.00 · V-002 400.00) |
+| El mismo estado de cuenta después de los cobros de enero | 12,400.00 al 31/12 · 0.00 al 31/01 | ✓ |
+| Parcialidad de 11,600.00 a V-002 | IVA 1,600.00; el remanente de 400.00 traslada 55.17 | ✓ (1,600.00 + 55.17 = 1,655.17) |
+| P1 · anticipo | 800 + 1,600 − 800 = 1,600 | ✓ (ventas de enero 30,000.00: el ingreso no se duplica) |
+| P1 · V-004 | 5,800.00 | ✓ (IVA pendiente 800.00) |
+| P1 · V-003 tras NC-01 y cobro de 10,000.00 | 12,040.00 | ✓ (IVA de la parcialidad 1,379.31; pendiente 1,660.69) |
+| P1 · CxC total · IVA cobrado en enero | 17,840.00 · 3,889.65 | ✓ |
+| Saldo de 209 = Σ IVA pendiente de los documentos | 2,460.69 | ✓ |
+| NC-02 de 580.00 sobre A-103 (3,480.00) | 2,900.00; segunda carga 0 efectos | ✓ |
+| F7 · dos operadores, 8,000.00 a V-080 de 10,000.00 | el segundo: C10 «Saldo 2,000.00 < 8,000.00; partida V-080.» | ✓ (también con dos hilos reales) |
+| V-29 · egreso de aplicación contra 402 | rechazo | ✓ C10 |
+| RQ-19 en cada validación | submayor = mayor | ✓ (14 validaciones de P1 y las dos empresas) |
+| Folios de enero | D-01 · I-01 · I-02 · E-01 · I-03 · D-02 · D-03 · D-04 · I-04 | ✓ |
+
+## F03A · Pruebas nuevas (33)
+- `libro/tests/test_cartera.py` (32): **Diciembre** (5) B-22 por servicio y por pantalla, G-001, vencimiento por parámetro, PUE;
+  **EneroP1** (25) cifras de P1, anticipo, nota de crédito, DEC-41 y V-44 (tres parcialidades sin centavo suelto), saldo a dos fechas,
+  antigüedad, RQ-19, F7, V-29, nota mayor que el saldo, nota antes que su factura, egreso sin anticipo, anticipo a proveedor, nota
+  de proveedor, contrapartida con cartera, tres ejes y disputa, REP, comparación por UUID y sus rechazos, permisos y aislamiento,
+  ficha con saldo antes/después, barreras de la base; **NotaNC02** (2) NC-02 y documento saldado sólo con nota.
+- `libro/tests/test_concurrencia.py` (+1): F7 con dos hilos reales sobre la misma partida.
+- Pruebas anteriores ajustadas a propósito: 11 cuentas de función (antes 7), control `anticipo_cliente`, y la nota NC-001 del
+  prototipo B-20 ahora tiene propuesta en espera de V-003 (antes «sin propuesta»).
+
+## F03A · Lo que quedó fuera y por qué
+- **Estado bancario y conciliación**: los cobros y pagos entran hoy con su layout confirmado y `propuesta_de_aplicacion()`; la
+  pantalla de bancos, la propuesta a partir del movimiento y el REP como hallazgo contable son F04. La póliza del anticipo usa la
+  cuenta de función `anticipo.banco` hasta que F04 enlace el movimiento real.
+- **Anticipos a proveedores** (120 / `ANT_P`): el CFDI recibido de anticipo no genera propuesta y lo dice («se registra al identificar
+  su pago en el banco (F04)»).
+- **Moneda extranjera**: cartera sólo en MXN; el control «por tercero y moneda» se completa con F04FX.
+- **Una nota que relaciona varias facturas, o varios anticipos para una factura**: la propuesta queda en aclaración; se reparte a mano
+  en una fase posterior.
+- **IVA retenido y otros impuestos en notas y anticipos**: se detienen con su motivo; el tratamiento es de F06 (fiscal).
+- **Plazos**: 30 días de crédito y día 5 para el REP están sembrados como «por confirmar»; el contador y el fiscalista deben
+  confirmarlos con su fuente antes de usar datos reales.
+- **Quién valida en la demostración**: Francisco es socio y sólo consulta; valida `aux_norte`.
+
+## Notas para F04
+- `cartera.propuesta_de_aplicacion(mov_id, fecha, cuenta_banco, aplicaciones)` ya arma el cobro o pago con IVA proporcional: F04 debe
+  alimentarla desde el movimiento bancario identificado, no reescribirla.
+- `aplicacion.mov_id` enlaza cada parcialidad con su movimiento; `layout.confirmar_layout` es hoy la única fuente de identificación.
+- El anticipo (`ANT_C`) se busca por `uuid_cfdi`; su depósito todavía no está conciliado con el banco.
+- RQ-19 es estricto: cualquier póliza de bancos que toque una subcuenta de tercero debe traer su aplicación o su alta.

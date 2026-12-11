@@ -342,10 +342,16 @@ class Contrapartida(ConNucleo):
             self.assertRechazo("C05", "D-01 ya fue revertida.", otra)
             self.assertTrue(consultas.balanza(PER, 1).cuadra)
 
-    def test_poliza_con_cartera_no_se_revierte_todavia(self):
+    def test_poliza_con_cartera_se_revierte_y_su_documento_queda_cancelado(self):
+        """F03A · la contrapartida de una provisión deja su documento en cero, con efecto en la fecha de la contrapartida."""
+        from libro.models import Aplicacion, DocumentoCartera
         with self.ctx():
             r, _ = self.provision("V-001", "11600.00", "10000.00", "1600.00")
         with self.ctx(rol="contador"):
             p = proponer_contrapartida(Poliza.objects.get(pk=r.poliza_id), date(2026, 12, 6), "Factura cancelada")
-            e = self.assertRechazo("C10", None, p)
-            self.assertIn("F03A", e.mensaje)
+            c = self.val(p)
+            d = DocumentoCartera.objects.get(folio="V-001")
+            a = Aplicacion.objects.get(documento=d)
+            self.assertEqual((d.total, d.insoluto, a.clase, a.importe, a.fecha_efecto, a.poliza_id),
+                             (D("11600.00"), D("0.00"), "cancelacion", D("11600.00"), date(2026, 12, 6), c.poliza_id))
+            self.assertEqual(consultas.saldo(self.CXC), D("0.00"))

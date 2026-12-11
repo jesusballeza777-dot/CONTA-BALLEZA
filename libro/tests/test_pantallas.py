@@ -130,10 +130,11 @@ class Pantallas(Nucleo, TestCase):
         p["altas"] = [dict(tipo="CXC", folio="V-1", tercero_id=self.cli_id, cuenta=self.CXC, total="100.00")]
         p["fuente_id"] = 1
         r = self.aux.post(f"{A}/polizas/validar/", {"propuesta": json.dumps(p), "clave": clave, "huella_vista": oculto(ficha, "huella_vista")})
-        self.assertEqual(r.status_code, 302)
+        # La captura manual no da de alta documentos; y desde F03A la subcuenta de un tercero no se mueve sin documento (RQ-19).
+        self.assertContains(r, "C10 · La subcuenta 105-01-001 quedaría en 100.00 y sus documentos suman 0.00 (RQ-19).", status_code=422)
         with self.ctx():
             from libro.models import DocumentoCartera
-            self.assertEqual((Poliza.objects.count(), DocumentoCartera.objects.count()), (1, 0))
+            self.assertEqual((Poliza.objects.count(), DocumentoCartera.objects.count()), (0, 0))
         self.assertEqual(self.aux.post(f"{A}/polizas/validar/", {"propuesta": "{no es json", "clave": clave, "huella_vista": "x"}).status_code, 400)
 
     def test_editar_regresa_a_la_captura_con_lo_capturado(self):
