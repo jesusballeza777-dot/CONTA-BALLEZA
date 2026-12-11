@@ -98,7 +98,7 @@ class PrimeraFacturaEnCompetencia(Nucleo, TransactionTestCase):
         v = verificar_respaldo(archivo)
         self.assertTrue(v["ok"], v["errores"])
         self.assertEqual({k: v["conteos"][k] for k in ("documento_fiscal", "propuesta", "cuenta_funcion", "ingesta_rechazo", "poliza")},
-                         {"documento_fiscal": 2, "propuesta": 2, "cuenta_funcion": 4, "ingesta_rechazo": 0, "poliza": 2})
+                         {"documento_fiscal": 2, "propuesta": 2, "cuenta_funcion": 7, "ingesta_rechazo": 0, "poliza": 2})
         with connection.cursor() as c:
             c.execute(f"DROP SCHEMA {ident(self.a.esquema)} CASCADE")
         self.assertEqual(restaurar(archivo)["conteos"], v["conteos"])
@@ -106,7 +106,7 @@ class PrimeraFacturaEnCompetencia(Nucleo, TransactionTestCase):
         with self.ctx():
             self.assertEqual(list(Propuesta.objects.order_by("referencia").values_list("referencia", "estado")),
                              [("V-001", "validada"), ("V-002", "preparada")])
-            self.assertEqual(CuentaFuncion.objects.count(), 4)
+            self.assertEqual(CuentaFuncion.objects.count(), 7)
             # Recargar tras restaurar sigue sin efecto, y la propuesta pendiente se valida con folio consecutivo.
             self.assertEqual(registrar_cfdi("V-001.xml", FIXTURE.read_bytes()).estado, "duplicado")
             p2 = Propuesta.objects.get(referencia="V-002")

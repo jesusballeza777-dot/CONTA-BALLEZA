@@ -487,11 +487,174 @@ class Propuesta(models.Model):
     preparada_en = models.DateTimeField(auto_now_add=True)
     decidida_por = models.TextField(null=True)
     decidida_en = models.DateTimeField(null=True)
+    # F03 · DEC-33: datos de presentación que ordenan la cola (nunca autorizan). Se recalculan mientras la propuesta vive.
+    nivel = models.TextField(default="N1")
+    evidencia_k = models.IntegerField(default=0)
+    evidencia_n = models.IntegerField(default=0)
+    confianza = models.DecimalField(max_digits=7, decimal_places=4, default=0)
+    exposicion = models.DecimalField(max_digits=18, decimal_places=2, default=0)
 
     class Meta:
         managed = False
         db_table = "propuesta"
         ordering = ["fecha", "id"]
+
+
+class ReglaClasificacion(models.Model):
+    """F03 · M20. A qué cuenta va un concepto. Borrador → aprobada vN → suspendida / reemplazada / descartada."""
+    nivel = models.TextField()                     # N1 | N3 | N4
+    alcance = models.TextField()                   # rfc | rfc_clave | clave | criterio
+    rfc = models.TextField(default="")
+    clave_prod_serv = models.TextField(default="")
+    uso_cfdi = models.TextField(default="")
+    cuenta = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta", related_name="+")
+    version = models.IntegerField(default=1)
+    estado = models.TextField(default="borrador")
+    vigente_desde = models.DateField(null=True)
+    vigente_hasta = models.DateField(null=True)
+    fuente = models.TextField()
+    origen_documento = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    propuesta_por = models.TextField()
+    propuesta_en = models.DateTimeField(auto_now_add=True)
+    aprobada_por = models.TextField(null=True)
+    aprobada_en = models.DateTimeField(null=True)
+    decidida_por = models.TextField(null=True)
+    decidida_en = models.DateTimeField(null=True)
+    motivo = models.TextField(default="")
+
+    class Meta:
+        managed = False
+        db_table = "regla_clasificacion"
+        ordering = ["nivel", "rfc", "clave_prod_serv", "uso_cfdi", "-version"]
+
+    @property
+    def llave(self):
+        return (self.alcance, self.rfc, self.clave_prod_serv, self.uso_cfdi)
+
+    @property
+    def condicion(self):
+        """La condición en palabras, para la persona."""
+        if self.alcance == "rfc":
+            return f"Siempre el RFC {self.rfc}"
+        if self.alcance == "rfc_clave":
+            return f"RFC {self.rfc} + ClaveProdServ {self.clave_prod_serv}"
+        if self.alcance == "clave":
+            return f"ClaveProdServ {self.clave_prod_serv}"
+        partes = ([f"ClaveProdServ que empieza con {self.clave_prod_serv}"] if self.clave_prod_serv else []) + (
+            [f"uso del CFDI {self.uso_cfdi}"] if self.uso_cfdi else [])
+        return "Criterio del despacho: " + " y ".join(partes)
+
+
+class ClasificacionLinea(models.Model):
+    """RQ-21 · Por qué un concepto de la propuesta va a su cuenta: nivel, razón, evidencia y versión de la regla."""
+    propuesta = models.ForeignKey(Propuesta, on_delete=models.DO_NOTHING, related_name="clasificacion")
+    renglon = models.IntegerField()
+    clave_prod_serv = models.TextField(default="")
+    descripcion = models.TextField(default="")
+    importe = models.DecimalField(max_digits=18, decimal_places=2)
+    cuenta = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta", null=True, related_name="+")
+    cuenta_propia = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta_propia", null=True, related_name="+")
+    nivel = models.TextField()
+    razon = models.TextField()
+    evidencia = models.JSONField(default=dict)
+    regla = models.ForeignKey(ReglaClasificacion, on_delete=models.DO_NOTHING, null=True, related_name="lineas")
+    regla_version = models.IntegerField(null=True)
+    variante = models.BooleanField(default=False)
+    agrupada = models.BooleanField(default=False)
+
+    class Meta:
+        managed = False
+        db_table = "clasificacion_linea"
+        ordering = ["propuesta_id", "renglon"]
+
+
+class CorreccionClasificacion(models.Model):
+    """F03.4 · La persona cambió la cuenta de un concepto. Manda en ese documento; puede proponer una regla."""
+    documento = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, related_name="correcciones")
+    renglon = models.IntegerField()
+    propuesta = models.ForeignKey(Propuesta, on_delete=models.DO_NOTHING, related_name="+")
+    cuenta_antes = models.TextField(null=True)
+    nivel_antes = models.TextField(default="")
+    regla_antes = models.ForeignKey(ReglaClasificacion, on_delete=models.DO_NOTHING, null=True, related_name="correcciones")
+    cuenta = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta", related_name="+")
+    alcance = models.TextField()                   # factura | rfc | rfc_clave
+    regla_propuesta = models.ForeignKey(ReglaClasificacion, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    corregida_por = models.TextField()
+    corregida_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "correccion_clasificacion"
+        ordering = ["id"]
+
+
+class PoliticaAgrupacion(models.Model):
+    """DEC-14 · Política de conceptos pequeños que aprobó el contador: tope, fuente y versión."""
+    version = models.IntegerField()
+    tope = models.DecimalField(max_digits=18, decimal_places=2)
+    estado = models.TextField(default="aprobada")
+    fuente = models.TextField()
+    aprobada_por = models.TextField()
+    aprobada_en = models.DateTimeField(auto_now_add=True)
+    retirada_por = models.TextField(null=True)
+    retirada_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "politica_agrupacion"
+        ordering = ["-version"]
+
+
+class Aclaracion(models.Model):
+    """B-16 · Alt+A. Pregunta del auxiliar sobre una propuesta; la responde el contador."""
+    evento_tipo = models.TextField()
+    evento_origen = models.TextField()
+    documento = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, null=True, related_name="aclaraciones")
+    propuesta = models.ForeignKey(Propuesta, on_delete=models.DO_NOTHING, related_name="+")
+    referencia = models.TextField()
+    pregunta = models.TextField()
+    pedida_por = models.TextField()
+    pedida_en = models.DateTimeField(auto_now_add=True)
+    respuesta = models.TextField(null=True)
+    respondida_por = models.TextField(null=True)
+    respondida_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "aclaracion"
+        ordering = ["-id"]
+
+
+class LotePreparacion(models.Model):
+    """M06 · Una operación que prepara los borradores de muchos documentos. Preparar no autoriza."""
+    iniciado_por = models.TextField()
+    iniciado_en = models.DateTimeField(auto_now_add=True)
+    documentos = models.IntegerField(default=0)
+    nuevas = models.IntegerField(default=0)
+    sin_cambio = models.IntegerField(default=0)
+    listas = models.IntegerField(default=0)
+    por_clasificar = models.IntegerField(default=0)
+    requieren_dato = models.IntegerField(default=0)
+
+    class Meta:
+        managed = False
+        db_table = "lote_preparacion"
+        ordering = ["-id"]
+
+
+class RevisionTiempo(models.Model):
+    """F03.3 · Tiempo por ficha: desde que se le muestra a la persona hasta que decide."""
+    propuesta = models.ForeignKey(Propuesta, on_delete=models.DO_NOTHING, related_name="+")
+    usuario = models.TextField()
+    abierta_en = models.DateTimeField()
+    cerrada_en = models.DateTimeField(auto_now_add=True)
+    segundos = models.IntegerField()
+    resultado = models.TextField()
+
+    class Meta:
+        managed = False
+        db_table = "revision_tiempo"
+        ordering = ["-id"]
 
 
 # ════════════════════════════════════════════════════════════════════ F02 · lotes, metadatos, cobertura y relaciones

@@ -18,6 +18,15 @@ urlpatterns = [
     path("<str:periodo>/bandeja/", d.bandeja, name="bandeja"),
     path("<str:periodo>/bandeja/validar/", d.bandeja_validar, name="bandeja_validar"),
     path("<str:periodo>/bandeja/confirmar-tercero/", d.bandeja_confirmar_tercero, name="bandeja_confirmar_tercero"),
+    # F03 · M06/M20: corrección (Alt+E), aclaración (Alt+A), preparación en lote y reglas de clasificación
+    path("<str:periodo>/bandeja/corregir/", d.bandeja_corregir, name="bandeja_corregir"),
+    path("<str:periodo>/bandeja/aclarar/", d.bandeja_aclarar, name="bandeja_aclarar"),
+    path("<str:periodo>/bandeja/responder/", d.bandeja_responder, name="bandeja_responder"),
+    path("<str:periodo>/bandeja/preparar/", d.bandeja_preparar, name="bandeja_preparar"),
+    path("<str:periodo>/reglas/", d.reglas, name="reglas"),
+    path("<str:periodo>/reglas/criterios/", d.reglas_criterios, name="reglas_criterios"),
+    path("<str:periodo>/reglas/politica/", d.reglas_politica, name="reglas_politica"),
+    path("<str:periodo>/reglas/<int:regla_id>/<str:accion>/", d.regla_decidir, name="regla_decidir"),
     # F01 · M02 catálogo
     path("<str:periodo>/cuentas/", n.cuentas, name="cuentas"),
     path("<str:periodo>/cuentas/f3/", n.cuentas_f3, name="cuentas_f3"),

@@ -7,7 +7,10 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+from urllib.parse import urlencode
+
 from django.contrib import messages
+from django.core import signing
 from django.core.paginator import Paginator
 from django.db.models import Count
 from django.db.models.functions import TruncMonth
@@ -20,11 +23,12 @@ from despacho import calendario, reloj
 from despacho.bitacora import registrar
 from despacho.permisos import puede, requiere
 
-from . import cancelaciones, cobertura, consultas, ingesta, lotes, metadatos, preparacion, relaciones
+from . import cancelaciones, clasificacion, cobertura, confianza, consultas, ingesta, lotes, metadatos, preparacion, relaciones
 from . import terceros as svc_terceros
 from .cfdi import IMPUESTOS, MAX_XML, TIPOS
 from .contabilidad import NOMBRES_TIPO, Rechazo, contabilizar
-from .models import CfdiMetadato, DocumentoFiscal, DocumentoRelacion, Hallazgo, IngestaRechazo, Periodo, Poliza, Propuesta
+from .models import (Aclaracion, CfdiMetadato, ClasificacionLinea, CorreccionClasificacion, Cuenta, DocumentoFiscal, DocumentoRelacion,
+                     Hallazgo, IngestaRechazo, Periodo, PoliticaAgrupacion, Poliza, Propuesta, ReglaClasificacion)
 from .originales import MAX_BYTES
 from .views import _base
 from .views_nucleo import _lineas_para_pantalla, _totales
@@ -217,19 +221,107 @@ def metadatos_anular(request, rfc, periodo, carga_id):
 
 
 # ════════════════════════════════════════════════════════════════════════════════ M06 · Bandeja
-def _pendientes(periodo):
+FILTROS = ("sentido", "dia", "nivel", "estado", "tercero")
+SENTIDOS = {"ventas": "emitido", "compras": "recibido"}
+ESTADOS_FILTRO = {"listas": "Listas para validar", "dato": "Requieren dato", "clasificar": "Por clasificar",
+                  "aclaracion": "Con aclaración"}
+
+
+def _filtro(request):
+    """El filtro de la bandeja, limpio. Viene de la URL (o del formulario al validar)."""
+    datos = {**request.GET.dict(), **(request.POST.dict() if request.method == "POST" else {})}
+    f = {}
+    if datos.get("sentido") in SENTIDOS:
+        f["sentido"] = datos["sentido"]
+    if _fecha(datos.get("dia")):
+        f["dia"] = _fecha(datos.get("dia")).isoformat()
+    if datos.get("nivel") in clasificacion.NIVELES:
+        f["nivel"] = datos["nivel"]
+    if datos.get("estado") in ESTADOS_FILTRO:
+        f["estado"] = datos["estado"]
+    if str(datos.get("tercero") or "").isdigit():
+        f["tercero"] = str(int(datos["tercero"]))
+    return f
+
+
+def _qs(f, **extra):
+    """Cadena de consulta con el filtro (y lo que se agregue), para que cada enlace y cada formulario lo conserve."""
+    return urlencode({**f, **{k: v for k, v in extra.items() if v not in (None, "")}})
+
+
+def _pendientes(periodo, f=None):
+    """La cola: propuestas vivas del periodo, por exposición (DEC-33: lo que más puede costar, primero)."""
+    f = f or {}
     ini, fin = consultas.limites(periodo)
-    return Propuesta.objects.filter(fecha__range=(ini, fin), estado__in=VIVAS).select_related("documento", "documento__tercero")
+    q = Propuesta.objects.filter(fecha__range=(ini, fin), estado__in=VIVAS).select_related("documento", "documento__tercero")
+    if "sentido" in f:
+        q = q.filter(documento__rol=SENTIDOS[f["sentido"]])
+    if "dia" in f:
+        q = q.filter(fecha=f["dia"])
+    if "nivel" in f:
+        q = q.filter(nivel=f["nivel"])
+    if "tercero" in f:
+        q = q.filter(documento__tercero_id=f["tercero"])
+    if f.get("estado") == "listas":
+        q = q.filter(pendiente="", estado__in=("preparada", "devuelta"))
+    elif f.get("estado") == "dato":
+        q = q.exclude(pendiente="").exclude(nivel="N6")
+    elif f.get("estado") == "clasificar":
+        q = q.filter(nivel="N6")
+    elif f.get("estado") == "aclaracion":
+        q = q.filter(estado__in=("en_revision", "devuelta"))
+    return q.order_by("-exposicion", "fecha", "id")
 
 
-def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200):
+def _lista_para(rol):
+    """Lo que esa persona puede decidir ya: sin dato pendiente y, si hay aclaración abierta, sólo quien la responde."""
+    estados = VIVAS if puede(rol, "responder_aclaracion") else ("preparada", "devuelta")
+    return dict(pendiente="", estado__in=estados)
+
+
+def _siguiente(periodo, f, rol, despues_de=None):
+    """«Validar esta póliza y abrir la siguiente»: la siguiente lista para validar en el mismo filtro y orden."""
+    listas = list(_pendientes(periodo, f).filter(**_lista_para(rol)).values_list("id", "exposicion", "fecha"))
+    if not listas:
+        return None
+    if despues_de is not None:
+        clave = (-despues_de.exposicion, despues_de.fecha, despues_de.id)
+        for pid, expo, fecha in listas:
+            if (-expo, fecha, pid) > clave:
+                return pid
+    return listas[0][0]
+
+
+def _sello(prop):
+    """Marca de cuándo se mostró la ficha, firmada: de ahí sale el tiempo por ficha (F03.3)."""
+    return signing.dumps({"p": prop.id, "t": timezone.now().isoformat()}, salt="ficha")
+
+
+def _abierta_en(request, prop):
+    try:
+        d = signing.loads(request.POST.get("abierta", ""), salt="ficha", max_age=24 * 3600)
+        if d.get("p") != prop.id:
+            return None
+        return timezone.datetime.fromisoformat(d["t"])
+    except (signing.BadSignature, KeyError, ValueError, TypeError):
+        return None
+
+
+def _mm_ss(segundos):
+    return None if segundos is None else f"{segundos // 60}:{segundos % 60:02d}"
+
+
+def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, filtro=None, editar=False):
     ctx = request.contexto
-    lista = list(_pendientes(periodo))
+    f = _filtro(request) if filtro is None else filtro
+    lista = list(_pendientes(periodo, f))
     for x in lista:
         x.tercero_nombre = (x.documento.tercero.nombre if x.documento and x.documento.tercero else
                             (x.documento.contraparte_nombre if x.documento else "—"))
+        x.etiqueta = _etiqueta(x)
     if prop is None and lista:
-        prop = lista[0]
+        listas = [x for x in lista if not x.pendiente and (x.estado != "en_revision" or puede(ctx.rol, "responder_aclaracion"))]
+        prop = (listas or lista)[0]                  # recuperación de sesión: el primer pendiente del mismo filtro
     ficha = None
     if prop is not None:
         doc = prop.documento
@@ -238,14 +330,25 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200):
         lineas = _lineas_para_pantalla(p)
         tercero = doc.tercero if doc else None
         por_confirmar = None
-        if doc and tercero is not None and prop.estado in VIVAS and (tercero.estado == "propuesto" or not tercero.roles.filter(rol="cliente").exists()):
-            por_confirmar = dict(tercero=tercero, rol="cliente", subcuenta=svc_terceros.subcuenta_propuesta("cliente", doc.moneda))
+        rol_tercero = preparacion.rol_de_tercero(doc) if doc else "cliente"
+        if doc and tercero is not None and prop.estado in VIVAS and (tercero.estado == "propuesto" or not tercero.roles.filter(rol=rol_tercero).exists()):
+            por_confirmar = dict(tercero=tercero, rol=rol_tercero, subcuenta=svc_terceros.subcuenta_propuesta(rol_tercero, doc.moneda))
+        clas = clasificacion.lineas_guardadas(prop) if doc and doc.rol == "recibido" else []
+        nombres = {c.codigo: c.nombre for c in Cuenta.objects.filter(codigo__in=[l.cuenta for l in clas if l.cuenta])}
+        for l in clas:
+            l.cuenta_nombre = nombres.get(l.cuenta, "")
+            l.limite = confianza.cuatro(l.wilson) if l.n else None
+        abierta = clasificacion.aclaracion_abierta(prop)
         ficha = dict(
             prop=prop, doc=doc, p=p, lineas=lineas, cargos=cargos, abonos=abonos, diferencia=diferencia,
             efecto=consultas.efecto_esperado(p.get("lineas", [])), tasas=_tasas(doc) if doc else [],
             tercero=tercero, por_confirmar=por_confirmar, tipo_nombre=NOMBRES_TIPO.get(p.get("tipo"), p.get("tipo")),
-            validable=(prop.estado in VIVAS and not prop.pendiente and diferencia == 0 and bool(cargos)),
-            fuera_de_periodo=prop.fecha.strftime("%Y-%m") != periodo)
+            validable=(prop.estado in VIVAS and not prop.pendiente and diferencia == 0 and bool(cargos)
+                       and (prop.estado != "en_revision" or puede(ctx.rol, "responder_aclaracion"))),
+            fuera_de_periodo=prop.fecha.strftime("%Y-%m") != periodo, clas=clas, etiqueta=_etiqueta(prop),
+            lectura=confianza.lectura(prop.confianza)[1], aclaraciones=clasificacion.aclaraciones_de(prop), aclaracion_abierta=abierta,
+            sello=_sello(prop) if prop.estado in VIVAS else "", es_compra=bool(doc and doc.rol == "recibido"),
+            editable=bool(doc and doc.rol == "recibido" and prop.estado in VIVAS and clas))
     hoy = timezone.localdate()
     ini_hoy = timezone.make_aware(timezone.datetime.combine(hoy, timezone.datetime.min.time()))
     validadas_hoy = Propuesta.objects.filter(estado="validada", decidida_en__gte=ini_hoy, decidida_en__lt=ini_hoy + timedelta(days=1)).count()
@@ -255,45 +358,82 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200):
     hecha = Poliza.objects.filter(pk=request.GET.get("hecha") or 0).first() if str(request.GET.get("hecha", "")).isdigit() else None
     if hecha is not None:
         hecha.cuenta_cartera = next((d.cuenta_id for d in hecha.documentos.all()), None)
+    tiempos = clasificacion.tiempos_del_dia(usuario=ctx.nombre_usuario)
+    sin_propuesta = clasificacion.documentos_sin_propuesta().filter(fecha_economica__range=(ini, fin)).count()
     return render(request, "libro/bandeja.html", _base(
         request, lista=lista, ficha=ficha, rechazo=rechazo, validadas_hoy=validadas_hoy, hecha=hecha,
-        rechazos=IngestaRechazo.objects.filter(registrado_en__gte=ini_per, registrado_en__lt=fin_per)[:20],
+        rechazos=IngestaRechazo.objects.filter(registrado_en__gte=ini_per, registrado_en__lt=fin_per)[:20] if not f else [],
         ultima=DocumentoFiscal.objects.order_by("-registrado_en").first(),
-        puede_validar=puede(ctx.rol, "contabilizar"), puede_confirmar=puede(ctx.rol, "editar_terceros")), status=status)
+        puede_validar=puede(ctx.rol, "contabilizar"), puede_confirmar=puede(ctx.rol, "editar_terceros"),
+        puede_corregir=puede(ctx.rol, "corregir_clasificacion"), puede_preguntar=puede(ctx.rol, "pedir_aclaracion"),
+        puede_responder=puede(ctx.rol, "responder_aclaracion"), puede_preparar=puede(ctx.rol, "subir_original"),
+        filtro=f, qs=_qs(f), estados_filtro=ESTADOS_FILTRO, niveles=clasificacion.NIVELES, editar=editar,
+        listas=sum(1 for x in lista if not x.pendiente and x.estado != "en_revision"),
+        tiempo_promedio=_mm_ss(tiempos["promedio"]), tiempo_mediana=_mm_ss(tiempos["mediana"]), fichas_medidas=tiempos["n"],
+        sin_propuesta=sin_propuesta, borradores=ReglaClasificacion.objects.filter(estado="borrador").count(),
+        alcances=clasificacion.ALCANCES_CORRECCION,
+        cuentas_dl=sorted(clasificacion.cuentas_proponibles().values(), key=lambda c: c.codigo) if (ficha and ficha["editable"]) else []),
+        status=status)
+
+
+def _etiqueta(prop):
+    """Como en B-16: «N1», «N2 · 14 de 15», «N6»."""
+    if prop.nivel == "N2":
+        return f"N2 · {prop.evidencia_k} de {prop.evidencia_n}"
+    return "Manual" if prop.nivel == "MANUAL" else prop.nivel
 
 
 @requiere("ver")
 def bandeja(request, rfc, periodo):
-    """B-16 · Lista de propuestas por validar y la ficha de una: origen (XML), asiento y efecto esperado."""
+    """B-16 · La cola por exposición y la ficha de UNA propuesta: origen (XML), clasificación, asiento y efecto esperado."""
+    f = _filtro(request)
+    llave = f"bandeja|{rfc}"
+    if not any(k in request.GET for k in (*FILTROS, "p", "todo", "hecha", "editar")) and request.session.get(llave):
+        # Sesión interrumpida: al volver se retoma el mismo filtro, en su primer pendiente (M06).
+        return redirect(f"{request.path}?{urlencode(request.session[llave])}")
+    if f:
+        request.session[llave] = f
+    elif "todo" in request.GET:
+        request.session.pop(llave, None)
     prop = None
     if request.GET.get("p"):
-        prop = Propuesta.objects.filter(pk=request.GET.get("p")).select_related("documento", "documento__tercero", "poliza").first()
+        prop = Propuesta.objects.filter(pk=request.GET.get("p") if str(request.GET.get("p")).isdigit() else 0).select_related(
+            "documento", "documento__tercero", "poliza").first()
         if prop is None:
             raise Http404("La propuesta no existe en esta empresa.")
         if prop.estado == "obsoleta":
             viva = Propuesta.objects.filter(evento_tipo=prop.evento_tipo, evento_origen=prop.evento_origen).exclude(estado="obsoleta").first()
             if viva is not None:
                 messages.info(request, f"La propuesta de {prop.referencia} se preparó de nuevo (v{viva.version}). Estás viendo la vigente.")
-                return redirect(f"{request.path}?p={viva.id}")
+                return redirect(f"{request.path}?{_qs(f, p=viva.id)}")
             messages.warning(request, f"La propuesta de {prop.referencia} está detenida y no se puede validar: {prop.motivo}")
-            return redirect(request.path)
+            return redirect(f"{request.path}?{_qs(f)}")
         elif prop.estado in VIVAS and prop.documento is not None and puede(request.contexto.rol, "subir_original"):
             # Lo que se muestra es lo vigente: si cambió el tercero o la regla, se prepara la versión siguiente.
             vigente = preparacion.preparar(prop.documento)
             if vigente is not None and vigente.id != prop.id:
-                return redirect(f"{request.path}?p={vigente.id}")
-    return _pantalla_bandeja(request, periodo, prop)
+                return redirect(f"{request.path}?{_qs(f, p=vigente.id)}")
+            prop = vigente or prop
+    return _pantalla_bandeja(request, periodo, prop, filtro=f, editar="editar" in request.GET)
 
 
 @requiere("contabilizar")
 @require_POST
 def bandeja_validar(request, rfc, periodo):
-    """Una decisión sobre UNA propuesta visible → contabilizar(). Se valida la versión vigente con la huella que la persona vio."""
-    vista = Propuesta.objects.filter(pk=request.POST.get("propuesta_id") or 0).first()
+    """Una decisión sobre UNA propuesta visible → contabilizar(). Se valida la versión vigente con la huella que la persona vio.
+
+    «Validar esta póliza y abrir la siguiente» (Alt+V): publica sólo ésta y abre la siguiente del mismo filtro.
+    Ningún atajo publica más de una póliza: este servicio recibe una propuesta y una huella, nunca una lista.
+    """
+    if len(request.POST.getlist("propuesta_id")) != 1:
+        return HttpResponseBadRequest("Se valida una póliza a la vez.")
+    vista = Propuesta.objects.filter(pk=request.POST.get("propuesta_id") if str(request.POST.get("propuesta_id")).isdigit() else 0).first()
     if vista is None:
         return HttpResponseBadRequest("Propuesta desconocida.")
+    f = _filtro(request)
     vigente = (Propuesta.objects.filter(evento_tipo=vista.evento_tipo, evento_origen=vista.evento_origen).exclude(estado="obsoleta")
                .select_related("documento", "documento__tercero").first()) or vista
+    abierta_en = _abierta_en(request, vista)
     try:
         r = contabilizar(vigente.contenido, clave_idem=vigente.clave_idem, huella_vista=request.POST.get("huella_vista", ""),
                          rfc_ruta=rfc, periodo=periodo)
@@ -301,32 +441,230 @@ def bandeja_validar(request, rfc, periodo):
         if vigente.estado in VIVAS:
             Propuesta.objects.filter(pk=vigente.pk, estado__in=VIVAS).update(error=f"{e.codigo} · {e.mensaje}")
             vigente.error = f"{e.codigo} · {e.mensaje}"
-        return _pantalla_bandeja(request, periodo, vigente, rechazo=e, status=422)
+            clasificacion.registrar_tiempo(vigente, abierta_en, "rechazo")
+        return _pantalla_bandeja(request, periodo, vigente, rechazo=e, status=422, filtro=f)
     base = f"/e/{rfc}/{periodo}"
     if r.nuevo:
+        clasificacion.registrar_tiempo(vigente, abierta_en, "validada")
         messages.success(request, f"Póliza {r.folio} publicada: {vigente.referencia}. Sólo esa.")
+        # Lo validado ya es historial (N2) y marcador de sus reglas: se actualiza lo que sigue en la cola del mismo tercero.
+        if vigente.documento is not None and vigente.documento.tercero is not None and puede(request.contexto.rol, "subir_original"):
+            if vigente.documento.rol == "recibido":
+                preparacion.actualizar_del_tercero(vigente.documento.tercero)
+                clasificacion.refrescar_orden()
+            else:
+                preparacion.refrescar_orden_de_ventas(vigente.regla_version)
     else:
         messages.info(request, f"{r.folio}: {vigente.referencia} ya estaba publicada; 0 efectos.")
-    siguiente = _pendientes(periodo).first()
-    if siguiente is not None:
-        return redirect(f"{base}/bandeja/?p={siguiente.id}&hecha={r.poliza_id}")
-    return redirect(f"{base}/bandeja/?hecha={r.poliza_id}")
+    siguiente = _siguiente(periodo, f, request.contexto.rol, despues_de=vigente)
+    if siguiente is None:
+        siguiente = _pendientes(periodo, f).values_list("id", flat=True).first()
+    return redirect(f"{base}/bandeja/?{_qs(f, p=siguiente, hecha=r.poliza_id)}")
 
 
 @requiere("editar_terceros")
 @require_POST
 def bandeja_confirmar_tercero(request, rfc, periodo):
-    """El auxiliar confirma con un clic al tercero propuesto desde el CFDI; su propuesta se prepara de nuevo."""
-    prop = Propuesta.objects.filter(pk=request.POST.get("propuesta_id") or 0).select_related("documento", "documento__tercero").first()
+    """El auxiliar confirma con un clic al tercero propuesto desde el CFDI; sus propuestas se preparan de nuevo."""
+    prop = Propuesta.objects.filter(pk=request.POST.get("propuesta_id") if str(request.POST.get("propuesta_id")).isdigit() else 0).select_related(
+        "documento", "documento__tercero").first()
     if prop is None or prop.documento is None or prop.documento.tercero is None:
         return HttpResponseBadRequest("Propuesta desconocida.")
+    f = _filtro(request)
     t = prop.documento.tercero
+    rol = preparacion.rol_de_tercero(prop.documento)
     try:
-        tr = svc_terceros.confirmar_tercero(t, "cliente", prop.documento.moneda)
+        tr = svc_terceros.confirmar_tercero(t, rol, prop.documento.moneda)
     except svc_terceros.ErrorTercero as e:
         messages.error(request, f"{e.codigo} · {e.mensaje}")
-        return redirect(f"/e/{rfc}/{periodo}/bandeja/?p={prop.id}")
-    messages.success(request, f"{t.nombre} confirmado como cliente con la subcuenta {tr.subcuenta_id}.")
+        return redirect(f"/e/{rfc}/{periodo}/bandeja/?{_qs(f, p=prop.id)}")
+    messages.success(request, f"{t.nombre} confirmado como {rol} con la subcuenta {tr.subcuenta_id}.")
     preparacion.actualizar_del_tercero(t)
     viva = preparacion.propuesta_viva(prop.documento)
-    return redirect(f"/e/{rfc}/{periodo}/bandeja/?p={(viva or prop).id}")
+    return redirect(f"/e/{rfc}/{periodo}/bandeja/?{_qs(f, p=(viva or prop).id)}")
+
+
+def _propuesta_del_post(request):
+    pid = request.POST.get("propuesta_id")
+    return Propuesta.objects.filter(pk=pid if str(pid).isdigit() else 0).select_related("documento", "documento__tercero").first()
+
+
+@requiere("corregir_clasificacion")
+@require_POST
+def bandeja_corregir(request, rfc, periodo):
+    """Alt+E · La persona cambia la cuenta de uno o varios conceptos de ESTA propuesta. Cada concepto es una corrección."""
+    prop = _propuesta_del_post(request)
+    if prop is None or prop.documento is None:
+        return HttpResponseBadRequest("Propuesta desconocida.")
+    f = _filtro(request)
+    doc = prop.documento
+    abierta_en = _abierta_en(request, prop)
+    hechas, avisos = 0, []
+    for l in ClasificacionLinea.objects.filter(propuesta=prop).order_by("renglon"):
+        cuenta = (request.POST.get(f"cuenta_{l.renglon}") or "").strip()
+        alcance = request.POST.get(f"alcance_{l.renglon}") or "factura"
+        if not cuenta:
+            continue
+        viva = preparacion.propuesta_viva(doc) or prop
+        try:
+            r = clasificacion.corregir(viva, l.renglon, cuenta, alcance)
+        except clasificacion.ErrorClasificacion as e:
+            messages.error(request, f"Concepto {l.renglon + 1}: {e.codigo} · {e.mensaje}")
+            continue
+        hechas += 1
+        if r.regla_propuesta is not None:
+            avisos.append(f"Se propuso al contador la regla «{r.regla_propuesta.condicion} → {r.regla_propuesta.cuenta_id}» (borrador).")
+        if r.regla_suspendida is not None:
+            avisos.append(f"La regla «{r.regla_suspendida.condicion}» quedó suspendida: tres correcciones seguidas (V-24).")
+    viva = preparacion.propuesta_viva(doc) or prop
+    if hechas:
+        clasificacion.registrar_tiempo(prop, abierta_en, "correccion")
+        messages.success(request, f"{doc.referencia}: {hechas} concepto{'s' if hechas != 1 else ''} corregido{'s' if hechas != 1 else ''}. "
+                                  f"La propuesta se preparó de nuevo (v{viva.version}); revísala y valídala.")
+        for a in avisos:
+            messages.info(request, a)
+    elif not messages.get_messages(request):
+        messages.warning(request, "No se indicó ninguna cuenta nueva: nada cambió.")
+    return redirect(f"/e/{rfc}/{periodo}/bandeja/?{_qs(f, p=viva.id)}")
+
+
+@requiere("pedir_aclaracion")
+@require_POST
+def bandeja_aclarar(request, rfc, periodo):
+    """Alt+A · El auxiliar deja su duda: la propuesta queda «en revisión» y la cola sigue con la siguiente."""
+    prop = _propuesta_del_post(request)
+    if prop is None:
+        return HttpResponseBadRequest("Propuesta desconocida.")
+    f = _filtro(request)
+    try:
+        clasificacion.pedir_aclaracion(prop, request.POST.get("pregunta"))
+    except clasificacion.ErrorClasificacion as e:
+        messages.error(request, f"{e.codigo} · {e.mensaje}")
+        return redirect(f"/e/{rfc}/{periodo}/bandeja/?{_qs(f, p=prop.id)}")
+    clasificacion.registrar_tiempo(prop, _abierta_en(request, prop), "aclaracion")
+    messages.success(request, f"Aclaración pedida sobre {prop.referencia}: la responde el contador. No se publicó nada.")
+    siguiente = _siguiente(periodo, f, request.contexto.rol, despues_de=prop)
+    return redirect(f"/e/{rfc}/{periodo}/bandeja/?{_qs(f, p=siguiente or prop.id)}")
+
+
+@requiere("responder_aclaracion")
+@require_POST
+def bandeja_responder(request, rfc, periodo):
+    """El contador responde la aclaración: la propuesta vuelve al auxiliar como «devuelta»."""
+    a = Aclaracion.objects.filter(pk=request.POST.get("aclaracion_id") if str(request.POST.get("aclaracion_id")).isdigit() else 0).first()
+    if a is None:
+        return HttpResponseBadRequest("Aclaración desconocida.")
+    f = _filtro(request)
+    try:
+        clasificacion.responder_aclaracion(a, request.POST.get("respuesta"))
+        messages.success(request, f"Respuesta registrada: {a.referencia} vuelve a la bandeja como «devuelta».")
+    except clasificacion.ErrorClasificacion as e:
+        messages.error(request, f"{e.codigo} · {e.mensaje}")
+    viva = Propuesta.objects.filter(evento_tipo=a.evento_tipo, evento_origen=a.evento_origen).exclude(estado="obsoleta").first()
+    return redirect(f"/e/{rfc}/{periodo}/bandeja/?{_qs(f, p=viva.id if viva else None)}")
+
+
+@requiere("subir_original")
+@require_POST
+def bandeja_preparar(request, rfc, periodo):
+    """M06 · «Preparar propuestas»: deja listos los borradores que faltan. Preparar no autoriza ni mueve saldos."""
+    f = _filtro(request)
+    lote = preparacion.preparar_lote()
+    messages.success(request, f"Se prepararon {lote.nuevas} propuestas nuevas de {lote.documentos} documentos: {lote.listas} listas para validar, "
+                              f"{lote.por_clasificar} por clasificar y {lote.requieren_dato} que requieren un dato. "
+                              "Ninguna afecta saldos hasta que una persona la valide.")
+    return redirect(f"/e/{rfc}/{periodo}/bandeja/?{_qs(f)}")
+
+
+# ════════════════════════════════════════════════════════════════════════════════ M20 · Reglas de clasificación
+def _regla_del_post(request, regla_id):
+    r = ReglaClasificacion.objects.filter(pk=regla_id).first()
+    if r is None:
+        raise Http404("La regla no existe en esta empresa.")
+    return r
+
+
+@requiere("ver")
+def reglas(request, rfc, periodo):
+    """Reglas N1, N3 y N4 con su estado, su marcador y quién las propuso y aprobó; política DEC-14 y tabla 4.3."""
+    ctx = request.contexto
+    todas = list(ReglaClasificacion.objects.select_related("cuenta", "origen_documento"))
+    usos = dict(ClasificacionLinea.objects.filter(regla__isnull=False, propuesta__estado="validada")
+                .values_list("regla_id").annotate(n=Count("propuesta_id", distinct=True)))
+    corr = dict(CorreccionClasificacion.objects.filter(regla_antes__isnull=False).values_list("regla_antes_id").annotate(n=Count("id")))
+    for r in todas:
+        r.k = usos.get(r.id, 0)
+        r.n = r.k + corr.get(r.id, 0)
+        r.limite = confianza.cuatro(confianza.wilson_inferior(r.k, r.n)) if r.n else None
+        r.seguidas = clasificacion.correcciones_seguidas(r) if r.estado == "aprobada" and corr.get(r.id) else 0
+    grupos = [("Borradores por aprobar", [r for r in todas if r.estado == "borrador"]),
+              ("Suspendidas (tres correcciones seguidas, V-24)", [r for r in todas if r.estado == "suspendida"]),
+              ("Aprobadas", [r for r in todas if r.estado == "aprobada"]),
+              ("Historial", [r for r in todas if r.estado in ("reemplazada", "descartada")])]
+    tiempos = clasificacion.tiempos_del_dia()
+    return render(request, "libro/reglas.html", _base(
+        request, grupos=grupos, hay_reglas=bool(todas), politica=clasificacion.politica_vigente(),
+        politicas=PoliticaAgrupacion.objects.all()[:5], puede_aprobar=puede(ctx.rol, "aprobar_regla"), tabla=confianza.tabla(),
+        tiempo_promedio=_mm_ss(tiempos["promedio"]), tiempo_mediana=_mm_ss(tiempos["mediana"]), fichas_medidas=tiempos["n"],
+        correcciones=CorreccionClasificacion.objects.select_related("documento").order_by("-id")[:15],
+        n2=dict(minimo=clasificacion.N2_MINIMO, meses=clasificacion.N2_MESES, proporcion=int(clasificacion.N2_PROPORCION * 100),
+                suspende=clasificacion.CORRECCIONES_QUE_SUSPENDEN)))
+
+
+@requiere("aprobar_regla")
+@require_POST
+def regla_decidir(request, rfc, periodo, regla_id, accion):
+    """El contador aprueba, descarta, suspende o reactiva UNA regla."""
+    r = _regla_del_post(request, regla_id)
+    motivo = request.POST.get("motivo", "")
+    try:
+        if accion == "aprobar":
+            r = clasificacion.aprobar_regla(r, _fecha(request.POST.get("vigente_desde")))
+            messages.success(request, f"Regla aprobada v{r.version}: {r.condicion} → {r.cuenta_id}, vigente desde el "
+                                      f"{r.vigente_desde:%d/%m/%Y}. Las propuestas vivas se prepararon de nuevo; lo publicado no cambia.")
+        elif accion == "descartar":
+            clasificacion.descartar_regla(r, motivo)
+            messages.success(request, "Borrador descartado.")
+        elif accion == "suspender":
+            clasificacion.suspender_regla(r, motivo)
+            messages.success(request, "Regla suspendida: deja de clasificar.")
+        elif accion == "reactivar":
+            clasificacion.reactivar_regla(r, motivo)
+            messages.success(request, "Regla reactivada: vuelve a clasificar y su cuenta de correcciones empieza de cero.")
+        else:
+            raise Http404("Acción desconocida.")
+    except clasificacion.ErrorClasificacion as e:
+        messages.error(request, f"{e.codigo} · {e.mensaje}")
+    return redirect("libro:reglas", rfc=rfc, periodo=periodo)
+
+
+@requiere("aprobar_regla")
+@require_POST
+def reglas_criterios(request, rfc, periodo):
+    """El contador carga los criterios del despacho (N3 y N4) para esta empresa."""
+    try:
+        creados, omitidos = clasificacion.cargar_criterios_del_despacho(_fecha(request.POST.get("vigente_desde")))
+    except clasificacion.ErrorClasificacion as e:
+        messages.error(request, f"{e.codigo} · {e.mensaje}")
+        return redirect("libro:reglas", rfc=rfc, periodo=periodo)
+    texto = f"Criterios del despacho: {creados} regla{'s' if creados != 1 else ''} nueva{'s' if creados != 1 else ''}."
+    if omitidos:
+        texto += f" {len(omitidos)} se omitieron porque su cuenta no existe o no se puede usar en este catálogo (RQ-20)."
+    messages.success(request, texto)
+    return redirect("libro:reglas", rfc=rfc, periodo=periodo)
+
+
+@requiere("aprobar_regla")
+@require_POST
+def reglas_politica(request, rfc, periodo):
+    """DEC-14 · El contador aprueba, cambia o retira la política de conceptos pequeños."""
+    try:
+        if request.POST.get("retirar"):
+            clasificacion.retirar_politica()
+            messages.success(request, "Política retirada: ningún concepto se agrupa.")
+        else:
+            pol = clasificacion.aprobar_politica(request.POST.get("tope"), request.POST.get("fuente"))
+            messages.success(request, f"Política de conceptos pequeños v{pol.version} aprobada: hasta {pol.tope:,.2f}.")
+    except clasificacion.ErrorClasificacion as e:
+        messages.error(request, f"{e.codigo} · {e.mensaje}")
+    return redirect("libro:reglas", rfc=rfc, periodo=periodo)

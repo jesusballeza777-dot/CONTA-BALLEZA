@@ -140,6 +140,36 @@ FUNCIONES = [
     ("venta.tasa.0.000000", "401-04-000"),
     ("venta.exento", "401-07-000"),
     ("iva.trasladado.no_cobrado", "209-01-000"),
+    # F03 · compras y gastos (biblia §5.5): IVA pendiente de pago hasta ligar el banco (DEC-38) y retenciones del CFDI.
+    ("iva.acreditable.pendiente", "119-01-000"),
+    ("isr.retenido", "216-04-000"),
+    ("iva.retenido", "216-10-000"),
+]
+
+# ── Criterios del despacho (F03 · M20): a qué cuenta suele ir un concepto según su ClaveProdServ o el uso del CFDI.
+#    Son la PROPUESTA del despacho: el contador los carga, los aprueba para cada empresa y los cambia en la tabla
+#    `regla_clasificacion`, nunca aquí. Las claves son ejemplos sintéticos: se cotejan contra el catálogo
+#    c_ClaveProdServ vigente del SAT antes de usarlas con un cliente real.
+#    (alcance, ClaveProdServ o prefijo, uso del CFDI, cuenta) · «clave» = N3 (8 dígitos) · «criterio» = N4 (prefijo y/o uso)
+FUENTE_CRITERIOS = "Criterios del despacho v1 (plantilla sintética; por cotejar contra c_ClaveProdServ)"
+CRITERIOS = [
+    ("clave", "25174800", "", "115-01-000"),        # refacciones para venta → inventario
+    ("clave", "25172100", "", "601-04-000"),        # refacciones de uso propio
+    ("clave", "80131500", "", "601-02-000"),        # arrendamiento de inmuebles
+    ("clave", "72102900", "", "601-03-000"),        # mantenimiento de instalaciones
+    ("clave", "31162800", "", "601-05-000"),        # ferretería y materiales
+    ("clave", "15101514", "", "601-06-000"),        # gasolina
+    ("clave", "44121600", "", "601-07-000"),        # artículos de oficina
+    ("clave", "43231500", "", "601-08-000"),        # software
+    ("clave", "84111500", "", "601-10-000"),        # servicios contables y profesionales
+    ("clave", "78101800", "", "601-11-000"),        # transporte de carga
+    ("clave", "84121500", "", "601-20-000"),        # servicios bancarios
+    ("criterio", "4412", "", "601-07-000"),         # familia de suministros de oficina
+    ("criterio", "1510", "", "601-06-000"),         # familia de combustibles
+    ("criterio", "7810", "", "601-11-000"),         # familia de transporte de carga
+    ("criterio", "4323", "", "601-08-000"),         # familia de software
+    ("criterio", "4321", "I04", "156-01-000"),      # equipo de cómputo adquirido como inversión
+    ("criterio", "80", "", "601-09-000"),           # servicios de gestión y profesionales en general
 ]
 
 PLANTILLAS = {"base": "Base de servicios y comercio (catálogo del laboratorio, biblia §6.7)"}

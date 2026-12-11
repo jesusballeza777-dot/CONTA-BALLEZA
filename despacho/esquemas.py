@@ -55,6 +55,14 @@ PRIVILEGIOS = {
     "documento_relacion": "SELECT, INSERT, UPDATE",
     "hallazgo": "SELECT, INSERT, UPDATE",
     "cobertura_dia": "SELECT, INSERT, UPDATE",
+    # F03 · reglas, clasificación, correcciones, aclaraciones y medición: nada de esto es el diario.
+    "regla_clasificacion": "SELECT, INSERT, UPDATE",   # UPDATE sólo cambia de estado (lo vigila su disparador)
+    "clasificacion_linea": "SELECT, INSERT",
+    "correccion_clasificacion": "SELECT, INSERT",
+    "politica_agrupacion": "SELECT, INSERT, UPDATE",
+    "aclaracion": "SELECT, INSERT, UPDATE",            # UPDATE sólo responde una vez
+    "lote_preparacion": "SELECT, INSERT",
+    "revision_tiempo": "SELECT, INSERT",
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).

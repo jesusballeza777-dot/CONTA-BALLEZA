@@ -184,6 +184,21 @@ RCN = "RCN1905153K7"
 DIR_GEN_VOL = "docs/anexos/casos/GEN-VOL"
 
 
+# Cuenta esperada por el laboratorio → (descripción, ClaveProdServ, unidad) del concepto sintético.
+CONCEPTOS_GEN_VOL = {
+    "115-01-000": ("Refacciones automotrices para venta", "25174800", "H87"),
+    "601-02-000": ("Renta de local comercial", "80131500", "E48"),
+    "601-03-000": ("Mantenimiento de instalaciones", "72102900", "E48"),
+    "601-04-000": ("Refacciones para unidades propias", "25172100", "H87"),
+    "601-05-000": ("Materiales de ferretería", "31162800", "H87"),
+    "601-06-000": ("Gasolina", "15101514", "LTR"),
+    "601-07-000": ("Papelería y artículos de oficina", "44121600", "H87"),
+    "601-08-000": ("Licencias de software", "43231500", "E48"),
+    "601-10-000": ("Honorarios profesionales", "84111500", "E48"),
+    "601-11-000": ("Servicio de flete", "78101800", "E48"),
+}
+
+
 def tercero_gen_vol(codigo, persona_fisica=False):
     """(RFC, nombre) sintético y estable para un tercero del caso GEN-VOL: «C-07» o «P-12»."""
     n = int(codigo.split("-")[1])
@@ -223,13 +238,15 @@ def gen_vol(base=None):
                        conceptos=[concepto("Refacciones automotrices", r["subtotal"], tasas[r["tasa"]], clave="25174800",
                                            iva=r["iva"] if r["tasa"] == "16" else None, unidad="H87")])
         out["ventas"].append((r["folio"], r, xml))
-    descripciones = {"g16": "Mercancía y servicios generales", "hon": "Honorarios profesionales", "fle": "Servicio de flete"}
+    # El concepto de cada compra corresponde a la cuenta que el laboratorio espera (columna «cuenta» de compras.csv):
+    # así el motor de clasificación (F03) se prueba contra las cifras del caso sin que la cuenta viaje en el XML.
     for i, r in enumerate(compras):
         hora = f"{8 + i % 10:02d}:{(i * 11) % 60:02d}:00"
         serie, folio = r["folio"].split("-")
         xml = xml_cfdi(uuid=uuid_sintetico(f"GEN-VOL/{r['folio']}"), emisor=proveedores[r["tercero"]], receptor=empresa,
                        fecha=f"{r['fecha']}T{hora}", serie=serie, folio=folio, metodo=r["metodo"], forma="99" if r["metodo"] == "PPD" else "03",
-                       conceptos=[concepto(descripciones[r["tipo"]], r["subtotal"], iva=r["iva"],
+                       conceptos=[concepto(CONCEPTOS_GEN_VOL[r["cuenta"]][0], r["subtotal"], iva=r["iva"], clave=CONCEPTOS_GEN_VOL[r["cuenta"]][1],
+                                           unidad=CONCEPTOS_GEN_VOL[r["cuenta"]][2],
                                            ret_isr=r["ret_isr"] if Decimal(r["ret_isr"]) else None,
                                            ret_iva=r["ret_iva"] if Decimal(r["ret_iva"]) else None)])
         out["compras"].append((r["folio"], r, xml))
@@ -240,6 +257,12 @@ SNO = "SNO2001019X1"
 COMERCIAL_DEL_VALLE = ("CVA180820QX4", "COMERCIAL DEL VALLE")
 PAPELERIA_MITRAS = ("PMI160311TZ2", "PAPELERIA MITRAS")
 ENERGIA_DEL_NORESTE = ("ENO150727LM8", "ENERGIA DEL NORESTE")
+
+
+# Qué vende cada proveedor del prototipo B-20: (descripción, ClaveProdServ). La energía no tiene criterio: queda «por clasificar».
+CONCEPTOS_B20 = {SERVICIOS_REGIO[0]: ("Servicio de mantenimiento a instalaciones", "72102900"),
+                 PAPELERIA_MITRAS[0]: ("Papelería y artículos de oficina", "44121600"),
+                 ENERGIA_DEL_NORESTE[0]: ("Suministro de energía eléctrica", "83101800")}
 
 
 def b20():
@@ -263,7 +286,8 @@ def b20():
 
     def compra(n, dia, importe, proveedor, uuid=None):
         return (f"G-{n:03d}.xml", xml_cfdi(uuid=uuid or u(f"G-{n:03d}"), emisor=proveedor, receptor=yo, fecha=f"2026-12-{dia:02d}T{8 + n % 9:02d}:30:00",
-                                         serie="G", folio=f"{n:03d}", conceptos=[concepto("Insumos y servicios", importe)]))
+                                         serie="G", folio=f"{n:03d}", conceptos=[concepto(*CONCEPTOS_B20[proveedor[0]][:1], importe,
+                                                                                         clave=CONCEPTOS_B20[proveedor[0]][1])]))
 
     proveedores = (SERVICIOS_REGIO, PAPELERIA_MITRAS, ENERGIA_DEL_NORESTE)
     e07 = [venta(n, 7, f"{8000 + 500 * n}.00", OPERADORA_SASB if n % 2 == 0 else COMERCIAL_DEL_VALLE, hora=f"{9 + n % 8:02d}:15:00")

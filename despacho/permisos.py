@@ -29,6 +29,11 @@ PERMISOS = {
     "controlar_periodo": {"contador"},
     # F02 · el rango de una carga de metadatos lo declara una persona; si se equivocó, la anula el contador.
     "anular_metadatos": {"contador"},
+    # F03 · M20: el auxiliar corrige y propone la regla; el contador la aprueba (V-24). Aclaración: pregunta uno, responde otro.
+    "corregir_clasificacion": {"auxiliar", "contador"},
+    "aprobar_regla": {"contador"},
+    "pedir_aclaracion": {"auxiliar", "contador"},
+    "responder_aclaracion": {"contador"},
 }
 
 # Quién puede entrar según el estado de la empresa.

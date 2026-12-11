@@ -227,15 +227,17 @@ class Command(BaseCommand):
         t = r.content.decode()
         with self.como():
             rels = sorted(DocumentoRelacion.objects.values_list("tipo", "origen__referencia", "destino__referencia"))
-            n_prop = Propuesta.objects.filter(estado="preparada").count()
+            n_prop = Propuesta.objects.filter(estado="preparada", documento__rol="emitido").count()
+            compras = sorted(set(Propuesta.objects.filter(documento__rol="recibido").values_list("estado", "nivel")))
+            n_compras = Propuesta.objects.filter(documento__rol="recibido").count()
             sin_nc = not Propuesta.objects.filter(referencia__in=("NC-001", "P-001")).exists()
             vinc = Bitacora.objects.filter(evento="RELACION_VINCULADA").count()
         self.ok("cfdi_2026-12-07.zip: lote de 15 archivos: 15 nuevos · 0 reconocidos sin efecto · 0 aislados." in t
                 and rels == [("nota", "NC-001", "V-003"), ("pago", "P-001", "V-002"), ("sustitucion", "V-012", "V-011")] and vinc == 2,
                 "REP, nota de crédito y sustitución quedan enlazados a su comprobante", "P-001 → V-002 · NC-001 → V-003 · V-012 sustituye a V-011")
-        self.ok(self.conteo()[:3] == (49, 15, 1) and n_prop == 15 and sin_nc,
+        self.ok(self.conteo()[:3] == (49, 47, 1) and n_prop == 15 and sin_nc and n_compras == 32 and compras == [("preparada", "N6")],
                 "49 comprobantes registrados; 15 propuestas de venta listas, cada una para validarse por separado",
-                "REP y nota de crédito no generan póliza en esta fase; los recibidos se clasifican en F03")
+                "REP y nota de crédito no generan póliza en esta fase; las 32 compras tienen borrador «por clasificar» (F03) y nada se publica solo")
 
         self.titulo("4 · Metadatos del SAT del 01 al 09/12: la tabla del prototipo B-20")
         r = self.subir(can, meta=p["meta_emitidos"], sentido="emitido")
@@ -275,7 +277,7 @@ class Command(BaseCommand):
             recargas = DocumentoRecarga.objects.count()
         self.ok("cfdi_2026-12-07.zip: lote de 15 archivos (intento 2): 15 reconocidos, 0 efectos." in t and self.conteo() == antes
                 and intentos == [(1, 15, 0), (2, 0, 15)] and zips == 3,
-                "El ZIP del 07 otra vez → «15 reconocidos, 0 efectos»", "mismos 49 documentos, 15 propuestas, 1 póliza; el original no se guarda dos veces")
+                "El ZIP del 07 otra vez → «15 reconocidos, 0 efectos»", "mismos 49 documentos, 47 propuestas, 1 póliza; el original no se guarda dos veces")
         self.ok(fila(t, 7) == ["07/12", "Emitidos · Recibidos", "6 · 9", "6 · 9", "0", "0", "15", "✓ Completo"] and recargas == 17,
                 "La recarga se ve en la columna «Duplicados» y el día sigue Completo", "07/12 · 6 · 9 · duplicados 15")
         r = self.subir(can, meta=p["meta_recibidos"], sentido="recibido")
@@ -296,7 +298,7 @@ class Command(BaseCommand):
         r = can.get(f"{BASE}/bandeja/?p={det.id}", follow=True)
         lista = can.get(f"{BASE}/bandeja/").content.decode()
         self.ok("La propuesta de V-011 está detenida y no se puede validar" in texto(r.content.decode()) and ">V-011<" not in lista and ">V-012<" in lista,
-                "En «Por validar» ya no aparece V-011; sí V-012, que espera su propia decisión", "14 propuestas por validar")
+                "En «Por validar» ya no aparece V-011; sí V-012, que espera su propia decisión", "14 propuestas de venta por validar")
 
         self.titulo("7 · Cancelación posterior: V-004 ya tiene póliza cuando el SAT la cancela")
         with self.como():
@@ -306,7 +308,7 @@ class Command(BaseCommand):
         with self.como():
             pol = Poliza.objects.exclude(folio=self.apertura).get()
             saldo_antes = (consultas.saldo("105-00-000"), -consultas.saldo("401-00-000"), -consultas.saldo("209-00-000"))
-            por_validar = Propuesta.objects.filter(estado="preparada").count()
+            por_validar = Propuesta.objects.filter(estado="preparada", documento__rol="emitido").count()
         self.ok(r.status_code == 302 and pol.folio == "D-01" and saldo_antes == (D("11600.00"), D("10000.00"), D("1600.00")) and por_validar == 13,
                 "aux_norte valida V-004 — sólo esa póliza", "D-01 · Clientes 11,600.00 · Ventas 10,000.00 · IVA trasladado no cobrado 1,600.00")
         r = self.subir(can, meta=p["meta_emitidos_corte2"], sentido="emitido")
@@ -445,7 +447,7 @@ class Command(BaseCommand):
             r = lotes.procesar_zip("recibidos_enero_2.zip", zip_de(resto))
             item = IngestaLoteItem.objects.get(resultado="rechazado")
             self.ok((r.lote.total, r.lote.nuevos, r.lote.rechazados, r.lote.fuente_id) == (111, 110, 1, None) and (item.orden, item.codigo) == (3, "ING-RFC")
-                    and not DocumentoFiscal.objects.filter(uuid=uuid_sintetico("demo-f02/F2")).exists() and Propuesta.objects.count() == 0,
+                    and not DocumentoFiscal.objects.filter(uuid=uuid_sintetico("demo-f02/F2")).exists() and Propuesta.objects.count() == DocumentoFiscal.objects.count() == 150,
                     "El tercer archivo del lote es de otra empresa: se aísla y el resto entra", f"ING-RFC · {item.mensaje}")
         with self.como("aux_cumbres", "auxiliar", self.mic):
             self.ok((DocumentoFiscal.objects.count(), IngestaRechazo.objects.count()) == (0, 0), "A MIC no le llega nada por esa carga", "0 documentos")
@@ -457,8 +459,8 @@ class Command(BaseCommand):
                 e = DocumentoFiscal.objects.filter(rol="emitido").aggregate(n=Sum(1), s=Sum("subtotal"), i=Sum("iva_trasladado"), t=Sum("total"))
                 c = DocumentoFiscal.objects.filter(rol="recibido").aggregate(s=Sum("subtotal"), i=Sum("iva_trasladado"), t=Sum("total"))
                 n = (DocumentoFiscal.objects.filter(rol="emitido").count(), DocumentoFiscal.objects.filter(rol="recibido").count(), Propuesta.objects.count())
-                self.ok(r.texto == "lote de 100 archivos: 100 nuevos · 0 reconocidos sin efecto · 0 aislados." and n == (100, 150, 100),
-                        "100 ventas y 150 compras registradas; 100 propuestas de venta, una por factura", "ninguna póliza se publica sola")
+                self.ok(r.texto == "lote de 100 archivos: 100 nuevos · 0 reconocidos sin efecto · 0 aislados." and n == (100, 150, 250),
+                        "100 ventas y 150 compras registradas; 250 propuestas, una por factura", "ninguna póliza se publica sola")
                 self.ok((e["s"], e["i"], e["t"]) == (D("3200000.00"), D("480000.00"), D("3680000.00")),
                         "Ventas: control del laboratorio al centavo", f"subtotal {fm(e['s'])} · IVA {fm(e['i'])} · total {fm(e['t'])}")
                 self.ok((c["s"], c["i"], c["t"]) == (D("2150000.00"), D("343999.94"), D("2471333.27")),
@@ -504,8 +506,9 @@ class Command(BaseCommand):
         t = self.subir(can, meta=p["meta_recibidos"], sentido="recibido").content.decode()
         self.ok([fila(t, n)[2:] for n in (7, 8, 9)] == [["6 · 9", "6 · 9", "0", "0", "0", "✓ Completo"], ["4 · 11", "4 · 11", "0", "1", "2", "✓ Completo"],
                                                         ["5 · 13", "5 · 12", "1", "0", "0", "! Parcial Emitidos: Completo · Recibidos: Parcial"]]
-                and self.conteo() == (49, 15, 1, 0, 50, 3),
-                f"{BASE}/facturas/ muestra 07/12 Completo · 08/12 Completo · 09/12 Parcial (falta …4C7E)", "49 comprobantes · 14 propuestas por validar · 1 detenida")
+                and self.conteo() == (49, 47, 1, 0, 50, 3),
+                f"{BASE}/facturas/ muestra 07/12 Completo · 08/12 Completo · 09/12 Parcial (falta …4C7E)",
+                "49 comprobantes · 14 ventas por validar · 1 detenida · 32 compras por clasificar")
         self.imprimir_cobertura()
         shutil.rmtree(CARPETA, ignore_errors=True)
         CARPETA.mkdir(parents=True)

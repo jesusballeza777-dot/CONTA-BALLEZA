@@ -113,8 +113,9 @@ class Lotes(Nucleo, TestCase):
             self.assertEqual((r.lote.intento, r.lote.nuevos, r.lote.duplicados), (3, 0, 40))
             self.assertEqual(r.texto, "lote de 40 archivos (intento 3): 40 reconocidos, 0 efectos.")
             self.assertEqual(DocumentoFiscal.objects.count(), 40)
-            # Los 40 recibidos no generan propuesta todavía (F03) y sus importes son los del laboratorio, al centavo.
-            self.assertEqual(Propuesta.objects.count(), 0)
+            # F03: cada recibido tiene UN borrador (ni la interrupción ni las recargas lo duplican) y ninguno mueve saldos.
+            self.assertEqual(Propuesta.objects.exclude(estado="obsoleta").count(), 40)
+            self.assertEqual(Propuesta.objects.filter(estado="validada").count(), 0)
             esperado = sum(D(fila["neto"]) for _, fila, _ in self.gv["compras"][:40])
             self.assertEqual(DocumentoFiscal.objects.aggregate(t=Sum("total"))["t"], esperado)
 
@@ -181,7 +182,9 @@ class Lotes(Nucleo, TestCase):
             self.assertNotIn(MIC, item.mensaje)
             self.assertEqual(IngestaRechazo.objects.get().lote_id, r.lote.id)
             self.assertFalse(DocumentoFiscal.objects.filter(uuid=uuid_sintetico("F2/ajeno")).exists())
-            self.assertEqual(Propuesta.objects.count(), 0)
+            # El ajeno no tiene propuesta; los propios, una cada uno (F03).
+            self.assertEqual(Propuesta.objects.count(), DocumentoFiscal.objects.count())
+            self.assertFalse(Propuesta.objects.filter(documento__isnull=True).exists())
             # El ZIP traía un XML de otra empresa: no entra al almacén de RCN. Cada XML propio es su original.
             self.assertIsNone(r.lote.fuente_id)
             self.assertIn("no se guarda en este almacén", r.lote.nota)

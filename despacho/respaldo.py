@@ -33,7 +33,10 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           "cuenta_funcion", "documento_fiscal", "ingesta_rechazo", "propuesta",
           # F02 · lotes, metadatos, relaciones, hallazgos y cobertura
           "ingesta_lote", "ingesta_lote_item", "documento_recarga", "metadato_carga", "cfdi_metadato", "documento_relacion",
-          "hallazgo", "cobertura_dia"]
+          "hallazgo", "cobertura_dia",
+          # F03 · reglas, clasificación, correcciones, aclaraciones y medición
+          "regla_clasificacion", "clasificacion_linea", "correccion_clasificacion", "politica_agrupacion", "aclaracion",
+          "lote_preparacion", "revision_tiempo"]
 
 
 class RespaldoInvalido(Exception):

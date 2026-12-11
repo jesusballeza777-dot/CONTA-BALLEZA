@@ -366,16 +366,22 @@ class PrimeraFactura(Nucleo, TestCase):
         # El mismo XML cargado en la otra empresa es ajeno a ella.
         self.assertContains(self.cargar(FIXTURE.read_bytes(), c=otro, base=B), "ING-RFC")
 
-    def test_recibido_se_registra_sin_propuesta(self):
+    def test_recibido_se_registra_con_su_borrador_y_dice_que_le_falta(self):
         compra = xml_cfdi(uuid=uuid_sintetico("prueba/G-001"), emisor=SERVICIOS_REGIO, receptor=EMISOR, fecha="2026-12-03T12:00:00",
                           serie="G", folio="001", conceptos=[concepto("Servicio de limpieza", "5000.00")])
         r = self.cargar(compra, "G-001.xml")
-        self.assertContains(r, "G-001.xml: G-001 registrado.")
+        self.assertContains(r, "G-001.xml: G-001 registrado · propuesta preparada.")
+        self.assertContains(r, "G-001 · Origen (XML) y asiento propuesto")
+        self.assertContains(r, "Confirmar a SERVICIOS REGIO como proveedor · subcuenta 201-01-001")
         with self.ctx():
             d = DocumentoFiscal.objects.get()
             self.assertEqual((d.rol, d.total, d.tercero.rfc, d.tercero.estado), ("recibido", D("5800.00"), SERVICIOS_REGIO[0], "propuesto"))
-            self.assertEqual(Propuesta.objects.count(), 0)
-        self.assertContains(r, "La propuesta de compras y gastos necesita la clasificación por concepto (F03).")
+            # F03: la compra tiene su borrador. Sin criterios ni historial queda «por clasificar»; no mueve saldos.
+            p = Propuesta.objects.get()
+            self.assertEqual((p.nivel, p.estado, p.exposicion), ("N6", "preparada", D("5800.00")))
+            self.assertIn("Confirma a SERVICIOS REGIO (SRE170605KL9) como proveedor para asignarle su subcuenta.", p.pendiente)
+            self.assertIn("Por clasificar: concepto 1 (clave 80101500, 5,000.00). Elige la cuenta con Editar (Alt+E).", p.pendiente)
+            self.assertFalse(Poliza.objects.filter(tipo="diario").exists())
 
     # ── M03 · tercero nuevo: se propone y se confirma con un clic ───────────────────────────────────
     def test_rfc_nuevo_se_propone_y_al_confirmarlo_la_propuesta_queda_lista(self):
@@ -392,7 +398,7 @@ class PrimeraFactura(Nucleo, TestCase):
         self.assertRegex(ficha.content.decode(), r'id="btn_validar"\s+disabled')
         r = self.validar(ficha)                                       # aunque se fuerce el envío, el servicio lo rechaza
         self.assertEqual(r.status_code, 422)
-        self.assertContains(r, "C06 · ", status_code=422)
+        self.assertContains(r, "C12 · A la propuesta de V-007 le falta: Confirma a TECNOLOGIA REGIA (TEC2103087Q2) como cliente", status_code=422)   # F03: dice qué falta
         self.assertEqual(self.saldos()[3], 1)
         r = self.aux.post(f"{A}/bandeja/confirmar-tercero/", {"propuesta_id": p.id}, follow=True)
         self.assertContains(r, "TECNOLOGIA REGIA confirmado como cliente con la subcuenta 105-01-002.")
@@ -441,7 +447,9 @@ class PrimeraFactura(Nucleo, TestCase):
                        folio="040", moneda="USD", tipo_cambio="20.150000", conceptos=[concepto("Consultoría", "1000.00")])
         ret = venta(41, conceptos=[concepto("Flete", "1000.00", ret_iva="40.00")])
         self.assertContains(self.cargar(usd, "V-040.xml"), "Comprobante en USD: la provisión en moneda extranjera llega con la fase F04FX.")
-        self.assertContains(self.cargar(ret, "V-041.xml"), "El comprobante trae retenciones: su tratamiento en ventas llega con F03.")
+        # F03: lo que retiene el cliente va a su cuenta de función; mientras el contador no la defina, la propuesta lo dice.
+        self.assertContains(self.cargar(ret, "V-041.xml"),
+                            "Por clasificar: no hay cuenta de función para «IVA que retienen los clientes» (venta.iva_retenido). La define el contador.")
         with self.ctx():
             self.assertEqual(Propuesta.objects.exclude(pendiente="").count(), 2)
             self.assertEqual(DocumentoFiscal.objects.get(referencia="V-041").iva_retenido, D("40.00"))
@@ -485,7 +493,7 @@ class PrimeraFactura(Nucleo, TestCase):
 
     def test_cuentas_de_funcion_en_pantalla_las_define_el_contador(self):
         r = self.con.get(f"{A}/cuentas/")
-        self.assertContains(r, "Cuentas de función · preparación automática de propuestas (4)")
+        self.assertContains(r, "Cuentas de función · preparación automática de propuestas (7)")
         self.assertContains(r, "Ventas con IVA 16 %")
         self.assertContains(r, '<span class="mono">209-01-000</span> IVA trasladado no cobrado')
         self.cargar(FIXTURE.read_bytes())

@@ -7,8 +7,9 @@
 | F01V · Primera factura | ✅ Terminada (11/12/2026) | `make test`: 156 pruebas en verde (129 anteriores + 27 nuevas) · `make demo-f01v`: 45 de 45 comprobaciones · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | F02 · CFDI en lote y cobertura | ✅ Terminada (11/12/2026) | `make test`: 188 pruebas en verde (156 anteriores + 32 nuevas) · `make demo-f02`: 51 de 51 comprobaciones · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | Auditoría F00–F02 | ✅ Aprobada con correcciones (11/12/2026) | `make test`: 234 pruebas en verde (188 anteriores + 46 de regresión de la auditoría) · las cuatro demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 |
-| F03 · Propuestas | ⏳ Siguiente | — |
-| F03A … F12 | Pendientes | — |
+| F03 · Propuestas y clasificación | ✅ Terminada (11/12/2026) | `make test`: 267 pruebas en verde (234 anteriores + 33 nuevas) · `make demo-f03`: 39 de 39 comprobaciones · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
+| F03A · Cartera | ⏳ Siguiente | — |
+| F04 … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -341,3 +342,81 @@ o `libro/tests/test_auditoria.py` (27).
 - `documento_relacion` ya trae pagos (con parcialidad e insoluto) y notas enlazados a su factura.
 - La bandeja ya explica una propuesta detenida; «en revisión», «devuelta», Editar y Aclaración siguen apagados.
 - Toda carga nueva debe terminar llamando a `cobertura.actualizar()` para los días que toque.
+
+## F03 · Qué quedó construido
+- **F03.1 · Clasificador por concepto** (`libro/clasificacion.py`, M20, A43). Cada concepto de una compra recorre, en este orden:
+  corrección de una persona sobre ese documento → **N1** regla aprobada (primero «RFC + ClaveProdServ», luego «siempre este RFC») →
+  **N2** historial del RFC (≥ 3 facturas validadas en 12 meses y ≥ 80 % a una cuenta; si la ClaveProdServ del concepto no es de las que
+  fueron a esa cuenta, es **«variante»**: no hereda y baja al siguiente nivel) → **N3** ClaveProdServ exacta → **N4** criterio del
+  despacho (familia de 2, 4 o 6 dígitos y/o UsoCFDI; gana el más específico) → **N6** por clasificar. Sin IA (N5 llega en F08).
+  Sólo propone cuentas afectables, activas, con rubro y que no sean subcuenta de un tercero (RQ-20). Cada línea guarda nivel, razón,
+  evidencia, regla y versión en `clasificacion_linea`, inmutable (RQ-21). El texto del XML es dato: nunca decide la cuenta (V-41).
+- **Provisión de compra** (§5.5, `preparacion._provision_compra`): gasto, inventario o activo por grupo de conceptos · IVA acreditable
+  pendiente de pago (119-01) · ISR e IVA retenidos (216-04, 216-10) · Proveedor por el total, con su documento por pagar. Las cuentas
+  de impuestos salen de «cuentas de función» que define el contador (ahora 7). Una venta con retención u otro impuesto usa la
+  cuenta de función correspondiente o queda «por clasificar» diciendo cuál falta.
+- **F03.2 · Orden de la cola** (`libro/confianza.py`, DEC-33): exposición = (1 − límite inferior de Wilson al 95 %) × importe, todo en
+  `Decimal`. La tabla 4.3 sale al centavo. Ningún nivel autoriza: la confianza sólo ordena. La propuesta guarda nivel, k, n, límite
+  y exposición; se recalculan cuando una validación o una corrección cambia el marcador.
+- **F03.3 · Bandeja «Por validar»** (B-16): cola por exposición, una ficha y un botón. **Alt+V** «Validar esta póliza y abrir la
+  siguiente» (del mismo filtro), **Alt+E** corregir la cuenta de un concepto, **Alt+A** pedir aclaración. Filtros por sentido,
+  estado, nivel, día y tercero; el filtro se guarda en la sesión y al volver la bandeja lo retoma en su primer pendiente
+  («Ver todo» lo quita). Tiempo por ficha medido con una marca firmada (`revision_tiempo`). «Preparar propuestas» (M06) deja los
+  borradores que falten (`lote_preparacion`); preparar no autoriza ni mueve saldos.
+- **F03.4 · Corrección → regla**: alcance «sólo esta factura», «siempre este RFC» o «este RFC + ClaveProdServ». Los dos últimos
+  proponen una regla en **borrador** (evento `REGLA_PROPUESTA`) que no clasifica hasta que el **contador** la aprueba; una versión
+  nueva reemplaza a la anterior con vigencia. Tres correcciones seguidas suspenden la regla (V-24) y el contador la reactiva con
+  motivo. Pantalla «Reglas»: borradores, suspendidas, aprobadas con su marcador, historial, criterios del despacho, política DEC-14,
+  correcciones recientes, tabla 4.3 y tiempo por ficha.
+- **F03.5 · Obsolescencia y DEC-14**: si cambia el origen, el tercero o la regla, la propuesta viva queda obsoleta con su motivo y se
+  prepara la versión siguiente; lo publicado nunca se reescribe. Un concepto pequeño se suma a la cuenta del concepto principal sólo
+  con política aprobada por el contador (tope en `politica_agrupacion`) y si no cambia impuestos, tipo, naturaleza ni rubro.
+- **Aclaraciones**: la propuesta queda «en revisión»; mientras esté abierta, `contabilizar()` rechaza al auxiliar con C12. El contador
+  responde y vuelve como «devuelta».
+- **Base de datos** (`0006_clasificacion.sql`): `regla_clasificacion`, `clasificacion_linea`, `correccion_clasificacion`,
+  `politica_agrupacion`, `aclaracion`, `lote_preparacion`, `revision_tiempo`, con disparadores: una regla nace en borrador, su
+  definición no cambia, sólo admite las transiciones previstas y nada se borra. Las siete tablas entran al respaldo.
+
+## F03 · Cifras de aceptación obtenidas
+| Prueba | Esperado | Obtenido |
+|---|---|---|
+| 14 de 15 | (k+1)/(n+2) = 0.8824 · límite inferior 0.70 · exposición en 50,000 = 5,882.35 | 0.8824 · 0.7018 · 5,882.35 (con el límite inferior, que ordena la cola: 14,908.54) |
+| Tabla 4.3 | 3/3 · 5/5 · 14/15 · 29/30 · 59/60 · 119/120 · 300/300 | 28,075.30 · 21,724.57 · 14,908.54 · 8,335.38 · 4,427.67 · 2,284.87 · 632.17 |
+| Proveedor habitual con concepto distinto | baja a N3 «variante» | G-101 de Servicios Regio (3 de 3 a 601-03) con papelería → N3, 601-07, «Variante» |
+| Ningún atajo publica más de una póliza | 1 decisión = 1 póliza | dos `propuesta_id` en una petición → 400; 11 validadas = 11 pólizas = 11 eventos |
+| M06 · 50 borradores | mayor intacto; validar 3 → 3 pólizas | 0 pólizas, 0 líneas, balanza vacía; después 3 pólizas y 47 borradores |
+| GEN-VOL · 150 compras | cuenta de `compras.csv` | las 150 coinciden; inventario 1,182,794.74 |
+| GEN-VOL · 250 provisiones una por una | ventas 3,200,000.00 · IVA 480,000.00 · IVA compras 343,999.94 · ISR ret. 10,000.00 · IVA ret. 12,666.67 · compras 2,150,000.00 | iguales, al centavo; CXC 3,680,000.00 |
+| Demostración | diez pólizas seguidas con Alt+V y tiempo por ficha; el contador aprueba una regla | D-01 a D-10 por aux_norte, promedio 0:31 (simulado en la demo); regla «siempre ENO150727LM8 → 601-09» aprobada v1 |
+
+## F03 · Pruebas nuevas (33, en `libro/tests/test_clasificacion.py`)
+- `Confianza` (3): 14 de 15; tabla 4.3 completa; ningún historial llega a certeza.
+- `Clasificador` (11): N6 no se valida; criterios N3 y N4; RQ-20; N2 con su límite inferior; 14 de 15 en la bandeja; variante;
+  gasto, activo e inventario en una factura; honorarios con ISR e IVA retenidos; V-41; venta con retención; aislamiento entre empresas.
+- `Reglas` (6): sólo esta factura; siempre este RFC (borrador → aprobada, lo publicado no cambia); RFC + clave y versiones; V-24;
+  DEC-14; protecciones de la base.
+- `Bandeja` (9): orden por exposición y «siguiente»; diez propuestas y la balanza refleja sólo una; ningún atajo publica más de una;
+  filtro y recuperación de sesión; Alt+E; Alt+A; tiempo por ficha; fiscalista y socio sólo consultan; pantalla de Reglas.
+- `Volumen` (4): M06; GEN-VOL 150 compras; GEN-VOL 250 provisiones con cifras de control; «Preparar propuestas» y respaldo.
+- Pruebas anteriores ajustadas a lo que F03 cambia a propósito: las compras ya nacen con borrador, hay 7 cuentas de función y una
+  propuesta a la que le falta un dato se rechaza con «C12 · le falta: …» (antes «C06 · cuenta vacía»).
+
+## F03 · Lo que quedó fuera y por qué
+- **N5 (IA)**: llega en F08; todo funciona con la IA apagada.
+- **Notas de crédito, anticipos, pagos e IVA proporcional**: son F03A (cartera). Un egreso o un REP no genera propuesta todavía.
+- **Moneda extranjera**: un comprobante en otra moneda queda detenido con su motivo («llega con la fase F04FX»); la valuación es F04FX.
+- **Sucursal por línea**: la agrupación DEC-14 no compara sucursal porque la sucursal por línea llega en F05.
+- **Criterios del despacho**: los 17 de `libro/plantillas.py` son una plantilla sintética. Antes de usarlos con datos reales hay que
+  cotejarlos contra el catálogo c_ClaveProdServ del SAT; la pantalla lo dice.
+- **Historial N2**: cuenta las facturas validadas del RFC con fecha posterior a 12 meses antes de la del documento (sin tope hacia
+  adelante, porque la cola se valida por exposición y no por fecha).
+- **Quién valida en la demostración**: la ficha dice «Francisco valida diez pólizas»; Francisco es socio y por la matriz de
+  permisos sólo consulta, así que valida `aux_norte`. El tiempo por ficha de la demostración se simula (18 a 45 s); en el
+  navegador se mide el real.
+
+## Notas para F03A
+- Cada provisión validada ya crea su `documento_cartera` (CXC o CXP) con insoluto = total.
+- `documento_relacion` trae los REP (parcialidad, pagado, insoluto) y las notas enlazadas a su factura: ahí entran las aplicaciones.
+- `contabilizar()` rechaza hoy con C10 la contrapartida de una póliza con efectos de cartera: F03A debe resolverla.
+- Las cuentas de función ya incluyen IVA trasladado no cobrado (209) e IVA acreditable pendiente (119-01): el traslado proporcional
+  al cobro o pago (DEC-41) parte de ahí.

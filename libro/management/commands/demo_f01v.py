@@ -144,8 +144,8 @@ class Command(BaseCommand):
                     "La balanza muestra banco y capital", f"{self.apertura} · 102 Bancos 30,000.00 D · 301 Capital 30,000.00 A")
             n_fun = CuentaFuncion.objects.count()
         self.ok(self.saldos() == (CERO, CERO, CERO, 1), "Antes de validar: Clientes 0.00 · Ventas 0.00 · IVA no cobrado 0.00", "1 póliza (AP-00)")
-        self.ok(self.subcuenta_sasb == CLIENTE and n_fun == 4, "Operadora SASB es cliente con su subcuenta; la plantilla trae las cuentas de función",
-                f"{CLIENTE} · {n_fun} funciones (ventas 16 %, 0 %, exentas e IVA no cobrado)")
+        self.ok(self.subcuenta_sasb == CLIENTE and n_fun == 7, "Operadora SASB es cliente con su subcuenta; la plantilla trae las cuentas de función",
+                f"{CLIENTE} · {n_fun} funciones (ventas 16 %, 0 %, exentas e IVA no cobrado; desde F03, IVA acreditable pendiente y retenciones)")
         r = can.get(f"{BASE}/bandeja/")
         self.ok("No hay facturas por validar." in r.content.decode(), "La bandeja «Por validar» está vacía y lo dice")
 
@@ -320,9 +320,11 @@ class Command(BaseCommand):
         r = self.cargar(can, compra, "G-001.xml").content.decode()
         with self.como("aux_norte", "auxiliar"):
             g = DocumentoFiscal.objects.get(referencia="G-001")
-            sin = not Propuesta.objects.filter(evento_origen=g.uuid).exists()
-        self.ok("G-001.xml: G-001 registrado." in r and g.rol == "recibido" and sin and "(F03)" in r,
-                "Una factura recibida se registra, sin propuesta todavía", "la clasificación de compras y gastos llega con F03")
+            borrador = Propuesta.objects.get(evento_origen=g.uuid)
+            sin_poliza = borrador.poliza_id is None
+        self.ok("G-001.xml: G-001 registrado · propuesta preparada." in r and g.rol == "recibido" and sin_poliza
+                and (borrador.nivel, borrador.estado) == ("N6", "preparada") and "Por clasificar: concepto 1" in borrador.pendiente,
+                "Una factura recibida se registra con su borrador «por clasificar»: no se puede validar sin cuenta (F03)", borrador.pendiente)
 
         self.titulo("10 · Aislamiento y barreras")
         cmi = self.cliente(u["aux_cumbres"])

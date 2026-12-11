@@ -54,7 +54,7 @@ class LotesEnCompetencia(Nucleo, TransactionTestCase):
         self.assertEqual({type(r).__name__ for r in salida.values()}, {"ResultadoLote"}, salida)
         with self.ctx():
             self.assertEqual(DocumentoFiscal.objects.count(), 15)
-            self.assertEqual(Propuesta.objects.count(), 6)
+            self.assertEqual(Propuesta.objects.count(), 15)                 # F03: 6 ventas y 9 compras, una propuesta por documento
             intentos = list(IngestaLote.objects.order_by("intento"))
             self.assertEqual([l.intento for l in intentos], [1, 2])
             self.assertEqual(intentos[-1].estado, "completo")

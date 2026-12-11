@@ -358,6 +358,13 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         try:
             codigos.append(normalizar_codigo(l.get("cuenta")))
         except ErrorCatalogo:
+            if not l.get("cuenta"):
+                # M06 · «Sin regla: no se puede validar sin cuenta». Si es una propuesta preparada a la que le falta algo,
+                # se dice qué le falta (el renglón por clasificar) en lugar de «cuenta vacía».
+                falta = Propuesta.objects.filter(clave_idem=clave).exclude(estado="obsoleta").exclude(pendiente="").order_by("-version").first()
+                if falta is not None:
+                    raise Rechazo("C12", f"A la propuesta de {falta.referencia} le falta: {falta.pendiente}",
+                                  "Completa lo que falta; la propuesta se prepara de nuevo y entonces se valida.")
             raise Rechazo("C06", f"La cuenta {l.get('cuenta') or '(vacía)'} no existe o es acumulativa.", "Elige una cuenta afectable con F3.")
     cuentas = {c.codigo: c for c in Cuenta.objects.filter(codigo__in=codigos)}
     de_tercero = {tr.subcuenta_id: tr for tr in TerceroRol.objects.filter(subcuenta_id__in=codigos).select_related("tercero")}
@@ -467,6 +474,9 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         if preparada.pendiente:
             raise Rechazo("C12", f"A la propuesta de {preparada.referencia} le falta: {preparada.pendiente}",
                           "Completa lo que falta; la propuesta se prepara de nuevo y entonces se valida.")
+        if preparada.estado == "en_revision" and not puede(rol, "responder_aclaracion"):
+            raise Rechazo("C12", f"{preparada.referencia} tiene una aclaración abierta: la responde el contador.",
+                          "Espera la respuesta; la propuesta volverá a tu bandeja como «devuelta».")
     evidencia = str(p.get("evidencia") or "").strip()
     fuente_id = p.get("fuente_id")
     if fuente_id is not None and not FuenteArchivo.objects.filter(pk=fuente_id).exists():
@@ -514,7 +524,7 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                       "haber = saldo_cuenta.haber + EXCLUDED.haber", [per, l["cuenta"], tipo == "apertura", l["debe"], l["haber"]])
         if preparada is not None:
             # La propuesta queda validada en la misma transacción que su póliza: nunca una sin la otra.
-            c.execute("UPDATE propuesta SET estado = 'validada', poliza_id = %s, decidida_por = %s, decidida_en = now(), error = '' "
+            c.execute("UPDATE propuesta SET estado = 'validada', poliza_id = %s, decidida_por = %s, decidida_en = clock_timestamp(), error = '' "
                       "WHERE id = %s", [poliza_id, ctx.nombre_usuario, preparada.id])
         # El disparador diferido de cuadre se ejecuta aquí, dentro de la transacción del servicio.
         c.execute("SET CONSTRAINTS ALL IMMEDIATE")

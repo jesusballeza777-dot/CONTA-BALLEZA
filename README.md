@@ -20,8 +20,8 @@ por día, relaciones, cancelación posterior, lotes que se pueden repetir) termi
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v` y `make demo-f02` (o `python manage.py test despacho libro`,
-   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v` y `python manage.py demo_f02`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02` y `make demo-f03` (o `python manage.py test despacho libro`,
+   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02` y `python manage.py demo_f03`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
 Usuarios de la demostración (contraseña `demo1234`): `francisco` (socio), `contador` (ambas empresas),
@@ -51,6 +51,15 @@ un recibido de 2,320.00. Los archivos de la jornada quedan en `almacen/demo_f02/
 («15 reconocidos, 0 efectos») y luego `G-033.xml` (el 09/12 pasa a Completo). Para ver una cancelación posterior, valida
 V-004 en «Por validar», sube `metadatos_emitidos_2026-12-01_09_corte2.txt` como emitidos del 01 al 09/12 y entra como
 `contador` a Hallazgos. En Windows sin `make`: `set DESPACHO_HOY=2026-12-10` antes de `python manage.py runserver`.
+
+**Propuestas y clasificación (F03):** corre `make demo-f03` y `DESPACHO_HOY=2026-12-10 make run`, entra como `aux_norte` y abre
+http://127.0.0.1:8000/e/SNO2001019X1/2026-12/bandeja/ — la cola viene ordenada por exposición (lo que más puede costar, primero).
+**Alt+V** valida la póliza abierta y abre la siguiente; **Alt+E** cambia la cuenta de un concepto y deja elegir «sólo esta
+factura», «siempre este RFC» o «este RFC + ClaveProdServ» (los dos últimos proponen una regla); **Alt+A** deja una aclaración
+para el contador. Como `contador`, «Reglas de clasificación» (liga al pie de la bandeja) aprueba o descarta borradores, reactiva
+reglas suspendidas, carga los criterios del despacho y aprueba la política de conceptos pequeños; ahí está también la tabla que
+explica el orden de la cola. No existe «validar todas»: cada póliza es una decisión. Mes a volumen:
+`DESPACHO_HOY=2027-02-02 make run` y http://127.0.0.1:8000/e/RCN1905153K7/2027-01/bandeja/ (247 borradores).
 
 **Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
 `DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los
