@@ -6,4 +6,5 @@
 <td>{% if f.empresa.estado == "activa" %}<span class="st ok">✓ Activa</span>{% else %}<span class="st rev">! {{ f.empresa.get_estado_display }}</span>{% endif %}</td>
 <td>{{ f.rol }}</td><td><a class="btn" href="{% url 'libro:inicio_empresa' f.empresa.rfc %}">Abrir</a></td></tr>
 {% empty %}<tr><td colspan="5">No tienes empresas asignadas.</td></tr>{% endfor %}</table>
+<p id="ia_estado">Inteligencia artificial: {% if ia.encendida %}<span class="st rev">encendida · agentes en observación</span>{% else %}<span class="st ok">apagada</span>{% endif %} · <a href="{% url 'interruptor_ia' %}">Interruptor global de IA</a></p>
 <p class="small">Cada empresa se abre en su propia ruta /e/RFC/periodo/. Puedes tener varias pestañas abiertas sin mezclar datos.</p>{% endblock %}

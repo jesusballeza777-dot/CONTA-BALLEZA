@@ -31,6 +31,7 @@ ESTADOS = {"abierto": "Abierto", "confirmado": "Confirmado", "descartado": "Desc
 VIVOS = ("abierto", "confirmado", "resuelto")
 SENTIDOS = {"emitido": "CFDI emitidos", "recibido": "CFDI recibidos"}
 RANGOS = {"dia": "Día", "semana": "Semana", "mes": "Mes"}
+PREFIJO_OBSERVACION = "OBS|"          # hallazgos que nacen de una observación de IA aceptada por el contador (F08)
 # Hallazgos que nacen de una regla del informe: su clave empieza con el prefijo de la regla.
 REGLAS = {"COB": "Cobertura de CFDI", "FAL": "CFDI que el SAT reporta y no está", "BAN": "Renglón del banco sin póliza",
           "CAR": "Cartera ≠ mayor", "LAY": "Aplicación ≠ layout", "PRO": "Propuestas sin validar", "REP": "REP faltante",
@@ -213,6 +214,9 @@ def calcular(hoy=None):
     for clave, e in sorted(existentes.items()):
         if clave in observados or e.estado not in VIVOS:
             continue
+        if clave.startswith(PREFIJO_OBSERVACION):
+            continue        # RQ-39 · la observación de un agente que el contador aceptó se sigue en «Hallazgos», no aquí:
+                            # el informe determinista es idéntico con la IA encendida o apagada
         de_regla = clave.split("|", 1)[0] in REGLAS
         det = e.detalle or {}
         filas.append(dict(clave=clave, tipo=clave.split("|", 1)[0] if de_regla else e.tipo, severidad=e.severidad, titulo=e.titulo,

@@ -12,10 +12,12 @@ class TareaCancelada(Exception):
     pass
 
 
-def ejecutar_tarea(rfc, usuario, nombre, funcion):
+def ejecutar_tarea(rfc, usuario, nombre, funcion, atomica=True):
     """Ejecuta `funcion(ctx)` como `usuario` en la empresa `rfc`. La función llama `ctx.verificar()` antes de escribir.
 
     Si el permiso se revocó, la tarea se cancela sin escribir (todo en una transacción) y queda en bitácora.
+    `atomica=False` es para tareas largas hechas de pasos independientes e idempotentes (el análisis de los agentes de F08,
+    que espera a un servicio externo): cada paso escribe en su propia transacción y no retiene el candado de la bitácora.
     """
     if isinstance(usuario, str):
         usuario = get_user_model().objects.get(username=usuario)
@@ -37,6 +39,8 @@ def ejecutar_tarea(rfc, usuario, nombre, funcion):
         inicial.append(rol)
         with contexto_empresa(empresa, usuario, rol) as ctx:
             ctx.verificar = verificar
+            if not atomica:
+                return funcion(ctx)
             with transaction.atomic():
                 return funcion(ctx)
     except TareaCancelada as e:

@@ -16,7 +16,7 @@ from django.views.decorators.http import require_POST
 from despacho import reloj
 from despacho.permisos import puede, requiere
 
-from . import cancelaciones, cierre, consultas, expediente, informe, relaciones
+from . import agentes, cancelaciones, cierre, consultas, expediente, informe, relaciones
 from .cierre import ErrorCierre
 from .contabilidad import nombre_periodo
 from .expediente import ErrorExpediente
@@ -63,7 +63,7 @@ def _permisos(request):
         ("liberar", "controlar_periodo"), ("documentar", "documentar_cierre"), ("solicitar", "solicitar_reapertura"),
         ("autorizar", "autorizar_reapertura"), ("cofirmar", "cofirmar_reapertura"), ("efecto", "registrar_efecto_externo"),
         ("informe", "generar_informe"), ("gestionar", "gestionar_hallazgo"), ("resolver", "resolver_hallazgo"),
-        ("paquete", "aprobar_paquete"), ("entregar", "entregar_paquete"))}
+        ("paquete", "aprobar_paquete"), ("entregar", "entregar_paquete"), ("decidir", "decidir_observacion"))}
 
 
 # ══════════════════════════════════════════════════════════════════════════════ Cierre (B-27)
@@ -133,7 +133,7 @@ def madre(request, rfc, periodo):
     m = informe.madre(request.GET.get("rango", "dia"))
     for c in m["cobertura"]:
         c["url"] = _url(request, "bancos" if c["clave"].startswith("banco") else "facturas")
-    return render(request, "libro/madre.html", _base(request, m=m, **_permisos(request), m_mad="on"))
+    return render(request, "libro/madre.html", _base(request, m=m, observaciones=agentes.observaciones(), **_permisos(request), m_mad="on"))
 
 
 @requiere("ver")
@@ -163,7 +163,8 @@ def hallazgos(request, rfc, periodo):
     inf = informe.ultimo()
     return render(request, "libro/hallazgos.html", _base(
         request, hallazgos=lista, abiertos=sum(h.estado == "abierto" for h in lista), vivos=sum(h.estado in informe.VIVOS for h in lista),
-        informe=inf, informe_integro=informe.integro(inf) if inf else None, hoy=reloj.hoy(), **_permisos(request)))
+        informe=inf, informe_integro=informe.integro(inf) if inf else None, hoy=reloj.hoy(), observaciones=agentes.observaciones(),
+        **_permisos(request)))
 
 
 @requiere("ver")

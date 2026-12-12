@@ -89,3 +89,17 @@ class DiaInhabil(models.Model):
 
     def __str__(self):
         return f"{self.fecha:%d/%m/%Y} {self.motivo}"
+
+
+class InterruptorIA(models.Model):
+    """F08 · Interruptor global de IA del despacho. Sólo se agregan renglones: el último manda. Sin renglones = apagada."""
+    encendida = models.BooleanField()
+    motivo = models.TextField()
+    por = models.CharField(max_length=150)
+    en = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+
+    def __str__(self):
+        return f"IA {'encendida' if self.encendida else 'apagada'} por {self.por}"

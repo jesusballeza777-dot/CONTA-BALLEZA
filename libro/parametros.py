@@ -46,7 +46,14 @@ NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (P
            "cierre.variacion_aviso": "Por ciento de variación del resultado contra el mes anterior que el cierre informa como aviso",
            "informe.dias_sin_poliza": "Días que un renglón del banco puede estar sin póliza antes de entrar al informe D+1",
            "informe.dias_transito": "Días que una partida en tránsito puede seguir abierta antes de entrar al informe D+1",
-           "informe.hora_corte": "Hora del corte de la vista madre y del informe D+1"}
+           "informe.hora_corte": "Hora del corte de la vista madre y del informe D+1",
+           # F08 · agentes de IA: umbrales de la estadística y de la evaluación (se ajustan con el piloto, §13.5)
+           "ia.ag04.meses_minimos": "Meses de historia que AG-04 necesita para opinar de una variación",
+           "ia.ag04.desviaciones": "Desviaciones estándar desde las que AG-04 informa una variación de balanza",
+           "ia.ag04.importe_minimo": "Importe en pesos desde el cual AG-04 informa una variación",
+           "ia.ag05.historial_minimo": "Conceptos validados del proveedor que AG-05 necesita para llamar atípica a una cuenta",
+           "ia.evaluacion.casos_minimos": "Casos ya dictaminados que necesita la evaluación de un agente para activarlo",
+           "ia.evaluacion.acierto_minimo": "Por ciento mínimo de acierto de un agente para activarlo o mantenerlo activo"}
 
 
 def vigente(clave, fecha):

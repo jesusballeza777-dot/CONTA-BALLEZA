@@ -9,11 +9,14 @@
 {% else %}<span class="st rev">sin generar</span> <span class="small">«Sin hallazgos» no es «sin revisar»: las reglas de hoy todavía no corren.</span>{% endif %}
 {% if puede_informe %}<form method="post" action="{% url 'libro:madre_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="volver" value="hallazgos"><button>{% if informe %}Volver a correr las reglas{% else %}Generar informe D+1{% endif %}</button> <span class="small">Reglas fijas, sin IA: con las mismas entradas da la misma huella y no se duplica.</span></form>{% endif %}</div>
 
-{% for h in hallazgos %}<div class="box {% if h.estado == "abierto" %}err{% endif %}" id="h{{ h.id }}"><b>{{ h.tipo }} · severidad {{ h.severidad }} · {{ h.estado }}</b> <span class="small">{{ h.creado_en|date:"d/m/Y H:i" }} · {% if h.de_regla %}detectado por la regla «{{ h.regla }}» · informe de {{ h.creado_por }}{% else %}detectado con la carga de {{ h.creado_por }}{% endif %}</span>
+<h2 id="comentario">Comentario de los agentes</h2>
+{% include "libro/_observaciones.html" with obs=observaciones volver="hallazgos" %}
+<h2 id="lista_hallazgos">Hallazgos</h2>
+{% for h in hallazgos %}<div class="box {% if h.estado == "abierto" %}err{% endif %}" id="h{{ h.id }}"><b>{{ h.tipo }} · severidad {{ h.severidad }} · {{ h.estado }}</b> <span class="small">{{ h.creado_en|date:"d/m/Y H:i" }} · {% if h.de_regla %}detectado por la regla «{{ h.regla }}» · informe de {{ h.creado_por }}{% elif h.tipo == "OBS" %}observación de {{ h.detalle.origen }} que {{ h.creado_por }} aceptó · no viene de una regla del informe{% else %}detectado con la carga de {{ h.creado_por }}{% endif %}</span>
 <div style="margin-top:4px">{{ h.titulo }}.</div>
 <dl class="kv">{% if h.documento %}<dt>Comprobante</dt><dd><a href="{% url 'libro:factura' empresa.rfc ctx.periodo h.documento_id %}">{{ h.documento.referencia }}</a> · {{ h.detalle.tercero }} · {{ h.documento.total|dinero }} <span class="small mono">{{ h.detalle.uuid }}</span></dd>{% endif %}
 {% if h.poliza %}<dt>Póliza</dt><dd><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo h.poliza_id %}">{{ h.poliza.folio }}</a> · {{ h.poliza.concepto }}</dd>{% endif %}
-{% if h.de_regla %}<dt>Evidencia</dt><dd>{{ h.detalle.evidencia }}</dd>
+{% if h.de_regla or h.tipo == "OBS" %}<dt>Evidencia</dt><dd>{{ h.detalle.evidencia }}</dd>
 <dt>Expuesto</dt><dd>{% if h.expuesto %}<span class="mono">{{ h.expuesto|dinero }}</span>{% else %}Sin cifra: el hecho no tiene importe conocido{% endif %}</dd>
 {% elif h.tipo == "CFDI-DIFERENTE" %}<dt>Diferencias</dt><dd>{% for campo, par in h.detalle.diferencias.items %}<b>{{ campo }}</b>: registrado {{ par.0 }} · archivo nuevo {{ par.1 }}{% if not forloop.last %} · {% endif %}{% empty %}Los datos principales coinciden; cambia otra parte del archivo.{% endfor %}</dd>
 <dt>Originales</dt><dd>registrado <span class="mono" title="{{ h.detalle.huella_registrada }}">{{ h.detalle.huella_registrada|slice:":12" }}…</span> · nuevo «{{ h.detalle.archivo }}» <a href="{% url 'libro:originales' empresa.rfc ctx.periodo %}?q={{ h.detalle.huella_nueva|slice:":16" }}"><span class="mono" title="{{ h.detalle.huella_nueva }}">{{ h.detalle.huella_nueva|slice:":12" }}…</span></a></dd>

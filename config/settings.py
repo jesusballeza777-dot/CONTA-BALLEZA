@@ -88,3 +88,10 @@ EMPRESA_SQL_DIR = BASE_DIR / "despacho" / "sql" / "empresa"
 
 # F02 · Fecha operativa fija para demostraciones (AAAA-MM-DD). Vacía = hoy.
 FECHA_OPERATIVA = os.environ.get("DESPACHO_HOY") or None
+
+# F08 · IA (M30). Todo funciona con IA_PROVEEDOR = "ninguno" (regla 8 · RQ-39). Además existe el interruptor global del
+# despacho (lo mueve el socio). Las credenciales del proveedor salen del entorno: nunca del código ni de la base.
+IA_PROVEEDOR = os.environ.get("DESPACHO_IA_PROVEEDOR", "ninguno")        # ninguno | simulado | anthropic
+IA_MODELO = os.environ.get("DESPACHO_IA_MODELO", "claude-opus-5-5")
+IA_ESFUERZO = os.environ.get("DESPACHO_IA_ESFUERZO", "medium")           # low | medium | high | xhigh | max
+IA_FALLBACKS = os.environ.get("DESPACHO_IA_FALLBACKS", "1") == "1"       # respaldo del servidor si el modelo declina

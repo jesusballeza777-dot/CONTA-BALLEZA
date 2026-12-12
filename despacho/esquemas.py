@@ -14,7 +14,7 @@ _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}\Z")
 RFC_DE_PRUEBA = frozenset({"SNO2001019X1", "MIC180522AB3", "RCN1905153K7", "TEC2103087Q2"})
 # Lo único del esquema común que se lee con el rol de una empresa: su propia asignación y estado, y el calendario.
 TABLAS_COMUNES_LEGIBLES = ("despacho_empresa", "despacho_asignacion", "despacho_perfilusuario", "despacho_diainhabil",
-                           "despacho_migracionempresa")
+                           "despacho_migracionempresa", "despacho_interruptoria")
 
 # Privilegios del rol web de cada empresa por tabla. Sin DELETE en ninguna; lo que no aparece es sólo lectura.
 # Originales y bitácora: sólo se agregan. El diario y sus efectos (póliza, líneas, eventos, aplicaciones,
@@ -114,6 +114,11 @@ PRIVILEGIOS = {
     "hallazgo_resolucion": "SELECT, INSERT",
     "paquete": "SELECT, INSERT, UPDATE",               # UPDATE sólo en borrador o para avanzar el estado
     "entrega": "SELECT, INSERT, UPDATE",               # UPDATE sólo agrega el acuse y el aviso de sustitución
+    # F08 · registro de los agentes de IA. Lo escribe el orquestador con el rol web; el rol de los agentes sólo lee.
+    "evaluacion": "SELECT, INSERT",
+    "agente_estado": "SELECT, INSERT",
+    "propuesta_ia": "SELECT, INSERT, UPDATE",          # UPDATE sólo agrega, una vez, la decisión de una persona
+    "ia_consulta": "SELECT, INSERT",
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
@@ -175,6 +180,11 @@ def rol_servicio(empresa):
     return f"{rol_empresa(empresa)}_svc"
 
 
+def rol_agente(empresa):
+    """Rol de base de datos con que leen los agentes de IA de la empresa (F08 · RQ-18): sólo SELECT, en su esquema."""
+    return f"{rol_empresa(empresa)}_ia"
+
+
 def rol_comun():
     return f"r_{_base_bd()}_comun"
 
@@ -203,15 +213,16 @@ def asegurar_rol_comun():
 
 
 def asegurar_roles(empresa):
-    """Crea, si faltan, el rol web y el rol del servicio contable de la empresa. Idempotente."""
+    """Crea, si faltan, el rol web, el del servicio contable y el de lectura de los agentes de la empresa. Idempotente."""
     comun = asegurar_rol_comun()
-    web, svc = rol_empresa(empresa), rol_servicio(empresa)
+    web, svc, ia = rol_empresa(empresa), rol_servicio(empresa), rol_agente(empresa)
     with connection.cursor() as c:
-        for rol in (web, svc):
+        for rol in (web, svc, ia):
             if not _rol_existe(c, rol):
                 c.execute(f"CREATE ROLE {ident(rol)} NOLOGIN")
             c.execute(f"GRANT {ident(rol)} TO CURRENT_USER")
-        c.execute(f"GRANT {ident(comun)} TO {ident(web)}")
+        for rol in (web, ia):
+            c.execute(f"GRANT {ident(comun)} TO {ident(rol)}")
     return web, svc
 
 
@@ -222,7 +233,8 @@ def otorgar_privilegios(empresa):
     with connection.cursor() as c:
         c.execute("SELECT tablename FROM pg_tables WHERE schemaname = %s", [esq])
         tablas = [r[0] for r in c.fetchall()]
-        for rol, privilegios in ((web, PRIVILEGIOS), (svc, PRIVILEGIOS_SERVICIO)):
+        # F08 · RQ-18: el rol de los agentes sólo lee; ninguna tabla, ninguna secuencia, ningún otro esquema.
+        for rol, privilegios in ((web, PRIVILEGIOS), (svc, PRIVILEGIOS_SERVICIO), (rol_agente(empresa), {})):
             c.execute(f"GRANT USAGE ON SCHEMA {ident(esq)} TO {ident(rol)}")
             c.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA {ident(esq)} FROM {ident(rol)}")
             c.execute(f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA {ident(esq)} FROM {ident(rol)}")
@@ -240,7 +252,7 @@ def otorgar_privilegios(empresa):
 def revocar_privilegios(empresa, esquema):
     """Retira a los dos roles de la empresa todo acceso a un esquema (p. ej. el conservado tras restaurar)."""
     with connection.cursor() as c:
-        for rol in (rol_empresa(empresa), rol_servicio(empresa)):
+        for rol in (rol_empresa(empresa), rol_servicio(empresa), rol_agente(empresa)):
             if _rol_existe(c, rol):
                 c.execute(f"REVOKE ALL ON SCHEMA {ident(esquema)} FROM {ident(rol)}")
                 c.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA {ident(esquema)} FROM {ident(rol)}")
@@ -305,7 +317,7 @@ def eliminar_estructura(empresa_o_esquema):
     web = f"r_{_base_bd()}_{esq[2:]}"
     with connection.cursor() as c:
         c.execute(f"DROP SCHEMA IF EXISTS {ident(esq)} CASCADE")
-        for rol in (f"{web}_svc", web):
+        for rol in (f"{web}_ia", f"{web}_svc", web):
             if _rol_existe(c, rol):
                 c.execute(f"DROP OWNED BY {ident(rol)}")
                 c.execute(f"DROP ROLE {ident(rol)}")

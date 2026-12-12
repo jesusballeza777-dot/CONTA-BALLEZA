@@ -74,6 +74,13 @@ PERMISOS = {
     "resolver_hallazgo": {"auxiliar", "contador"},
     "aprobar_paquete": {"contador"},           # preparar, aprobar y sustituir el paquete del dueño
     "entregar_paquete": {"auxiliar", "contador"},
+    # F08 · M30 agentes de IA: correr el análisis, decidir una observación, evaluar, activar y suspender es del contador.
+    # Preguntar en español (AG-07) lo hace quien consulta. El interruptor global es del socio (despacho/ia.py).
+    "ver_agentes": TODOS,
+    "correr_agentes": {"contador"},
+    "decidir_observacion": {"contador"},
+    "administrar_agentes": {"contador"},
+    "preguntar_ia": TODOS,
 }
 
 # Quién puede entrar según el estado de la empresa.

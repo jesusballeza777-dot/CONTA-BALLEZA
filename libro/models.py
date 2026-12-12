@@ -1707,3 +1707,90 @@ class Entrega(models.Model):
         managed = False
         db_table = "entrega"
         ordering = ["id"]
+
+
+class Evaluacion(models.Model):
+    """F08.5 · Medición de un agente contra casos ya dictaminados, con los umbrales con que se juzgó."""
+    agente = models.TextField()
+    conjunto = models.TextField()
+    modelo = models.TextField()
+    prompt_version = models.TextField()
+    casos = models.IntegerField()
+    respondidos = models.IntegerField()
+    aciertos = models.IntegerField()
+    resultado = models.JSONField()
+    umbrales = models.JSONField()
+    aprobada = models.BooleanField()
+    creado_por = models.TextField()
+    creado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "evaluacion"
+        ordering = ["-id"]
+
+
+class AgenteEstado(models.Model):
+    """M30 · Observación → Sugerencia activa → Suspendido. El último renglón de cada agente manda."""
+    agente = models.TextField()
+    estado = models.TextField()
+    motivo = models.TextField()
+    evaluacion = models.ForeignKey(Evaluacion, null=True, on_delete=models.DO_NOTHING, related_name="estados")
+    por = models.TextField()
+    rol = models.TextField()
+    en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "agente_estado"
+        ordering = ["-id"]
+
+
+class PropuestaIA(models.Model):
+    """M30 · Lo que un agente leyó, lo que respondió el modelo, si pasó la verificación (RQ-26) y la decisión humana."""
+    agente = models.TextField()
+    clave = models.TextField()
+    entrada_hash = models.CharField(max_length=64)
+    disparador = models.TextField()
+    modo = models.TextField()
+    modelo = models.TextField()
+    prompt_version = models.TextField()
+    reglas_version = models.TextField()
+    entrada = models.JSONField()
+    salida = models.JSONField(null=True)
+    intentos = models.IntegerField(default=0)
+    verificada = models.BooleanField()
+    resultado = models.TextField()
+    motivo = models.TextField(default="")
+    contenido = models.JSONField(default=dict)
+    alerta = models.TextField(default="")
+    creado_por = models.TextField()
+    creado_en = models.DateTimeField()
+    decision = models.TextField(null=True)
+    decision_motivo = models.TextField(default="")
+    decidida_por = models.TextField(null=True)
+    decidida_en = models.DateTimeField(null=True)
+    hallazgo = models.ForeignKey(Hallazgo, null=True, on_delete=models.DO_NOTHING, related_name="propuestas_ia")
+
+    class Meta:
+        managed = False
+        db_table = "propuesta_ia"
+        ordering = ["-id"]
+
+
+class IAConsulta(models.Model):
+    """M08 · Pregunta en español, sus filtros visibles y las citas con que se respondió (AG-07)."""
+    pregunta = models.TextField()
+    propuesta = models.ForeignKey(PropuestaIA, null=True, on_delete=models.DO_NOTHING, related_name="consultas")
+    filtros = models.JSONField(default=dict)
+    citas = models.JSONField(default=list)
+    respuesta = models.TextField()
+    resultado = models.TextField()
+    usuario = models.TextField()
+    rol = models.TextField()
+    en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "ia_consulta"
+        ordering = ["-id"]

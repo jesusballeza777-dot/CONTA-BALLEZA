@@ -4,13 +4,18 @@
     python manage.py informe_d1 MIC180522AB3    # sólo una
 
 Las reglas son fijas y no usan IA. Repetir la tarea con las mismas entradas no duplica hallazgos ni crea otra versión.
+Si la IA está encendida (F08), después del informe y en una tarea aparte corren los agentes en observación: su comentario
+no forma parte del informe determinista y un fallo suyo no lo detiene (RQ-39).
 La programación diaria (cron, 06:00) es del despliegue: aquí sólo vive el comando.
 """
+from collections import Counter
+
 from django.core.management.base import BaseCommand
 
+from despacho import ia
 from despacho.models import Asignacion, Empresa
 from despacho.tareas import ejecutar_tarea
-from libro import informe
+from libro import agentes, informe
 
 
 class Command(BaseCommand):
@@ -42,3 +47,20 @@ class Command(BaseCommand):
             r = inf.contenido["resumen"]
             self.stdout.write(f"{empresa.rfc}: informe del {inf.fecha:%d/%m/%Y} v{inf.version} "
                               f"{'generado' if nuevo else 'sin cambios'} · {r['abiertos']} sin cerrar · {r['altos']} alto(s) · {inf.hash[:12]}")
+            if not ia.encendida():
+                continue
+            # F08 · El comentario de los agentes va después y aparte: el informe determinista ya quedó publicado y nada de lo
+            # que pase aquí lo cambia ni lo detiene (RQ-39).
+
+            def comentario(ctx):
+                ctx.verificar()
+                return agentes.analizar(disparador="informe")
+
+            try:
+                resumen = ejecutar_tarea(empresa.rfc, contador, "agentes_d1", comentario, atomica=False)
+            except Exception as e:
+                self.stdout.write(f"{empresa.rfc}: el análisis de los agentes falló ({type(e).__name__}); el informe determinista no cambia.")
+                continue
+            if resumen is not None:
+                conteo = sum(resumen.values(), Counter())
+                self.stdout.write(f"{empresa.rfc}: agentes en observación · " + (", ".join(f"{n} {k}" for k, n in sorted(conteo.items())) or "sin casos"))

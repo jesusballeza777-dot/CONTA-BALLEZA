@@ -9,4 +9,5 @@ urlpatterns = [
     path("salir/", auth_views.LogoutView.as_view(next_page="entrar"), name="salir"),
     path("despacho/empresas/nueva/", views.nueva_empresa, name="nueva_empresa"),
     path("despacho/empresas/<str:rfc>/confirmar/", views.confirmar, name="confirmar_perfil"),
+    path("despacho/ia/", views.interruptor_ia, name="interruptor_ia"),
 ]

@@ -23,7 +23,7 @@ from despacho import calendario, reloj
 from despacho.bitacora import registrar
 from despacho.permisos import puede, requiere
 
-from . import cancelaciones, cartera, clasificacion, cobertura, confianza, consultas, ingesta, lotes, metadatos, preparacion, relaciones
+from . import agentes, cancelaciones, cartera, clasificacion, cobertura, confianza, consultas, ingesta, lotes, metadatos, preparacion, relaciones
 from . import terceros as svc_terceros
 from .bancos import NOMBRE_EVENTO
 from .cfdi import IMPUESTOS, MAX_XML, TIPOS
@@ -347,9 +347,11 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
             por_confirmar = dict(tercero=tercero, rol=rol_tercero, subcuenta=svc_terceros.subcuenta_propuesta(rol_tercero, doc.moneda))
         clas = clasificacion.lineas_guardadas(prop) if doc and doc.rol == "recibido" else []
         nombres = {c.codigo: c.nombre for c in Cuenta.objects.filter(codigo__in=[l.cuenta for l in clas if l.cuenta])}
+        ag01 = bool(clas) and prop.estado in VIVAS and agentes.activo("AG-01")      # F08 · sólo con la IA encendida y AG-01 activo
         for l in clas:
             l.cuenta_nombre = nombres.get(l.cuenta, "")
             l.limite = confianza.cuatro(l.wilson) if l.n else None
+            l.ia = agentes.sugerencia("AG-01", f"AG-01|{doc.id}|{l.renglon}") if ag01 and l.nivel == "N6" else None
         abierta = clasificacion.aclaracion_abierta(prop)
         ficha = dict(
             prop=prop, doc=doc, p=p, lineas=lineas, cargos=cargos, abonos=abonos, diferencia=diferencia,

@@ -11,9 +11,10 @@ from typing import Any, Optional
 from django.core.cache import cache
 from django.db import connection, transaction
 
-from .esquemas import ident, rol_empresa, rol_servicio
+from .esquemas import ident, rol_agente, rol_empresa, rol_servicio
 
 _actual = contextvars.ContextVar("empresa_actual", default=None)
+_en_agente = contextvars.ContextVar("leyendo_como_agente", default=False)
 
 
 class SinEmpresa(RuntimeError):
@@ -70,6 +71,10 @@ def contexto_empresa(empresa, usuario=None, rol="", periodo=None):
             connection.close()
 
 
+class EscrituraDesdeAgente(RuntimeError):
+    """Se intentó escribir el diario mientras se leía con el rol de los agentes (regla 8)."""
+
+
 @contextmanager
 def como_servicio_contable():
     """Una transacción con el rol del servicio contable de la empresa en contexto (regla 1 · F01.3).
@@ -78,6 +83,10 @@ def como_servicio_contable():
     termina con la transacción; si algo falla, el ROLLBACK lo devuelve al rol web sin dejar nada escrito.
     """
     ctx = actual()
+    if _en_agente.get():
+        # F08 · RQ-18. PostgreSQL permite cambiar de rol dentro de la misma sesión, así que esta barrera es de la aplicación:
+        # mientras se lee con el rol de los agentes, nadie toma el rol del único escritor del diario.
+        raise EscrituraDesdeAgente("Un agente de IA no contabiliza: dentro de su lectura no se toma el rol del servicio contable.")
     web, svc = ident(rol_empresa(ctx.empresa)), ident(rol_servicio(ctx.empresa))
     with transaction.atomic():
         with connection.cursor() as c:
@@ -87,6 +96,30 @@ def como_servicio_contable():
         yield ctx
         with connection.cursor() as c:
             c.execute(f"SET LOCAL ROLE {web}")
+
+
+@contextmanager
+def como_agente():
+    """Lectura con el rol de los agentes de IA de la empresa en contexto (F08 · RQ-18): sólo SELECT en su esquema.
+
+    Sólo lo usa `libro.agentes`. Todo lo que un agente lee para armar su propuesta ocurre aquí dentro; lo que el
+    orquestador registra después (la propuesta, nunca el diario) lo escribe con el rol web, fuera de este bloque.
+    """
+    ctx = actual()
+    if _en_agente.get():                                     # ya se lee con el rol de los agentes: no se anida
+        yield ctx
+        return
+    web, ia = ident(rol_empresa(ctx.empresa)), ident(rol_agente(ctx.empresa))
+    token = _en_agente.set(True)
+    try:
+        with transaction.atomic():
+            with connection.cursor() as c:
+                c.execute(f"SET LOCAL ROLE {ia}")
+            yield ctx
+            with connection.cursor() as c:
+                c.execute(f"SET LOCAL ROLE {web}")
+    finally:
+        _en_agente.reset(token)
 
 
 # ---- Caché con llave por empresa (V-42) --------------------------------------------------------------

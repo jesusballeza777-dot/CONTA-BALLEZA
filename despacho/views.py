@@ -8,8 +8,9 @@ from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
+from . import ia
 from .bitacora import registrar_despacho
-from .models import Asignacion, Empresa
+from .models import Asignacion, Empresa, InterruptorIA
 from .permisos import rol_vigente
 from .servicios import REGIMENES, ErrorAlta, confirmar_perfil, crear_empresa
 
@@ -25,7 +26,23 @@ def portafolio(request):
     for a in Asignacion.objects.filter(usuario=request.user).select_related("empresa"):
         if a.vigente(hoy):
             filas.append(dict(empresa=a.empresa, rol=a.rol))
-    return render(request, "despacho/portafolio.html", {"filas": filas, "es_socio": es_socio(request.user)})
+    return render(request, "despacho/portafolio.html", {"filas": filas, "es_socio": es_socio(request.user), "ia": ia.estado()})
+
+
+@login_required
+def interruptor_ia(request):
+    """F08 · M30 · Interruptor global de IA. Lo ve cualquier usuario del despacho; sólo el socio lo mueve, con motivo."""
+    if request.method == "POST":
+        try:
+            encender = request.POST.get("accion") == "encender"
+            (ia.encender if encender else ia.apagar)(request.user, request.POST.get("motivo", ""))
+            messages.success(request, "IA encendida: los agentes corren en observación." if encender
+                             else "IA apagada: ningún agente corre. El sistema hace todo lo demás igual.")
+        except ia.ErrorIA as e:
+            messages.error(request, f"{e.codigo} · {e.mensaje}")
+        return redirect("interruptor_ia")
+    return render(request, "despacho/ia.html", {"ia": ia.estado(), "historial": InterruptorIA.objects.order_by("-id")[:20],
+                                                "es_socio": es_socio(request.user)}, status=200)
 
 
 class NuevaEmpresaForm(forms.Form):

@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import (views, views_bancos as b, views_cartera as c, views_consultas as q, views_documentos as d, views_dolares as fx,
-               views_activos as af, views_cierre as ci, views_estados as ef, views_nucleo as n, views_sucursales as s)
+               views_activos as af, views_agentes as ag, views_cierre as ci, views_estados as ef, views_nucleo as n, views_sucursales as s)
 
 app_name = "libro"
 urlpatterns = [
@@ -113,4 +113,8 @@ urlpatterns = [
     path("<str:periodo>/expediente/", ci.expediente_inicio, name="expediente"),
     path("<str:periodo>/expediente/accion/", ci.expediente_accion, name="expediente_accion"),
     path("<str:periodo>/expediente/paquete/<int:paquete_id>/", ci.paquete, name="paquete"),
+    # F08 · M30 agentes de IA en observación y M08 consulta en español (AG-07)
+    path("<str:periodo>/agentes/", ag.inicio, name="agentes"),
+    path("<str:periodo>/agentes/accion/", ag.accion, name="agentes_accion"),
+    path("<str:periodo>/agentes/preguntar/", ag.preguntar, name="agentes_preguntar"),
 ]

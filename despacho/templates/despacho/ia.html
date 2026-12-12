@@ -1,0 +1,16 @@
+{% extends "despacho/base.html" %}{% block titulo %}Interruptor de IA{% endblock %}{% block contenido %}
+<div class="kick">M30 · Interruptor global de IA · DEC-21</div><h1>Inteligencia artificial del despacho</h1>
+<p><a href="{% url 'portafolio' %}">← Empresas</a></p>
+<div class="box{% if ia.encendida %} warn{% endif %}" id="estado_ia"><b>{% if ia.encendida %}Encendida{% else %}Apagada{% endif %}.</b>
+Interruptor: <b id="interruptor">{% if ia.interruptor %}encendido{% else %}apagado{% endif %}</b>{% if ia.por %} por {{ ia.por }} el {{ ia.en|date:"d/m/Y H:i" }} · «{{ ia.motivo }}»{% endif %} ·
+proveedor configurado: <b id="proveedor">{{ ia.proveedor }}</b>{% if ia.modelo %} · modelo <span class="mono">{{ ia.modelo }}</span>{% endif %}.
+<div class="small" style="margin-top:4px">Hacen falta las dos llaves: el interruptor de esta pantalla y un proveedor configurado en el despliegue (<span class="mono">DESPACHO_IA_PROVEEDOR</span>). Con cualquiera apagada no corre ningún agente y el sistema hace todo lo demás igual: mismo cierre, mismo informe determinista (RQ-39).</div></div>
+<p class="small">Los agentes proponen, explican y vigilan. No contabilizan, no firman, no envían, no cambian permisos y no cierran: leen con un rol de base de datos que sólo puede consultar la empresa en la que corren, y lo que proponen se verifica antes de mostrarse.</p>
+{% if es_socio %}<form method="post" class="inline" id="mover_ia">{% csrf_token %}<input type="text" name="motivo" required minlength="5" maxlength="300" placeholder="Motivo (queda en la bitácora del despacho)" size="50" aria-label="Motivo">
+{% if ia.interruptor %}<button name="accion" value="apagar">Apagar la IA</button>{% else %}<button name="accion" value="encender" class="p">Encender la IA</button>{% endif %}</form>
+{% else %}<p class="small" id="solo_socio">El interruptor lo mueve el socio.</p>{% endif %}
+<h2>Historial</h2>
+<table id="historial_ia"><thead><tr><th>Cuándo</th><th>Quién</th><th>Estado</th><th>Motivo</th></tr></thead>
+{% for h in historial %}<tr><td>{{ h.en|date:"d/m/Y H:i" }}</td><td>{{ h.por }}</td><td>{% if h.encendida %}Encendida{% else %}Apagada{% endif %}</td><td>{{ h.motivo }}</td></tr>
+{% empty %}<tr><td colspan="4">Nunca se ha encendido.</td></tr>{% endfor %}</table>
+{% endblock %}

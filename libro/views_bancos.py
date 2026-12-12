@@ -18,7 +18,7 @@ from despacho import reloj
 from despacho.bitacora import registrar
 from despacho.permisos import puede, requiere
 
-from . import bancos, caja, consultas, recorrido
+from . import agentes, bancos, caja, consultas, recorrido
 from .bancos import ErrorBanco
 from .contabilidad import Rechazo
 from .models import (AclaracionBancaria, CorteBancario, Cuenta, CuentaBancaria, DocumentoCartera, FondoCaja, LayoutVersion,
@@ -255,9 +255,13 @@ def _ficha_movimiento(m, periodo):
     partidas = [] if en_libros or vigente is not None else [
         t for t in PartidaTransito.objects.filter(cuenta_bancaria=m.cuenta_bancaria, movimiento__isnull=True, importe=m.importe)
         if (t.tipo == "deposito") == m.es_abono]
+    aclaraciones = list(m.aclaraciones.order_by("-id"))
+    for a in aclaraciones:                                    # F08 · borrador de AG-10: el envío al cliente es humano
+        a.borrador_ia = agentes.sugerencia("AG-10", f"AG-10|{a.id}") if a.estado == "abierta" else None
     return dict(m=m, h=h, fila=fila, versiones=versiones, cand=cand, candidatos=lista, en_libros=en_libros, partidas=partidas,
                 polizas=bancos.polizas_del_movimiento(m.mov_id), rects=Rectificacion.objects.filter(mov_id=m.mov_id).order_by("-id"),
-                aclaraciones=m.aclaraciones.order_by("-id"), otras=CuentaBancaria.objects.exclude(pk=m.cuenta_bancaria_id).order_by("id"),
+                pista_ia=agentes.sugerencia("AG-02", f"AG-02|{m.mov_id}") if not en_libros and vigente is None else None,
+                aclaraciones=aclaraciones, otras=CuentaBancaria.objects.exclude(pk=m.cuenta_bancaria_id).order_by("id"),
                 fondos=FondoCaja.objects.all(), prestamos=Prestamo.objects.select_related("tercero").order_by("clave"),
                 naturalezas=[(k, v) for k, v in bancos.NATURALEZAS.items() if k != "pendiente"], desgloses=range(1, DESGLOSES + 1),
                 ligada=PartidaTransito.objects.filter(movimiento=m).first())

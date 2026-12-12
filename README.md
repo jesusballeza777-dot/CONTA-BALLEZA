@@ -22,8 +22,8 @@ notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. S
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06`, `make demo-f06a` y `make demo-f07` (o `python manage.py test despacho libro`,
-   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx`, `python manage.py demo_f05`, `python manage.py demo_f06`, `python manage.py demo_f06a` y `python manage.py demo_f07`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06`, `make demo-f06a`, `make demo-f07` y `make demo-f08` (o `python manage.py test despacho libro`,
+   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx`, `python manage.py demo_f05`, `python manage.py demo_f06`, `python manage.py demo_f06a`, `python manage.py demo_f07` y `python manage.py demo_f08`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
 Usuarios de la demostración (contraseña `demo1234`): `francisco` (socio), `contador` (ambas empresas),
@@ -135,6 +135,19 @@ en `/hallazgos/` el recorrido de cada hallazgo. La póliza de F-9002 en enero tr
 paquete. El sistema no envía nada: registra la entrega y el acuse que una persona hizo. Para el informe diario programa
 `python manage.py informe_d1` a las 06:00 (cron o el programador de tareas de tu servidor).
 
+**Agentes de IA en observación (F08):** corre `make demo-f08` y `DESPACHO_HOY=2027-01-15 DESPACHO_IA_PROVEEDOR=simulado make run`.
+La IA necesita **dos llaves**: que el despliegue configure un proveedor (`DESPACHO_IA_PROVEEDOR`: `ninguno` por omisión, `simulado`
+para probar sin salir a la red, `anthropic` para el modelo real) y que el socio la encienda en http://127.0.0.1:8000/despacho/ia/
+(entra como `francisco`). Después, como `contador`, abre `/e/MIC180522AB3/2026-12/agentes/`: arriba está el informe D+1 **sin IA y
+con IA, con la misma huella**; abajo, los diez agentes con su estado y evaluación, la consulta en español («pólizas de diciembre de
+2026 mayores a 10 mil») y el registro de cada propuesta con lo que el agente leyó, lo que respondió y cómo se verificó. En
+`/hallazgos/` el comentario de los agentes va aparte del informe: **tú decides** cada observación («Procede» abre un hallazgo; «No
+procede» pide motivo). Ningún agente contabiliza, valida, envía ni cierra, y todo funciona igual con la IA apagada. Para el modelo
+real instala el paquete (`pip install anthropic`), define `DESPACHO_IA_PROVEEDOR=anthropic` y tus credenciales de la API
+(`ANTHROPIC_API_KEY`); `DESPACHO_IA_MODELO` y `DESPACHO_IA_ESFUERZO` eligen modelo y esfuerzo. Por omisión, si el modelo declina
+una petición el servicio puede responder con otro modelo; apágalo con `DESPACHO_IA_FALLBACKS=0`. **El proveedor real no se probó
+en este entorno** (sin acceso a la API): vigila su primera corrida.
+
 **Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
 `DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los
 respaldos van firmados con `RESPALDO_LLAVE` (o la llave del sistema): guarda esa llave aparte, porque `restaurar_empresa`
@@ -145,4 +158,4 @@ Las demostraciones se niegan a reiniciar una base que tenga empresas con RFC que
 días. Si se cargó un rango equivocado, el contador lo anula en Facturas → «Metadatos recibidos» con un motivo; la carga
 queda a la vista como anulada y la cobertura se recalcula.
 
-Terceros incluidos: `despacho/static/despacho/htmx.min.js` (htmx 2.0.4, licencia 0BSD, ver `htmx.LICENSE.txt`). Dependencias de Python en `requirements.txt` (Django, psycopg, openpyxl, defusedxml, pypdf).
+Terceros incluidos: `despacho/static/despacho/htmx.min.js` (htmx 2.0.4, licencia 0BSD, ver `htmx.LICENSE.txt`). Dependencias de Python en `requirements.txt` (Django, psycopg, openpyxl, defusedxml, pypdf); `anthropic` es opcional y sólo hace falta con `DESPACHO_IA_PROVEEDOR=anthropic`.

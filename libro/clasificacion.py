@@ -733,6 +733,8 @@ def corregir(prop, renglon, cuenta, alcance):
                                           "antes": c.cuenta_antes, "nivel_antes": linea.nivel, "despues": cta.codigo, "alcance": alcance,
                                           "regla_corregida": regla_antes.id if regla_antes else None,
                                           "regla_propuesta": c.regla_propuesta_id})
+    from . import agentes
+    agentes.anotar_clasificacion(doc.id, renglon, cta.codigo)     # F08 · si AG-01 había opinado, ésta es la decisión humana
     suspendida = None
     if regla_antes is not None and regla_antes.estado == "aprobada":
         seguidas = correcciones_seguidas(regla_antes)

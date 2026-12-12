@@ -3,3 +3,4 @@ psycopg[binary]>=3.2
 openpyxl>=3.1
 defusedxml>=0.7
 pypdf>=5
+# Opcional (F08): sólo con DESPACHO_IA_PROVEEDOR=anthropic →  pip install anthropic
