@@ -24,7 +24,10 @@ NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (P
            "prestamo.efectivo_aviso": "Importe en pesos desde el cual un préstamo recibido en efectivo se informa al SAT",
            "prestamo.dias_aviso": "Días hábiles para presentar el aviso de un préstamo en efectivo",
            # F04FX · dólares
-           "valuacion.con_reversion": "La valuación cambiaria de cierre se revierte el día 1 del mes siguiente (1 = sí; 0 = no, DEC-37)"}
+           "valuacion.con_reversion": "La valuación cambiaria de cierre se revierte el día 1 del mes siguiente (1 = sí; 0 = no, DEC-37)",
+           # F05 · meta del recorrido de la cifra al soporte (se mide con una persona real)
+           "recorrido.meta_clics": "Clics como máximo para llegar de una cifra a su XML o renglón bancario",
+           "recorrido.meta_segundos": "Segundos como máximo para llegar de una cifra a su XML o renglón bancario"}
 
 
 def vigente(clave, fecha):

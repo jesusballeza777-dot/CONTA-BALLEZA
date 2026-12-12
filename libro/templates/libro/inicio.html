@@ -10,6 +10,6 @@
 </div>
 <h2>Lo que tu función permite aquí</h2>
 <p>{% for p in permisos %}<span class="st ok">{{ p }}</span> {% endfor %}</p>
-<h2>Sucursales</h2>
+<h2>Sucursales</h2><p class="small">{% if lleva_sucursales %}Esta empresa lleva la sucursal como dimensión de la línea.{% else %}Esta empresa no lleva sucursales: no aparece la columna.{% endif %} <a href="{% url 'libro:sucursales' empresa.rfc ctx.periodo %}">Sucursales, reparto y «Por asignar»</a></p>
 <table><thead><tr><th>Código</th><th>Nombre</th><th>Vigente desde</th></tr></thead>{% for s in sucursales %}<tr><td class="mono">{{ s.codigo }}</td><td>{{ s.nombre }}</td><td>{{ s.vigente_desde|date:"d/m/Y" }}</td></tr>{% endfor %}</table>
 <p class="small">Fases F00 a F02: base, permisos, originales, bitácora, catálogo, terceros, diario, auxiliares, balanza, la primera factura (XML → propuesta → validar) y la cobertura diaria de CFDI (ZIP y metadatos). Bancos, reportes y cierre llegan en las fases siguientes.</p>{% endblock %}

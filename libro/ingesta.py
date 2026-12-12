@@ -86,8 +86,8 @@ _INSERTA = """
     INSERT INTO documento_fiscal (uuid, rol, tipo, version, serie, folio, referencia, fecha_emision, fecha_timbrado, fecha_economica,
         emisor_rfc, emisor_nombre, receptor_rfc, receptor_nombre, uso_cfdi, metodo_pago, forma_pago, moneda, tipo_cambio, subtotal,
         descuento, total, iva_trasladado, iva_retenido, isr_retenido, impuestos, conceptos, relacionados, tercero_id, fuente_id,
-        registrado_por)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        registrado_por, lugar_expedicion)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     RETURNING id"""
 
 
@@ -155,7 +155,8 @@ def registrar_cfdi(nombre, contenido: bytes, contenedor=None, preparar=True, lot
                     cfdi.metodo_pago, cfdi.forma_pago, cfdi.moneda, cfdi.tipo_cambio, cfdi.subtotal, cfdi.descuento, cfdi.total,
                     cfdi.iva_trasladado, cfdi.iva_retenido, cfdi.isr_retenido,
                     Jsonb({"traslados": cfdi.traslados, "retenciones": cfdi.retenciones}), Jsonb(cfdi.conceptos),
-                    Jsonb({"cfdi": cfdi.relacionados, "pagos": cfdi.pagos}), tercero.id if tercero else None, fuente.id, ctx.nombre_usuario])
+                    Jsonb({"cfdi": cfdi.relacionados, "pagos": cfdi.pagos}), tercero.id if tercero else None, fuente.id, ctx.nombre_usuario,
+                    cfdi.lugar_expedicion or None])
                 fila = c.fetchone()
             doc = DocumentoFiscal.objects.select_related("tercero", "fuente").get(pk=fila[0])
             registrar("CFDI_REGISTRADO", {"documento": doc.id, "uuid": str(cfdi.uuid), "rol": rol, "tipo": cfdi.tipo,

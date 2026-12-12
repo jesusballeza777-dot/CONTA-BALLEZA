@@ -19,6 +19,7 @@ class Sucursal(models.Model):
     nombre = models.TextField()
     vigente_desde = models.DateField()
     vigente_hasta = models.DateField(null=True)
+    lugar_expedicion = models.TextField(null=True)      # F05 · código postal: una emitida hereda su sucursal del CFDI
 
     class Meta:
         managed = False
@@ -514,6 +515,7 @@ class DocumentoFiscal(models.Model):
     fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING)
     registrado_por = models.TextField()
     registrado_en = models.DateTimeField()
+    lugar_expedicion = models.TextField(null=True)      # F05 · dato del XML; NULL en lo registrado antes
 
     class Meta:
         managed = False
@@ -1242,3 +1244,139 @@ class Valuacion(models.Model):
         managed = False
         db_table = "valuacion"
         ordering = ["periodo", "id"]
+
+
+# ════════════════════════════════════════════════════════════════════ F05 · Consultas y sucursales (M09, M11, M35)
+class FiltroGuardado(models.Model):
+    """Una consulta con nombre, por pantalla y rol. La empresa y el periodo no se guardan: viajan en la ruta (A49)."""
+    pantalla = models.TextField()
+    rol = models.TextField()
+    nombre = models.TextField()
+    consulta = models.TextField()
+    creado_por = models.TextField()
+    creado_en = models.DateTimeField(auto_now_add=True)
+    retirado_por = models.TextField(null=True)
+    retirado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "filtro_guardado"
+        ordering = ["pantalla", "nombre"]
+
+
+class Dimension(models.Model):
+    clave = models.TextField(primary_key=True)
+    nombre = models.TextField()
+    activa = models.BooleanField(default=False)
+    vigente_desde = models.DateField(null=True)
+    activada_por = models.TextField(null=True)
+    activada_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "dimension"
+
+
+class DocumentoSucursal(models.Model):
+    """La sucursal de un documento dicha por una persona. Sólo se agrega: vale la última."""
+    documento = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, related_name="sucursales_dichas")
+    sucursal = models.TextField(null=True)
+    motivo = models.TextField()
+    asignado_por = models.TextField()
+    asignado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "documento_sucursal"
+        ordering = ["documento_id", "id"]
+
+
+class ReglaReparto(models.Model):
+    """A29 · Porcentajes aprobados con que un gasto compartido se reparte entre sucursales, con vigencia."""
+    cuenta = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta", related_name="+")
+    tercero = models.ForeignKey(Tercero, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    vigente_desde = models.DateField()
+    vigente_hasta = models.DateField(null=True)
+    estado = models.TextField(default="propuesta")
+    motivo = models.TextField()
+    propuesta_por = models.TextField()
+    propuesta_en = models.DateTimeField(auto_now_add=True)
+    decidida_por = models.TextField(null=True)
+    decidida_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "regla_reparto"
+        ordering = ["cuenta_id", "vigente_desde", "id"]
+
+
+class ReglaRepartoParte(models.Model):
+    pk = models.CompositePrimaryKey("regla_id", "sucursal")
+    regla = models.ForeignKey(ReglaReparto, on_delete=models.DO_NOTHING, related_name="partes")
+    sucursal = models.TextField()
+    porcentaje = models.DecimalField(max_digits=7, decimal_places=4)
+
+    class Meta:
+        managed = False
+        db_table = "regla_reparto_parte"
+        ordering = ["regla_id", "sucursal"]
+
+
+class AsignacionDimension(models.Model):
+    """«Por asignar» resuelto: un evento que reparte TODO el importe de una línea publicada sin sucursal (M35)."""
+    linea = models.ForeignKey(PolizaLinea, on_delete=models.DO_NOTHING, related_name="asignaciones")
+    motivo = models.TextField()
+    regla = models.ForeignKey(ReglaReparto, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    asignado_por = models.TextField()
+    asignado_en = models.DateTimeField(auto_now_add=True)
+    anulada_por = models.TextField(null=True)
+    anulada_en = models.DateTimeField(null=True)
+    motivo_anulacion = models.TextField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "asignacion_dimension"
+        ordering = ["linea_id", "id"]
+
+
+class AsignacionDimensionParte(models.Model):
+    pk = models.CompositePrimaryKey("asignacion_id", "sucursal")
+    asignacion = models.ForeignKey(AsignacionDimension, on_delete=models.DO_NOTHING, related_name="partes")
+    sucursal = models.TextField()
+    importe = models.DecimalField(max_digits=18, decimal_places=2)
+
+    class Meta:
+        managed = False
+        db_table = "asignacion_dimension_parte"
+        ordering = ["asignacion_id", "sucursal"]
+
+
+class ResponsableDimension(models.Model):
+    linea = models.ForeignKey(PolizaLinea, on_delete=models.DO_NOTHING, related_name="responsables")
+    responsable = models.TextField()
+    nombrado_por = models.TextField()
+    nombrado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "responsable_dimension"
+        ordering = ["linea_id", "id"]
+
+
+class MedicionRecorrido(models.Model):
+    """A22 · Cuántas pantallas y cuántos segundos tardó una persona real de la cifra a su soporte."""
+    usuario = models.TextField()
+    rol = models.TextField()
+    origen = models.TextField()
+    inicio_en = models.DateTimeField()
+    clics = models.IntegerField(default=0)
+    pasos = models.JSONField(default=list)
+    estado = models.TextField(default="en_curso")
+    destino = models.TextField(null=True)
+    fin_en = models.DateTimeField(null=True)
+    segundos = models.DecimalField(max_digits=9, decimal_places=1, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "medicion_recorrido"
+        ordering = ["-id"]

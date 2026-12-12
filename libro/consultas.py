@@ -15,7 +15,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.db import connection
-from django.db.models import Prefetch, Q
+from django.db.models import Prefetch, Q, Sum
 
 from despacho.contexto import como_servicio_contable
 
@@ -48,12 +48,21 @@ def _clave_nivel(nivel):
 
 
 # ── Diario ──────────────────────────────────────────────────────────────────────────────────────────────
-def diario(periodo, tipo=None, q=None):
-    """Pólizas del periodo con sus líneas.
+ORDENES = {"fecha": "Fecha (más antigua primero)", "-fecha": "Fecha (más reciente primero)", "folio": "Folio",
+           "-importe": "Importe (mayor primero)", "importe": "Importe (menor primero)"}
+
+
+def diario(periodo, tipo=None, q=None, tercero=None, cuenta=None, sucursal=None, moneda=None, desde=None, hasta=None, importe=None,
+           orden=None):
+    """Pólizas del periodo con sus líneas, con los filtros de M09 (todos viajan en la ruta, ninguno se guarda en el navegador).
 
     El primer periodo de trabajo muestra también la apertura fechada el último día del mes anterior (los saldos con que
     se recibe la empresa), siempre que ese mes no tenga ninguna otra póliza. Una apertura fechada dentro de un mes con
     operaciones pertenece sólo a ese mes: no se repite en el diario del siguiente.
+
+    tercero: texto del nombre, alias o RFC del tercero de alguna línea · cuenta: código de cualquier nivel ·
+    sucursal: código, o «-» para lo que no tiene · moneda: de alguna línea · desde/hasta: fechas dentro del periodo ·
+    importe: el de una línea o el total de la póliza.
     """
     ini, _ = limites(periodo)
     filtro = Q(periodo=periodo)
@@ -65,12 +74,34 @@ def diario(periodo, tipo=None, q=None):
         qs = qs.filter(tipo=tipo)
     if q:
         qs = qs.filter(Q(folio__iexact=q) | Q(concepto__icontains=q) | Q(lineas__cuenta__codigo__startswith=q)
-                       | Q(lineas__documento__iexact=q)).distinct()
-    polizas = list(qs.select_related("revierte_a").prefetch_related(
+                       | Q(lineas__documento__iexact=q))
+    if tercero:
+        qs = qs.filter(Q(lineas__tercero__nombre__icontains=tercero) | Q(lineas__tercero__rfc__iexact=tercero)
+                       | Q(lineas__tercero__alias__alias__icontains=tercero))
+    if cuenta:
+        qs = qs.filter(lineas__cuenta__codigo__startswith=prefijo(cuenta))
+    if sucursal == "-":
+        qs = qs.filter(lineas__sucursal__isnull=True, lineas__cuenta__tipo="resultados")
+    elif sucursal:
+        qs = qs.filter(lineas__sucursal=sucursal)
+    if moneda:
+        qs = qs.filter(lineas__moneda=moneda)
+    if desde:
+        qs = qs.filter(fecha_economica__gte=desde)
+    if hasta:
+        qs = qs.filter(fecha_economica__lte=hasta)
+    if importe is not None:
+        con_total = Poliza.objects.annotate(cargos_=Sum("lineas__debe")).filter(cargos_=importe).values("id")
+        qs = qs.filter(Q(lineas__debe=importe) | Q(lineas__haber=importe) | Q(lineas__importe_original=importe) | Q(pk__in=con_total))
+    polizas = list(qs.distinct().select_related("revierte_a").prefetch_related(
         Prefetch("lineas", queryset=PolizaLinea.objects.select_related("cuenta", "tercero").order_by("renglon"))))
     for p in polizas:
         p.cargos = sum((l.debe for l in p.lineas.all()), CERO)
         p.abonos = sum((l.haber for l in p.lineas.all()), CERO)
+    clave = {"fecha": lambda p: (p.fecha_economica, p.id), "-fecha": lambda p: (-p.fecha_economica.toordinal(), -p.id),
+             "folio": lambda p: (p.tipo, p.ejercicio, p.numero), "importe": lambda p: (p.cargos, p.id),
+             "-importe": lambda p: (-p.cargos, p.id)}.get(orden or "fecha")
+    polizas.sort(key=clave or (lambda p: (p.fecha_economica, p.id)))
     return polizas
 
 
@@ -187,25 +218,105 @@ def saldo(codigo, hasta=None, desde=None):
 
 def mayor(codigo, periodo):
     """Mayor (cuenta acumulativa) o auxiliar (cuenta afectable) del periodo, con saldo corrido."""
+    ini, fin = limites(periodo)
+    a = auxiliar(codigo, ini, fin)
+    return Mayor(cuenta=a.cuenta, periodo=periodo, inicial=a.inicial, movimientos=a.movimientos, debe=a.debe, haber=a.haber)
+
+
+# ── F05.2 · Auxiliar con saldo corrido y saldo a una fecha (M11) ─────────────────────────────────────────
+@dataclass
+class Auxiliar:
+    cuenta: Cuenta
+    desde: date
+    hasta: date
+    inicial: Decimal
+    movimientos: list
+    debe: Decimal
+    haber: Decimal
+    sucursal: str | None = None          # filtro: código, «-» = sin sucursal, None = todas
+    moneda: str | None = None            # filtro por moneda de la línea
+    unidades: bool = False               # la cuenta lleva otra moneda: se muestran también sus unidades
+
+    @property
+    def final(self):
+        return self.inicial + self.debe - self.haber
+
+    @property
+    def filtrado(self):
+        return self.sucursal is not None or self.moneda is not None
+
+
+def _lineas_de(codigo, hasta, sucursal=None, moneda=None):
+    qs = PolizaLinea.objects.filter(cuenta__codigo__startswith=prefijo(codigo), poliza__fecha_economica__lte=hasta)
+    if sucursal == "-":
+        qs = qs.filter(sucursal__isnull=True)
+    elif sucursal:
+        qs = qs.filter(sucursal=sucursal)
+    if moneda:
+        qs = qs.filter(moneda=moneda)
+    return qs.select_related("poliza", "poliza__revierte_a", "cuenta", "tercero").order_by("poliza__fecha_economica", "poliza_id", "renglon")
+
+
+def auxiliar(codigo, desde, hasta, sucursal=None, moneda=None):
+    """Auxiliar de una cuenta entre dos fechas: saldo inicial, debe, haber y saldo corrido renglón por renglón.
+
+    El saldo a una fecha es el mismo cálculo con `hasta` = esa fecha: siempre se reconstruye desde las líneas publicadas,
+    así que una fecha pasada da lo que el libro decía ese día con lo que hoy está publicado hasta ese día.
+    Una póliza revertida y su contrapartida aparecen las dos, enlazadas (`l.revertida_por`, `l.poliza.revierte_a`).
+    La apertura fechada dentro del rango forma parte del saldo inicial, igual que en la balanza.
+    """
     codigo = normalizar_codigo(codigo)
     cuenta = Cuenta.objects.get(codigo=codigo)
-    ini, fin = limites(periodo)
-    lineas = (PolizaLinea.objects.filter(cuenta__codigo__startswith=prefijo(codigo), poliza__fecha_economica__lte=fin)
-              .select_related("poliza", "cuenta", "tercero").order_by("poliza__fecha_economica", "poliza_id", "renglon"))
     inicial, debe, haber, movimientos = CERO, CERO, CERO, []
-    for l in lineas:
+    for l in _lineas_de(codigo, hasta, sucursal, moneda):
         p = l.poliza
-        if p.fecha_economica < ini or (p.tipo == "apertura" and p.periodo == periodo):
+        if p.fecha_economica < desde or p.tipo == "apertura":
             inicial += l.debe - l.haber
         else:
             movimientos.append(l)
+    contrapartidas = {p.revierte_a_id: p for p in Poliza.objects.filter(revierte_a__in={l.poliza_id for l in movimientos})}
     corrido = inicial
     for l in movimientos:
         corrido += l.debe - l.haber
         l.saldo = corrido
+        l.revertida_por = contrapartidas.get(l.poliza_id)
         debe += l.debe
         haber += l.haber
-    return Mayor(cuenta=cuenta, periodo=periodo, inicial=inicial, movimientos=movimientos, debe=debe, haber=haber)
+    return Auxiliar(cuenta=cuenta, desde=desde, hasta=hasta, inicial=inicial, movimientos=movimientos, debe=debe, haber=haber,
+                    sucursal=sucursal, moneda=moneda, unidades=cuenta.moneda != "MXN" or any(l.importe_original for l in movimientos))
+
+
+@dataclass
+class Cuadre:
+    """Σ auxiliares = mayor: las subcuentas afectables de una cuenta acumulativa contra el saldo de la cuenta."""
+    cuenta: Cuenta
+    hasta: date
+    mayor: Decimal
+    subcuentas: list                     # [(Cuenta, saldo)] con saldo o movimientos
+    fuera_de_catalogo: Decimal           # líneas bajo el prefijo cuya cuenta no es afectable del catálogo
+
+    @property
+    def suma(self):
+        return sum((s for _, s in self.subcuentas), CERO)
+
+    @property
+    def cuadra(self):
+        return self.suma == self.mayor and self.fuera_de_catalogo == 0
+
+
+def cuadre_auxiliares(codigo, hasta):
+    """Σ auxiliar = mayor (M11): suma, cuenta por cuenta, los auxiliares que cuelgan de `codigo` y la compara con su mayor."""
+    codigo = normalizar_codigo(codigo)
+    cuenta = Cuenta.objects.get(codigo=codigo)
+    with connection.cursor() as c:
+        c.execute("""SELECT l.cuenta, coalesce(sum(l.debe - l.haber), 0)::numeric(18,2), count(*)
+                     FROM poliza_linea l JOIN poliza p ON p.id = l.poliza_id
+                     WHERE l.cuenta LIKE %s AND p.fecha_economica <= %s GROUP BY 1 ORDER BY 1""", [prefijo(codigo) + "%", hasta])
+        filas = c.fetchall()
+    afectables = {x.codigo: x for x in Cuenta.objects.filter(codigo__in=[f[0] for f in filas], afectable=True)}
+    subcuentas = [(afectables[k], s) for k, s, _ in filas if k in afectables]
+    fuera = sum((s for k, s, _ in filas if k not in afectables), CERO)
+    return Cuadre(cuenta=cuenta, hasta=hasta, mayor=saldo(codigo, hasta=hasta), subcuentas=subcuentas, fuera_de_catalogo=fuera)
 
 
 # ── Efecto esperado de una propuesta (ficha de validación) ──────────────────────────────────────────────

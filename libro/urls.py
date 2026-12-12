@@ -1,6 +1,7 @@
 from django.urls import path
 
-from . import views, views_bancos as b, views_cartera as c, views_documentos as d, views_dolares as fx, views_nucleo as n
+from . import (views, views_bancos as b, views_cartera as c, views_consultas as q, views_documentos as d, views_dolares as fx,
+               views_nucleo as n, views_sucursales as s)
 
 app_name = "libro"
 urlpatterns = [
@@ -8,11 +9,16 @@ urlpatterns = [
     path("<str:periodo>/", views.inicio, name="inicio"),
     path("<str:periodo>/originales/", views.originales, name="originales"),
     path("<str:periodo>/originales/exportar.csv", views.exportar_originales, name="exportar_originales"),
-    path("<str:periodo>/buscar/", views.buscar, name="buscar"),
+    # F05 · M09 búsqueda universal «/», original tal como se recibió y medición del recorrido (A22)
+    path("<str:periodo>/buscar/", q.buscar, name="buscar"),
+    path("<str:periodo>/originales/<int:fuente_id>/ver/", q.original_ver, name="original"),
+    path("<str:periodo>/recorrido/iniciar/", q.recorrido_iniciar, name="recorrido_iniciar"),
+    path("<str:periodo>/recorrido/abandonar/", q.recorrido_abandonar, name="recorrido_abandonar"),
     path("<str:periodo>/bitacora/", views.bitacora, name="bitacora"),
     # F01V / F02 · M04 facturas y cobertura (B-20), hallazgos y M06 bandeja «Por validar»
     path("<str:periodo>/facturas/", d.facturas, name="facturas"),
     path("<str:periodo>/facturas/<int:documento_id>/", d.factura, name="factura"),
+    path("<str:periodo>/facturas/<int:documento_id>/sucursal/", s.documento_sucursal, name="documento_sucursal"),
     path("<str:periodo>/hallazgos/", d.hallazgos, name="hallazgos"),
     path("<str:periodo>/facturas/metadatos/<int:carga_id>/anular/", d.metadatos_anular, name="metadatos_anular"),
     path("<str:periodo>/bandeja/", d.bandeja, name="bandeja"),
@@ -73,13 +79,21 @@ urlpatterns = [
     path("<str:periodo>/dolares/revertir/", fx.revertir, name="dolares_revertir"),
     path("<str:periodo>/dolares/politica/", fx.politica, name="dolares_politica"),
     # F01 · M05 diario
-    path("<str:periodo>/polizas/", n.polizas, name="polizas"),
+    path("<str:periodo>/polizas/", q.polizas, name="polizas"),
+    path("<str:periodo>/polizas/exportar.csv", q.exportar_polizas, name="exportar_polizas"),
+    path("<str:periodo>/filtros/guardar/", q.filtro_guardar, name="filtro_guardar"),
+    path("<str:periodo>/filtros/<int:filtro_id>/retirar/", q.filtro_retirar, name="filtro_retirar"),
     path("<str:periodo>/polizas/nueva/", n.poliza_nueva, name="poliza_nueva"),
     path("<str:periodo>/polizas/validar/", n.poliza_validar, name="poliza_validar"),
     path("<str:periodo>/polizas/<int:poliza_id>/", n.poliza, name="poliza"),
     path("<str:periodo>/polizas/<int:poliza_id>/contrapartida/", n.poliza_contrapartida, name="poliza_contrapartida"),
     # F01 · M11 auxiliares y balanza
-    path("<str:periodo>/auxiliares/", n.mayor, name="mayor"),
+    path("<str:periodo>/auxiliares/", q.mayor, name="mayor"),
+    path("<str:periodo>/auxiliares/exportar.csv", q.exportar_auxiliar, name="exportar_auxiliar"),
     path("<str:periodo>/balanza/", n.balanza, name="balanza"),
     path("<str:periodo>/balanza/exportar.csv", n.exportar_balanza, name="exportar_balanza"),
+    # F05 · M35 sucursales: reporte por sucursal y consolidado, «Por asignar» y reglas de reparto
+    path("<str:periodo>/sucursales/", s.inicio, name="sucursales"),
+    path("<str:periodo>/sucursales/accion/", s.accion, name="sucursales_accion"),
+    path("<str:periodo>/sucursales/exportar.csv", s.exportar, name="exportar_sucursales"),
 ]

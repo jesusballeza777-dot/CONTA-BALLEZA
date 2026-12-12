@@ -46,3 +46,9 @@ input[type=number],textarea{padding:6px 8px;border:1px solid #9fb9b2;border-radi
 .cols.bandeja{grid-template-columns:minmax(0,11fr) minmax(0,12fr)}.cols.bandeja>div{min-width:0}@media(max-width:1100px){.cols.bandeja{grid-template-columns:1fr}}
 #bandeja{font-size:12.5px}#bandeja th,#bandeja td{padding:5px 6px}#bandeja .st{white-space:nowrap}
 #bandeja tr.sel td{background:var(--box);font-weight:600}.box.ok{border-left:3px solid #1b7a3a;background:#e9f6ec}
+/* F05 · consultas: búsqueda «/» en el menú, filtros visibles y renglón seleccionado con teclado */
+.nbuscar{display:inline-flex;margin-left:6px}.nbuscar input{width:230px;padding:3px 8px;font-size:12.5px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}.chip{display:inline-flex;gap:6px;align-items:center;background:var(--box);border:1px solid var(--rule);border-radius:12px;padding:1px 10px;font-size:12.5px}.chip a{text-decoration:none;font-weight:700}
+table[data-nav] tr.cur td{outline:2px solid var(--head);outline-offset:-2px;background:var(--box)}
+.motivo{font-size:12px;color:#51655f}
+button.lnk{background:none;border:0;padding:0 2px;color:var(--head);font-weight:700;cursor:pointer}

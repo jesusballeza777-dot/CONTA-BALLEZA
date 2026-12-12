@@ -55,6 +55,10 @@ def crear_empresa(*, rfc, razon_social, regimen, vigente_desde, creada_por, mone
     with contexto_empresa(empresa, creada_por, "socio"):
         for codigo, nombre in sucursales:
             Sucursal.objects.create(codigo=codigo.strip().upper(), nombre=nombre.strip(), vigente_desde=vigente_desde)
+        if len(sucursales) > 1:
+            # M35 · Con dos sucursales o más la empresa nace llevando la dimensión; con una sola no aparece la columna.
+            from libro.sucursales import _activar
+            _activar(vigente_desde, creada_por.username)
         PerfilVigencia.objects.create(regimen=regimen, moneda_registro=moneda, vigente_desde=vigente_desde,
                                       estado_fiscal="preliminar", motivo="Alta de la empresa", creado_por=creada_por.username)
         hasta = max(timezone.localdate().year + 1, vigente_desde.year)

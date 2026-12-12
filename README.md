@@ -22,8 +22,8 @@ notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. S
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04` y `make demo-f04fx` (o `python manage.py test despacho libro`,
-   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04` y `python manage.py demo_f04fx`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx` y `make demo-f05` (o `python manage.py test despacho libro`,
+   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx` y `python manage.py demo_f05`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
 Usuarios de la demostración (contraseña `demo1234`): `francisco` (socio), `contador` (ambas empresas),
@@ -91,6 +91,17 @@ USD 15,208.00 y la valuación dice «sin datos» porque el tipo del 28/02 todav�
 http://127.0.0.1:8000/e/SNO2001019X1/2027-01/bandeja/ la compra C-900 en dólares del 01/01 muestra `USD 580.00 × 17.10 (FIX
 publicado)` por línea y espera su validación; en `/e/SNO2001019X1/2026-12/dolares/` USD-01 aparece valuada (pérdida 280.00) y el
 auxiliar sólo consulta.
+
+**Consultas y sucursales (F05):** corre `make demo-f05` y `DESPACHO_HOY=2027-02-05 make run`. La demo crea Refacciones del Centro
+Norte (`RCN1905153K7`, auxiliar `aux_centro`) con las sucursales A y B y enero de 2027 completo. Pulsa «/» en cualquier pantalla y busca
+`23,200.00`, `20000`, `V-101`, `TUN160415AB7` o `D-01` (en Servicios Norte hay otra D-01: cada pestaña ve la suya). En
+http://127.0.0.1:8000/e/RCN1905153K7/2027-01/polizas/?cliente=TALLERES los filtros se ven como fichas, se guardan por función y la
+exportación los imprime; ↑ ↓ y Enter abren una póliza y Alt+← regresa igual. En `/auxiliares/?cuenta=102-01-001&al=2027-01-15` el
+banco muestra su saldo al 15/01 (120,800.00) y en `/auxiliares/?cuenta=105-00-000` los cuadres Σ auxiliares = mayor y Σ documentos =
+cuenta de control. En `/sucursales/` están los resultados por sucursal, «Por asignar» (los honorarios de D-06, 10,000.00) y las reglas
+de reparto con su vigencia. **Falta una medición tuya:** en `/balanza/` abre «De la cifra al soporte», pulsa «Medir recorrido desde
+esta balanza», abre una cifra y sigue hasta su XML o su renglón bancario; la balanza te dice cuántos clics y segundos te tomó contra la
+meta de 4 clics y 60 s.
 
 **Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
 `DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los

@@ -12,8 +12,9 @@
 | F04 · Bancos, layout, rectificación y conciliación | ✅ Terminada (11/12/2026) | `make test`: 348 pruebas en verde (300 anteriores + 48 nuevas) · `make demo-f04`: 45 de 45 comprobaciones · `make demo-f03a`: 55 de 55 · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | F04FX · Dólares | ✅ Terminada (11/12/2026) | `make test`: 379 pruebas en verde (348 anteriores + 31 nuevas) · `make demo-f04fx`: 35 de 35 comprobaciones · `make demo-f04`: 45 de 45 · `make demo-f03a`: 55 de 55 · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | Auditoría F03–F04FX | ✅ Aprobada con correcciones (11/12/2026) | `make test`: 407 pruebas en verde (379 anteriores + 28 de regresión de la auditoría) · las ocho demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 |
-| F05 · Consultas, auxiliares y sucursales | ⏳ Siguiente | — |
-| F06 … F12 | Pendientes | — |
+| F05 · Consultas, auxiliares y sucursales | ✅ Terminada (12/12/2026) · **medición con una persona pendiente** | `make test`: 428 pruebas en verde (407 anteriores + 21 nuevas) · `make demo-f05`: 57 de 57 comprobaciones · las ocho demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · La meta «≤ 4 clics y 60 s» la mide Francisco con el instrumento de la balanza |
+| F06 · Estados financieros | ⏳ Siguiente | — |
+| F06A … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -773,3 +774,96 @@ escritor único.
 - Los saldos en moneda extranjera salen de `contabilidad.unidades_y_libros(cuenta, hasta)` y de `documento_cartera.insoluto_original`;
   los reportes por tercero deben mostrar unidades y pesos.
 - La columna de sucursal existe en las líneas; las consultas por sucursal siguen pendientes (F05).
+
+## F05 · Qué quedó construido
+- **F05.1 · Búsqueda universal «/» (M09 · A49)** — `libro/busqueda.py`: una caja busca por folio (de póliza, de comprobante, de documento de
+  cartera y de movimiento bancario), por UUID completo o fragmento, por importe **con y sin IVA** (total del comprobante y subtotal menos
+  descuento, que son datos del XML: no se multiplica por ninguna tasa), por RFC y por texto. Cada resultado dice **por qué coincide**
+  («total (con impuestos)», «subtotal (sin IVA)», «importe de una línea», «saldo insoluto», «RFC del receptor»…). Todo ocurre en el esquema de
+  la empresa de la ruta: el mismo folio en otra empresa no aparece porque ahí no existe. Vacío no es «todo». «/» desde cualquier pantalla
+  lleva a la caja (`libro/static/libro/consulta.js`).
+- **Filtros visibles y guardables por rol** — el diario (`…/polizas/`) filtra por tipo, texto, tercero (`?cliente=` y `?proveedor=` son
+  sinónimos, como la ruta de ejemplo de A49), cuenta de cualquier nivel, sucursal (o «Por asignar»), moneda, fechas, importe y orden. Todo
+  viaja en la ruta y se ve como fichas «Filtros activos» que se quitan una por una. Un filtro ilegible **no se aplica y se avisa**; nunca se
+  muestra «todo» en silencio. `libro/filtros.py` guarda la consulta con nombre **por función** (auxiliar, contador, fiscalista; el socio sólo
+  consulta, FIL-1): no guarda empresa ni periodo, que salen de la ruta; repetir no duplica (FIL-3 si el nombre ya existe con otra consulta);
+  se retira con rastro de quién y cuándo. Tabla `filtro_guardado`.
+- **Exportar imprime los filtros** — `…/polizas/exportar.csv` y `…/auxiliares/exportar.csv` llevan `# RFC`, `# Razón social`, `# Periodo`,
+  `# Rango`, `# Moneda` y `# Filtros` (los activos, o «(ninguno)»), sólo traen lo filtrado y dejan `EXPORTACION` en la bitácora.
+- **F05.2 · Auxiliar con saldo corrido y saldo a una fecha (M11)** — `consultas.auxiliar(codigo, desde, hasta, sucursal, moneda)`: saldo
+  inicial, movimientos con su saldo corrido y saldo final; con `?al=AAAA-MM-DD` el saldo a esa fecha, reconstruido desde las líneas
+  publicadas hasta ese día. Una póliza revertida y su contrapartida aparecen **las dos, enlazadas** («revertida por…», «revierte a…»).
+  `consultas.cuadre_auxiliares` prueba **Σ auxiliares = mayor** para cualquier cuenta acumulativa y la pantalla lo muestra junto con
+  **Σ documentos = cuenta de control** (RQ-19). Filtrar por sucursal dice que el saldo es «sólo de lo filtrado».
+- **F05.3 · De la cifra al soporte (A22)** — balanza → mayor → auxiliar → póliza → **XML tal como se recibió** o **renglón del estado
+  bancario**. `libro/soporte.py` resuelve el último tramo siguiendo el evento, las aplicaciones y la referencia bancaria (nada se infiere
+  del texto); una captura manual sin original lo dice. El XML se sirve como texto plano con `nosniff` y CSP `sandbox` (es dato, nunca
+  página) y con su huella. Teclado: ↑ ↓ (j k) recorren renglones, Enter abre, Alt+← regresa con los mismos filtros, orden y posición (la
+  posición se recuerda por ruta en `sessionStorage`: dos números, ningún dato contable ni la empresa).
+- **Instrumento de medición** — `libro/recorrido.py` y la tabla `medicion_recorrido`: «Medir recorrido desde esta balanza» cuenta cada
+  pantalla completa que la persona abre (no las consultas parciales) y los segundos hasta llegar al XML o al renglón bancario, y la
+  compara con las metas `recorrido.meta_clics` = 4 y `recorrido.meta_segundos` = 60, que son parámetros con fuente y vigencia. Sin
+  mediciones dice «La meta no se da por cumplida».
+- **F05.4 · Sucursal como dimensión de la línea (M35 · A29)** — `libro/sucursales.py`. La dimensión sólo existe en la empresa que la activa
+  (se activa sola al crear una empresa con dos sucursales o más); las demás no ven columna, filtro ni menú. Sólo llevan sucursal las
+  líneas de **resultados**: el banco, los clientes y el IVA son de tesorería. La sucursal nace con la póliza: una venta la **hereda** del
+  `LugarExpedicion` del CFDI (cada sucursal tiene su código postal), de su documento relacionado o de lo que una persona dijo del
+  comprobante (con motivo); un gasto compartido se **reparte** con una regla aprobada; lo que nadie sabe queda **«Por asignar»** con
+  responsable (quien validó la póliza, o quien nombre el contador).
+- **Reglas de reparto con vigencia** — las propone el auxiliar con su base y las aprueba el contador; la nueva cierra la vigencia de la
+  anterior el día previo; no se editan (se propone otra) y lo ya publicado no se mueve. El reparto es al centavo: Σ partes = importe.
+- **«Por asignar»** — se resuelve con un evento al lado de la línea (`asignacion_dimension`) cuya suma es el importe original (SUC-8); la
+  propia base de datos rechaza una asignación parcial (disparador diferido). Cambiar de opinión anula el evento con motivo y registra
+  otro: la póliza nunca se edita.
+- **Reporte por sucursal y consolidado** — `…/sucursales/`: columnas por sucursal + «Por asignar» = consolidado, que es el resultado de la
+  empresa en el rango; exportable con sus filtros.
+- **Datos:** migración `0011_consultas_sucursales.sql` (`filtro_guardado`, `dimension`, `documento_sucursal`, `regla_reparto` y sus partes,
+  `asignacion_dimension` y sus partes, `responsable_dimension`, `medicion_recorrido`, `sucursal.lugar_expedicion`,
+  `documento_fiscal.lugar_expedicion`), todas en el respaldo. Permisos nuevos: `guardar_filtro`, `mantener_sucursales`,
+  `proponer_reparto`, `aprobar_reparto`, `asignar_sucursal`, `nombrar_responsable`.
+
+## F05 · Cifras de aceptación obtenidas (laboratorio P2, Refacciones del Centro Norte, enero de 2027)
+| Cifra | Esperado | Obtenido |
+|---|---|---|
+| Banco al 31/01 | 66,366.67 | 66,366.67 |
+| V-101 · V-102 · cuentas por pagar | 5,880.00 · 0.00 · 0.00 | 5,880.00 · 0.00 · 0.00 |
+| IVA cobrado en MB-302 | 2,068.97 | 2,068.97 |
+| Ventas netas por sucursal | A 18,000.00 · B 5,000.00 | A 18,000.00 · B 5,000.00 |
+| Renta repartida 60/40 | A 6,000.00 · B 4,000.00 (10,000.00) | A 6,000.00 · B 4,000.00 |
+| «Por asignar» | 10,000.00 (honorarios) | 10,000.00 |
+| Resultado con costo pendiente | 3,000.00 | 3,000.00 (A 12,000.00 · B 1,000.00 · por asignar −10,000.00) |
+| Con AJ-01 (costo 10,800.00 A + 7,200.00 B) | inventario 12,000.00 · margen bruto 5,000.00 · resultado (15,000.00) | iguales |
+| Σ auxiliar = mayor | en todas las cuentas | ✓ todas las acumulativas; cada auxiliar llega a su renglón de balanza |
+| Saldo a una fecha pasada | banco al 15/01 | 120,800.00 (al 14/01: 105,800.00) |
+| Mismo folio en dos empresas | cada pestaña ve el suyo | D-01 de RCN ≠ D-01 de SNO; 0 resultados ajenos |
+| De la balanza al XML y al renglón bancario | 4 pantallas | 4 y 4 (contadas por el instrumento en las pruebas) |
+
+## F05 · Pruebas nuevas (21, en `libro/tests/test_consultas.py`)
+P2 completo por el camino real (pólizas al centavo con su sucursal, cifras de aceptación, reporte por sucursal y costo) · «Por asignar»:
+asignación completa con evento, rechazo de la parcial en el servicio y en la base, anulación, responsable · reglas con vigencia que no
+mueven lo publicado · herencia por lugar de expedición, por documento relacionado y por persona (SUC-5 en lo ya validado) · empresa sin
+sucursales · Σ auxiliar = mayor en todas las cuentas · saldo a una fecha y saldo corrido · póliza revertida enlazada · búsqueda por
+folio, UUID, importe con y sin IVA y RFC · el mismo folio en dos empresas · filtros en la ruta y avisos · filtros guardables por rol ·
+exportación con filtros, rango, moneda y RFC · balanza → XML en cuatro pantallas con medición · balanza → renglón bancario y una
+medición fuera de meta · pantalla de sucursales.
+
+## F05 · Lo que quedó fuera y por qué
+- **La medición «≤ 4 clics y 60 s» con una persona real está PENDIENTE.** Es el criterio de cierre de la ficha y no se puede dar por
+  cumplido desde aquí: las pruebas demuestran que el camino existe en cuatro pantallas y que el instrumento cuenta bien, no que una
+  persona lo recorra en 60 segundos. `make demo-f05` deja el instrumento listo y **ninguna medición terminada**. Falta que Francisco (o
+  un auxiliar) pulse «Medir recorrido desde esta balanza» y llegue a un XML y a un renglón bancario; el resultado queda en la tabla de
+  la propia balanza.
+- **Filtros guardados por persona**: se guardan por función, como pide la ficha («guardables por rol»). Si en el piloto estorban los de
+  un compañero, se agrega el dueño.
+- **Otras dimensiones** (proyecto, centro de costo): la tabla `dimension` las admite, pero sólo se construyó «sucursal» (M35).
+- **Balanza por sucursal**: el reporte por sucursal es de resultados (lo que M35 define); el balance no se parte porque banco, clientes
+  e IVA son de tesorería.
+- **Reparto por tercero en la pantalla de asignación masiva**: no existe «asignar todas»; cada línea se decide sola (regla 2).
+- **«Costo pendiente · margen provisional»** como rótulo de los estados: es de F06.4; aquí el reporte muestra el resultado sin costo.
+
+## Notas para F06
+- `sucursales.reporte(desde, hasta)` ya agrupa los resultados por rubro B-3 y deja el consolidado; el estado de resultados de F06 debe
+  dar el mismo total.
+- `libro/escenario_p2.py` deja P2 con y sin costo (`hasta="enero"` / `costo(k)`): sirve para «margen provisional».
+- `dolares.flujo_de_efectivo(desde, hasta)` da el flujo directo por contrapartida con el efecto cambiario aparte.
+- `consultas.auxiliar` y la ruta `…/auxiliares/?cuenta=…&al=…` son el detalle al que debe abrir cada renglón de un estado.

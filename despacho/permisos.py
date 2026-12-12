@@ -50,6 +50,13 @@ PERMISOS = {
     "definir_tipo_cambio": {"contador"},
     "definir_tipo_fiscal": {"contador", "fiscalista"},
     "habilitar_moneda": {"contador"},
+    # F05 · consultas y sucursales (M09, M35)
+    "guardar_filtro": {"auxiliar", "contador", "fiscalista"},
+    "mantener_sucursales": {"contador"},       # activar la dimensión, altas, lugar de expedición
+    "proponer_reparto": {"auxiliar", "contador"},
+    "aprobar_reparto": {"contador"},
+    "asignar_sucursal": {"auxiliar", "contador"},
+    "nombrar_responsable": {"contador"},
 }
 
 # Quién puede entrar según el estado de la empresa.

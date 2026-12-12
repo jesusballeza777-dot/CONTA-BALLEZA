@@ -700,14 +700,16 @@ def preparar(doc):
         contenido, pendiente, regla = {"NOTA_CREDITO": _nota_de_credito, "ANTICIPO": _anticipo_de_cliente,
                                        "APLICACION_ANTICIPO": _aplicacion_de_anticipo}[tipo_evento](doc)
         clas = None
-        orden = _orden_de_venta(regla, doc.total)
     elif doc.rol == "emitido":
         contenido, pendiente, regla = _provision_venta(doc)
         clas = None
-        orden = _orden_de_venta(regla, doc.total)
     else:
         contenido, pendiente, regla, clas = _provision_compra(doc)
-        orden = clasificacion.orden_de(doc.total, clas)
+    # F05.4 · La línea de resultados hereda la sucursal del documento o se reparte con la regla aprobada (M35).
+    from . import sucursales
+    contenido, etiqueta = sucursales.dimensionar(contenido, doc)
+    regla += etiqueta
+    orden = _orden_de_venta(regla, doc.total) if clas is None else clasificacion.orden_de(doc.total, clas)
     huella = huella_propuesta(contenido)
     if viva is not None and viva.hash == huella and viva.pendiente == pendiente and viva.regla_version == regla:
         _poner_orden(viva, orden)                    # lo que la persona valida no cambió; el orden de la cola sí puede

@@ -357,19 +357,6 @@ def _pantalla_ficha(request, p, clave, rechazo=None, status=200):
         tipo_nombre=NOMBRES_TIPO.get(p.get("tipo"), p.get("tipo")), rechazo=rechazo), status=status)
 
 
-@requiere("ver")
-def polizas(request, rfc, periodo):
-    """Diario del periodo."""
-    ctx = request.contexto
-    tipo = request.GET.get("tipo") if request.GET.get("tipo") in PREFIJOS else None
-    q = request.GET.get("q", "").strip()
-    lista = consultas.diario(periodo, tipo=tipo, q=q)
-    cargos, abonos = consultas.totales_diario(lista)
-    return render(request, "libro/polizas.html", _base(
-        request, polizas=lista, tipo=tipo, q=q, tipos=[(t, NOMBRES_TIPO[t]) for t in PREFIJOS], cargos=cargos, abonos=abonos,
-        hay_catalogo=Cuenta.objects.exists(), puede_contabilizar=puede(ctx.rol, "contabilizar")))
-
-
 @requiere("contabilizar")
 def poliza_nueva(request, rfc, periodo):
     """B-23 · Captura manual. GET: hoja en blanco con su clave. POST: arma la propuesta y muestra su ficha."""
@@ -439,8 +426,13 @@ def poliza(request, rfc, periodo, poliza_id):
     lineas = list(p.lineas.select_related("cuenta", "tercero").order_by("renglon"))
     cargos = sum((l.debe for l in lineas), consultas.CERO)
     contrapartida = Poliza.objects.filter(revierte_a=p.id).first()
+    from . import sucursales, views_consultas
+    asignaciones = sucursales.asignaciones_de(lineas)
+    for l in lineas:
+        l.asignacion = asignaciones.get(l.id)
     return render(request, "libro/poliza.html", _base(
         request, p=p, lineas=lineas, cargos=cargos, abonos=sum((l.haber for l in lineas), consultas.CERO),
+        soportes=views_consultas.soportes(request, p, lineas), lleva_sucursales=sucursales.activa(p.fecha_economica),
         evento=getattr(p, "evento", None), contrapartida=contrapartida, tipo_nombre=NOMBRES_TIPO.get(p.tipo, p.tipo),
         documentos=p.documentos.all(), aplicaciones=p.aplicaciones.select_related("documento"),
         fecha_sugerida=_fecha_sugerida(periodo).isoformat(),
@@ -469,21 +461,6 @@ def poliza_contrapartida(request, rfc, periodo, poliza_id):
 
 
 # ════════════════════════════════════════════════════════════════════════════════ M11 · Auxiliares y balanza
-@requiere("ver")
-def mayor(request, rfc, periodo):
-    codigo = request.GET.get("cuenta", "").strip()
-    m = None
-    if codigo:
-        try:
-            m = consultas.mayor(codigo, periodo)
-        except (catalogo.ErrorCatalogo, Cuenta.DoesNotExist):
-            messages.error(request, f"La cuenta «{codigo}» no existe en esta empresa.")
-    con_movimientos = consultas.balanza(periodo, 3).renglones if m is None else []
-    return render(request, "libro/mayor.html", _base(request, m=m, codigo=codigo, con_movimientos=con_movimientos,
-                                                      hay_catalogo=Cuenta.objects.exists(),
-                                                      tercero=svc_terceros.tercero_de_subcuenta(m.cuenta.codigo) if m else None))
-
-
 def _nivel(request):
     try:
         n = int(request.GET.get("nivel", 1))
@@ -495,8 +472,11 @@ def _nivel(request):
 @requiere("ver")
 def balanza(request, rfc, periodo):
     nivel = _nivel(request)
+    from . import recorrido
     return render(request, "libro/balanza.html", _base(request, b=consultas.balanza(periodo, nivel), nivel=nivel, niveles=consultas.NIVELES,
-                                                        hay_catalogo=Cuenta.objects.exists(), diferencias=consultas.verificar_saldos()))
+                                                        hay_catalogo=Cuenta.objects.exists(), diferencias=consultas.verificar_saldos(),
+                                                        midiendo=recorrido.en_curso(), mediciones=recorrido.recientes(5),
+                                                        meta=recorrido.resumen()))
 
 
 @requiere("exportar")

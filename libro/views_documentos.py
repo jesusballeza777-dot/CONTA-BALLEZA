@@ -188,8 +188,11 @@ def factura(request, rfc, periodo, documento_id):
         raise Http404
     _decorar([doc])
     salientes, entrantes = relaciones.de_documento(doc)
+    from . import sucursales
+    suc_doc, suc_origen = sucursales.del_documento(doc) if sucursales.activa() else (None, "")
     return render(request, "libro/factura.html", _base(
-        request, doc=doc, tasas=_tasas(doc), salientes=salientes, entrantes=entrantes, sustitutos=relaciones.sustitutos(doc),
+        request, doc=doc, suc_doc=suc_doc, suc_origen=suc_origen, lugar=doc.lugar_expedicion if doc.rol == "emitido" else None,
+        puede_decir_sucursal=puede(request.contexto.rol, "asignar_sucursal") and not (doc.propuesta and doc.propuesta.estado == "validada"), tasas=_tasas(doc), salientes=salientes, entrantes=entrantes, sustitutos=relaciones.sustitutos(doc),
         recargas=list(doc.recargas.all()), hallazgos=list(doc.hallazgos.select_related("poliza")),
         cartera=cartera.del_comprobante(doc),
         meta=(CfdiMetadato.objects.filter(uuid=doc.uuid, sentido=doc.rol).select_related("carga", "carga__fuente").first()

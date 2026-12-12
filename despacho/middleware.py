@@ -54,4 +54,7 @@ class EmpresaMiddleware:
                 raise RuntimeError("Las respuestas de empresa deben generarse completas dentro del contexto.")
             if hasattr(respuesta, "render") and not getattr(respuesta, "is_rendered", True):
                 respuesta.render()
+            if periodo:
+                from libro import recorrido
+                recorrido.paso(request, respuesta)         # F05.3 · sólo cuenta si la persona pidió medir su recorrido
         return respuesta

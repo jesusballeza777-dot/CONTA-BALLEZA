@@ -42,7 +42,10 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           "cuenta_bancaria", "mapeo_bancario", "corte_bancario", "movimiento_bancario", "corte_movimiento", "partida_transito",
           "aclaracion_bancaria", "rectificacion", "conciliacion", "fondo_caja", "vale_caja", "arqueo_caja", "prestamo", "prestamo_pago",
           # F04FX · tipos de cambio y valuaciones de cierre
-          "tipo_cambio", "valuacion"]
+          "tipo_cambio", "valuacion",
+          # F05 · filtros guardados, dimensión sucursal, reparto, «Por asignar» y medición del recorrido
+          "filtro_guardado", "dimension", "documento_sucursal", "regla_reparto", "regla_reparto_parte", "asignacion_dimension",
+          "asignacion_dimension_parte", "responsable_dimension", "medicion_recorrido"]
 
 
 class RespaldoInvalido(Exception):

@@ -18,7 +18,7 @@ from despacho import reloj
 from despacho.bitacora import registrar
 from despacho.permisos import puede, requiere
 
-from . import bancos, caja, consultas
+from . import bancos, caja, consultas, recorrido
 from .bancos import ErrorBanco
 from .contabilidad import Rechazo
 from .models import (AclaracionBancaria, CorteBancario, Cuenta, CuentaBancaria, DocumentoCartera, FondoCaja, LayoutVersion,
@@ -267,6 +267,7 @@ def _ficha_movimiento(m, periodo):
 def movimiento(request, rfc, periodo, mov_pk):
     """El renglón literal del banco, lo que el layout dice de él y lo que ya está en libros."""
     m = _mov(mov_pk)
+    recorrido.llegar(request, "banco")                 # F05.3 · el renglón del estado es un soporte: aquí termina el recorrido
     return render(request, "libro/banco_movimiento.html", _base(
         request, **_ficha_movimiento(m, periodo), hoy=reloj.hoy(), **_permisos(request.contexto.rol), **MENU))
 

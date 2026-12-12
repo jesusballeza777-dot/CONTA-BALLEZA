@@ -15,7 +15,9 @@
 <a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}" class="{% block m_aux %}{% endblock %}">Auxiliares</a>
 <a href="{% url 'libro:balanza' empresa.rfc ctx.periodo %}" class="{% block m_bal %}{% endblock %}">Balanza</a>
 <span class="off" title="F06–F07">Reportes · Cierre</span>
-<a href="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" class="{% block m_buscar %}{% endblock %}">Buscar /</a>
+{% if lleva_sucursales %}<a href="{% url 'libro:sucursales' empresa.rfc ctx.periodo %}" class="{% block m_suc %}{% endblock %}">Sucursales</a>{% endif %}
+<a href="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" class="{% block m_buscar %}{% endblock %}">Buscar</a>
+<form class="nbuscar" method="get" action="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" role="search"><input type="search" name="q" id="buscar_q" placeholder="Folio, UUID, importe o RFC  ·  /" aria-label="Buscar en {{ empresa.rfc }}" autocomplete="off"></form>
 {% if puede_bitacora %}<a href="{% url 'libro:bitacora' empresa.rfc ctx.periodo %}" class="{% block m_bit %}{% endblock %}">Bitácora</a>{% endif %}
 </nav>
 {% elif user.is_authenticated %}
@@ -23,4 +25,4 @@
 {% endif %}
 {% if user.is_authenticated %}<form id="salir" method="post" action="{% url 'salir' %}" style="display:none">{% csrf_token %}</form>{% endif %}
 <main>{% if messages %}<ul class="msgs">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
-{% block contenido %}{% endblock %}</main>{% block scripts %}{% endblock %}</body></html>
+{% block contenido %}{% endblock %}</main>{% if ctx %}<script src="{% static 'libro/consulta.js' %}"></script>{% endif %}{% block scripts %}{% endblock %}</body></html>

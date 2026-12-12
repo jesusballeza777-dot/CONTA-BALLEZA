@@ -71,6 +71,7 @@ class Cfdi:
     retenciones: list = field(default_factory=list)     # nivel comprobante
     relacionados: list = field(default_factory=list)    # [{tipo_relacion, uuid}]
     pagos: list = field(default_factory=list)           # complemento de pagos 2.0
+    lugar_expedicion: str = ""                          # código postal donde se expidió (F05: sucursal de una emitida)
 
     @property
     def referencia(self):
@@ -252,4 +253,5 @@ def leer_cfdi(contenido: bytes) -> Cfdi:
         receptor_nombre=_texto(receptor, "Nombre", False), uso_cfdi=_texto(receptor, "UsoCFDI", False), metodo_pago=metodo,
         forma_pago=_texto(raiz, "FormaPago", False), moneda=moneda, tipo_cambio=_decimal(raiz, "TipoCambio", False),
         subtotal=_dinero(raiz, "SubTotal"), descuento=_dinero(raiz, "Descuento", False) or Decimal("0.00"), total=_dinero(raiz, "Total"),
-        conceptos=conceptos, traslados=traslados, retenciones=retenciones, relacionados=relacionados, pagos=pagos)
+        conceptos=conceptos, traslados=traslados, retenciones=retenciones, relacionados=relacionados, pagos=pagos,
+        lugar_expedicion=_texto(raiz, "LugarExpedicion", False)[:10])

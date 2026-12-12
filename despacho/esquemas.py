@@ -85,6 +85,16 @@ PRIVILEGIOS = {
     "prestamo_pago": "SELECT, INSERT",
     # F04FX · tipos de cambio con fuente, fechas y finalidad. La valuación la escribe sólo el servicio contable.
     "tipo_cambio": "SELECT, INSERT, UPDATE",           # UPDATE sólo sustituye (lo vigila su disparador)
+    # F05 · filtros guardados, dimensión sucursal, reglas de reparto, «Por asignar» y medición del recorrido. Nada es el diario.
+    "filtro_guardado": "SELECT, INSERT, UPDATE",       # UPDATE sólo retira
+    "dimension": "SELECT, UPDATE",                     # UPDATE sólo activa, una vez
+    "documento_sucursal": "SELECT, INSERT",
+    "regla_reparto": "SELECT, INSERT, UPDATE",         # UPDATE sólo decide y cierra vigencia
+    "regla_reparto_parte": "SELECT, INSERT",
+    "asignacion_dimension": "SELECT, INSERT, UPDATE",  # UPDATE sólo anula
+    "asignacion_dimension_parte": "SELECT, INSERT",
+    "responsable_dimension": "SELECT, INSERT",
+    "medicion_recorrido": "SELECT, INSERT, UPDATE",    # UPDATE sólo mientras está en curso
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
