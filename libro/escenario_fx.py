@@ -103,6 +103,14 @@ class Recorrido:
             r = contabilizar(prop.contenido, clave_idem=prop.clave_idem, huella_vista=prop.hash, rfc_ruta=self.rfc, periodo=periodo)
             return self.hecho(nombre, r)
 
+    def cuota(self, nombre, periodo, activo=None, rol="contador"):
+        """F06A · el contador valida la cuota de depreciación de UN activo en el mes, con la huella que vio."""
+        from . import activos
+        with self.en(rol, periodo):
+            a = activo or self.laptop
+            q = next(x for x in activos.cuotas(periodo) if x.activo.id == a.id)
+            return self.hecho(nombre, activos.validar_cuota(periodo, a.id, q.huella, self.rfc))
+
     def banco(self, nombre, mov_id, naturaleza, periodo=ENE, **kw):
         """Identifica el movimiento con su layout y valida su propuesta: una póliza."""
         return self.publica(nombre, self.identifica(mov_id, naturaleza, periodo=periodo, **kw).propuesta, periodo)
@@ -194,9 +202,14 @@ BANCO_MXN_FEB = [("M-0201", "2027-02-15", "SPEI ENVIADO CLOUD SERVICES USD 580.0
 TIPOS_ENE = (("2027-01-06", "17.2000"), ("2027-01-12", "17.3000"), ("2027-01-15", "17.2500"), ("2027-01-18", "17.4000"), ("2027-01-20", "17.5000"))
 
 
-def p3(empresa, contador, auxiliar, fiscalista=None, hasta="febrero", tras_validar=None):
-    """P3 en `empresa` (con catálogo y mapa aprobado). `hasta`: «documentos» · «enero» (antes de valuar) · «valuacion» · «febrero»."""
+def p3(empresa, contador, auxiliar, fiscalista=None, hasta="febrero", tras_validar=None, con_activos=False):
+    """P3 en `empresa` (con catálogo y mapa aprobado). `hasta`: «documentos» · «enero» (antes de valuar) · «valuacion» · «febrero».
+
+    `con_activos` (F06A): la depreciación de la laptop no se captura a mano; el contador confirma su ficha (48 meses) y
+    valida la cuota de cada mes desde «Activos». Las cifras de P3 son las mismas. Con «en_pantalla» el recorrido deja la
+    ficha y la cuota de enero a quien lo llama (la demostración las hace en la pantalla) y sigue con `p3_valuacion`."""
     k = Recorrido(empresa, contador, auxiliar, fiscalista, tras_validar)
+    k.con_activos = con_activos
     docs = cfdi_p3(empresa.rfc)
     with k.en("contador"):
         dolares.habilitar_moneda("USD")
@@ -235,21 +248,32 @@ def p3(empresa, contador, auxiliar, fiscalista=None, hasta="febrero", tras_valid
     fin = date(2027, 1, 31)
     k.directa("D-04", "diario", fin, "Amortización de la licencia anual (1 de 12)", ("AMORTIZACION", "p3-licencia-2027-01", 1),
               [linea(SOFTWARE, debe="1730.00"), linea(ANTICIPADOS, haber="1730.00")], evidencia="Cédula de amortización")
-    k.directa("D-05", "diario", fin, "Depreciación del equipo de cómputo (enero)", ("DEPRECIACION", "p3-laptop-2027-01", 1),
-              [linea(DEPRECIACION, debe="416.67"), linea(DEP_ACUM, haber="416.67")], evidencia="Cédula de depreciación")
+    if con_activos == "en_pantalla":
+        pass
+    elif con_activos:
+        ficha_laptop(k)
+        k.cuota("D-05", ENE)
+    else:
+        k.directa("D-05", "diario", fin, "Depreciación del equipo de cómputo (enero)", ("DEPRECIACION", "p3-laptop-2027-01", 1),
+                  [linea(DEPRECIACION, debe="416.67"), linea(DEP_ACUM, haber="416.67")], evidencia="Cédula de depreciación")
     if fiscalista is not None:
         # El tipo fiscal del día del cobro es el publicado en el DOF el día hábil anterior (art. 20 CFF): otro papel.
         k.tipo(date(2027, 1, 20), "17.5000", finalidad="fiscal", rol="fiscalista", referencia="DOF del 19/01/2027")
     if hasta == "enero":
         return k
-    # ── Valuación al 31/01/2027 (domingo: se usa el tipo determinado el viernes 29)
-    k.tipo(fin, "17.7000", determinacion=date(2027, 1, 29))
-    k.valua("VA-01", ENE, "V-301")
-    k.valua("VA-02", ENE, "C-301")
-    k.valua("VA-03", ENE, BU)
+    p3_valuacion(k)
     if hasta == "valuacion":
         return k
     return p3_febrero(k)
+
+
+def p3_valuacion(k):
+    """Valuación al 31/01/2027 (domingo: se usa el tipo determinado el viernes 29)."""
+    k.tipo(date(2027, 1, 31), "17.7000", determinacion=date(2027, 1, 29))
+    k.valua("VA-01", ENE, "V-301")
+    k.valua("VA-02", ENE, "C-301")
+    k.valua("VA-03", ENE, BU)
+    return k
 
 
 def p3_febrero(k):
@@ -259,7 +283,20 @@ def p3_febrero(k):
     k.importa(BM, "bbva_mxn_2027-02.csv", BANCO_MXN_FEB, "217632.00", FEB, fecha_ini="2027-02-01", fecha_fin="2027-02-28")
     k.banco("I-03", "U-0201", "cobro", FEB, aplicaciones=[("V-301", "5800.00")])
     k.banco("E-03", "M-0201", "pago", FEB, aplicaciones=[("C-301", "580.00")])
+    if getattr(k, "con_activos", False):
+        k.cuota("D-06", FEB)
     return k
+
+
+def ficha_laptop(k, periodo=ENE, **kw):
+    """F06A · el contador confirma la ficha de la laptop de E-02: 48 meses en línea recta y 30 % fiscal (art. 34 LISR)."""
+    from . import activos
+    with k.en("contador", periodo):
+        compra = next(l for l in activos.candidatos() if l.poliza_id == k.polizas["E-02"].poliza_id)
+        datos = dict(descripcion="Laptop de desarrollo", categoria="computo", fecha_uso=date(2027, 1, 14), vida_meses=48, tasa_fiscal="30")
+        datos.update(kw)
+        k.laptop = activos.confirmar_ficha(linea_id=compra.id, **datos)
+    return k.laptop
 
 
 def valuaciones(periodo):

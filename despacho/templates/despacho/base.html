@@ -14,6 +14,7 @@
 <a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}" class="{% block m_ctas %}{% endblock %}">Cuentas</a>
 <a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}" class="{% block m_aux %}{% endblock %}">Auxiliares</a>
 <a href="{% url 'libro:balanza' empresa.rfc ctx.periodo %}" class="{% block m_bal %}{% endblock %}">Balanza</a>
+<a href="{% url 'libro:activos' empresa.rfc ctx.periodo %}" class="{% block m_act %}{% endblock %}">Activos</a>
 <a href="{% url 'libro:estados' empresa.rfc ctx.periodo %}" class="{% block m_est %}{% endblock %}">Estados</a>
 <span class="off" title="F07">Cierre</span>
 {% if lleva_sucursales %}<a href="{% url 'libro:sucursales' empresa.rfc ctx.periodo %}" class="{% block m_suc %}{% endblock %}">Sucursales</a>{% endif %}

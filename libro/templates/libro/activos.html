@@ -1,0 +1,69 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Activos fijos{% endblock %}{% block m_act %}on{% endblock %}{% block contenido %}
+<div class="kick">M26 · Activos fijos · {{ empresa.rfc }}</div>
+<h1>Activos fijos · {{ periodo_nombre }}</h1>
+<p class="small">La ficha la confirma el contador (vida útil y tasa fiscal). Cada mes se propone una cuota por activo; el contador la valida una por una y no se repite (RQ-27). Lo fiscal se calcula aparte y no toca el diario.</p>
+
+<div class="box {% if cierre.estado == 'al_corriente' or cierre.estado == 'declarado' %}ok{% else %}warn{% endif %}" id="para_cierre"><b>Para el cierre de {{ periodo_nombre }}:</b> {{ cierre.mensaje }}</div>
+
+<h2 id="cuotas">Cuotas de {{ periodo_nombre }}</h2>
+<table id="t_cuotas"><thead><tr><th>Activo</th><th>Cuota</th><th class="r">Importe</th><th>Cargo · abono</th><th>Estado</th><th></th></tr></thead>
+{% for q in cuotas %}<tr id="cuota_{{ q.activo.clave }}"><td><a href="{% url 'libro:activo' empresa.rfc ctx.periodo q.activo.id %}">{{ q.activo.clave }}</a> {{ q.activo.descripcion }}</td>
+<td>{% if q.publicada %}mes {{ q.publicada.numero }}{% elif q.cuota %}mes {{ q.cuota.numero }} de {{ q.cuota.total }}{% else %}—{% endif %}</td>
+<td class="r mono">{% if q.publicada %}{{ q.publicada.importe|dinero }}{% elif q.cuota %}{{ q.cuota.importe|dinero }}{% endif %}</td>
+<td class="mono small">{{ q.activo.cuenta_gasto_id }} · {{ q.activo.cuenta_depreciacion_id }}</td>
+<td>{% if q.publicada %}<span class="st ok">✓ Publicada · <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo q.publicada.poliza_id %}">{{ q.publicada.poliza.folio }}</a></span>{% elif q.contenido %}<span class="st rev">Por validar</span>{% else %}<span class="st">Sin cuota</span>{% endif %}
+{% if q.nota %}<div class="small">{{ q.nota }}</div>{% endif %}{% if q.atrasadas %}<div class="small st blq">Falta validar: {{ q.atrasadas|join:", " }}</div>{% endif %}</td>
+<td>{% if q.contenido and not q.publicada %}{% if puede_validar %}<form method="post" action="{% url 'libro:activos_accion' empresa.rfc ctx.periodo %}" class="inline">{% csrf_token %}<input type="hidden" name="accion" value="cuota"><input type="hidden" name="activo" value="{{ q.activo.id }}"><input type="hidden" name="huella" value="{{ q.huella }}"><button>Validar cuota</button></form>{% else %}<span class="small">La valida el contador</span>{% endif %}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="6" id="sin_cuotas">Sin cuotas en {{ periodo_nombre }}: ningún activo confirmado deprecia este mes.</td></tr>{% endfor %}</table>
+<p class="small">Cada cuota es una póliza de diario fechada el último día del mes. Volver a validar un mes ya publicado no genera otra póliza.</p>
+
+<h2 id="catalogo">Catálogo de activos al {{ fin|date:"d/m/Y" }}</h2>
+<table id="t_activos"><thead><tr><th>Clave</th><th>Descripción</th><th>Categoría</th><th>En uso desde</th><th class="r">Costo</th><th class="r">Dep. acumulada</th><th class="r">Valor en libros</th><th>Estado</th></tr></thead>
+{% for x in catalogo %}<tr{% if not x.vigente %} class="dim"{% endif %}><td><a href="{% url 'libro:activo' empresa.rfc ctx.periodo x.activo.id %}">{{ x.activo.clave }}</a></td><td>{{ x.activo.descripcion }}</td><td>{{ x.categoria }}</td><td>{{ x.activo.fecha_uso|date:"d/m/Y" }}</td>
+<td class="r mono">{{ x.costo|dinero }}</td><td class="r mono">{{ x.acumulada|dinero }}</td><td class="r mono">{{ x.libros|dinero }}</td><td>{{ x.estado }}</td></tr>
+{% empty %}<tr><td colspan="8" id="sin_activos">Sin fichas de activo. «Sin fichas» no es «sin activos»: si la empresa no tiene activos fijos, el contador lo declara abajo.</td></tr>{% endfor %}</table>
+{% if cuadre %}<table id="t_cuadre" style="max-width:640px"><thead><tr><th>Cuenta</th><th class="r">Mayor</th><th class="r">Σ fichas</th><th></th></tr></thead>
+{% for c in cuadre %}<tr><td><span class="mono">{{ c.cuenta.codigo }}</span> {{ c.cuenta.nombre }}</td><td class="r mono">{{ c.libros|dinero }}</td><td class="r mono">{{ c.fichas|dinero }}</td><td>{% if c.coincide %}<span class="st ok">✓ coincide</span>{% else %}<span class="st blq">✕ diferencia {{ c.diferencia|contable }}</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+
+{% if compras %}<h2 id="compras">Compras de activo sin ficha</h2>
+<p class="small">Cargos publicados a cuentas de costo de propiedades y equipo que todavía no tienen ficha. El contador confirma la ficha: con ella valida la vida útil y la tasa fiscal.</p>
+{% for l in compras %}<div class="box" id="compra_{{ l.id }}" style="max-width:860px"><b><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo l.poliza_id %}">{{ l.poliza.folio }}</a> · {{ l.poliza.fecha_economica|date:"d/m/Y" }} · {{ l.debe|dinero }}</b> <span class="small mono">{{ l.cuenta_id }}</span> {{ l.concepto|default:l.poliza.concepto }}
+{% if puede_mantener %}<details class="panel"><summary>Confirmar ficha</summary><form method="post" action="{% url 'libro:activos_accion' empresa.rfc ctx.periodo %}" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="confirmar"><input type="hidden" name="linea" value="{{ l.id }}">
+<p class="inline" style="display:flex;gap:6px;flex-wrap:wrap"><input type="text" name="descripcion" required placeholder="Descripción del activo" value="{{ l.concepto|default:'' }}" style="width:40%" aria-label="Descripción">
+<select name="categoria" aria-label="Categoría">{% for k, n in categorias.items %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select>
+<label>Inicio de uso <input type="date" name="fecha_uso" required value="{{ l.poliza.fecha_economica|date:'Y-m-d' }}"></label></p>
+<p class="inline" style="display:flex;gap:6px;flex-wrap:wrap"><label>Vida útil (meses) <input type="number" name="vida_meses" required min="1" max="1200" size="5"></label>
+<label>Valor residual <input type="text" name="valor_residual" value="0.00" size="9" inputmode="decimal"></label>
+<label>Tasa fiscal anual % <input type="text" name="tasa_fiscal" required size="6" inputmode="decimal"></label>
+{% if cuentas_dep|length > 1 %}<select name="cuenta_depreciacion" aria-label="Depreciación acumulada">{% for c in cuentas_dep %}<option value="{{ c.codigo }}">{{ c.codigo }} {{ c.nombre }}</option>{% endfor %}</select>{% endif %}
+<select name="cuenta_gasto" aria-label="Gasto por depreciación"><option value="">Gasto por depreciación…</option>{% for c in cuentas_gasto %}<option value="{{ c.codigo }}"{% if "epreciaci" in c.nombre %} selected{% endif %}>{{ c.codigo }} {{ c.nombre }}</option>{% endfor %}</select>
+{% if lleva_sucursales %}<select name="sucursal" aria-label="Sucursal"><option value="">Sin sucursal</option>{% for s in todas_sucursales %}<option value="{{ s.codigo }}">{{ s.codigo }}</option>{% endfor %}</select>{% endif %}</p>
+<details><summary class="small">Ya venía depreciándose fuera del sistema</summary><p class="inline"><label>Meses ya depreciados <input type="number" name="meses_previos" min="0" size="4"></label> <label>Depreciación acumulada anterior <input type="text" name="depreciacion_previa" size="9" inputmode="decimal"></label> <label>Primera cuota en el sistema <input type="month" name="primer_mes"></label></p></details>
+<p><button>Confirmar ficha</button> <span class="small">Máximos fiscales vigentes: {% for k, t in tasas.items %}{% if t.tasa != None %}{{ k }} {{ t.tasa }} %{% if not forloop.last %} · {% endif %}{% endif %}{% endfor %}. La tasa la validas tú.</span></p></form></details>{% endif %}</div>{% endfor %}{% endif %}
+
+{% if puede_mantener %}<details class="panel" id="sin_cfdi"><summary>Dar de alta un activo sin póliza de compra (sin CFDI)</summary><form method="post" action="{% url 'libro:activos_accion' empresa.rfc ctx.periodo %}" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="confirmar">
+<p class="inline" style="display:flex;gap:6px;flex-wrap:wrap"><input type="text" name="descripcion" required placeholder="Descripción del activo" style="width:36%" aria-label="Descripción">
+<select name="categoria" aria-label="Categoría">{% for k, n in categorias.items %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select>
+<select name="cuenta" required aria-label="Cuenta de costo">{% for c in cuentas_costo %}<option value="{{ c.codigo }}">{{ c.codigo }} {{ c.nombre }}</option>{% endfor %}</select>
+<label>Costo <input type="text" name="costo" required size="10" inputmode="decimal"></label></p>
+<p class="inline" style="display:flex;gap:6px;flex-wrap:wrap"><label>Adquisición <input type="date" name="fecha_adquisicion" required></label> <label>Inicio de uso <input type="date" name="fecha_uso" required></label>
+<label>Vida útil (meses) <input type="number" name="vida_meses" required min="1" max="1200" size="5"></label> <label>Tasa fiscal anual % <input type="text" name="tasa_fiscal" required size="6" inputmode="decimal"></label>
+<select name="cuenta_gasto" aria-label="Gasto por depreciación"><option value="">Gasto por depreciación…</option>{% for c in cuentas_gasto %}<option value="{{ c.codigo }}"{% if "epreciaci" in c.nombre %} selected{% endif %}>{{ c.codigo }} {{ c.nombre }}</option>{% endfor %}</select></p>
+<p class="inline"><label>Meses ya depreciados <input type="number" name="meses_previos" min="0" size="4"></label> <label>Depreciación acumulada anterior <input type="text" name="depreciacion_previa" size="9" inputmode="decimal"></label> <label>Primera cuota en el sistema <input type="month" name="primer_mes"></label></p>
+<p><input type="text" name="evidencia" required minlength="5" placeholder="Evidencia del costo: contrato, avalúo, acta, saldo inicial" style="width:60%" aria-label="Evidencia"> <button>Confirmar ficha</button></p>
+<p class="small">La ficha no crea póliza: el costo ya debe estar en el libro (apertura o póliza del contador). El cuadre de arriba lo dice.</p></form></details>{% endif %}
+
+<h2 id="papel">Papel fiscal · contable contra deducción (enero a {{ periodo_nombre }})</h2>
+<table id="t_papel"><thead><tr><th>Activo</th><th>Categoría</th><th class="r">Tasa</th><th class="r">Monto deducible</th><th class="r">Meses completos</th><th class="r">Contable</th><th class="r">Fiscal</th><th class="r">Diferencia</th></tr></thead>
+{% for f in papel.filas %}<tr><td><a href="{% url 'libro:activo' empresa.rfc ctx.periodo f.activo.id %}">{{ f.activo.clave }}</a> {{ f.activo.descripcion }}</td><td>{{ f.categoria }}</td><td class="r mono">{{ f.activo.tasa_fiscal }} %</td><td class="r mono">{{ f.activo.moi_deducible|dinero }}{% if f.no_deducible %}<div class="small">no deducible {{ f.no_deducible|dinero }}</div>{% endif %}</td>
+<td class="r mono">{{ f.meses }}</td><td class="r mono">{{ f.contable|dinero }}</td><td class="r mono">{{ f.fiscal|dinero }}</td><td class="r mono">{{ f.diferencia|contable }}</td></tr>
+{% empty %}<tr><td colspan="8">Sin activos confirmados: no hay papel fiscal.</td></tr>{% endfor %}
+{% if papel.filas %}<tr><td colspan="5"><b>Total</b></td><td class="r mono"><b>{{ papel.contable|dinero }}</b></td><td class="r mono"><b>{{ papel.fiscal|dinero }}</b></td><td class="r mono"><b>{{ papel.diferencia|contable }}</b></td></tr>{% endif %}</table>
+<p class="small" id="aviso_fiscal">{{ papel.aviso }}</p>
+
+<h2 id="declaracion">Declaración del contador (HZ-19)</h2>
+{% if declaracion %}<div class="box ok" id="declaracion_vigente"><b>{% if declaracion.clase == "sin_activos" %}Sin activos fijos{% else %}Conciliación fuera del sistema{% endif %}</b> desde {{ declaracion.periodo }} · {{ declaracion.texto }} <span class="small">Declaró {{ declaracion.declarada_por }} el {{ declaracion.declarada_en|date:"d/m/Y H:i" }}.</span>
+{% if puede_mantener %}<form method="post" action="{% url 'libro:activos_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="accion" value="retirar"><input type="hidden" name="declaracion" value="{{ declaracion.id }}"><input type="text" name="motivo" required placeholder="Motivo del retiro" aria-label="Motivo"> <button class="sec">Retirar</button></form>{% endif %}</div>
+{% else %}<p id="sin_declaracion">Sin declaración vigente. Una empresa sin activos fijos cierra con la declaración del contador; con fichas, cierra con sus cuotas validadas.</p>
+{% if puede_mantener %}<form method="post" action="{% url 'libro:activos_accion' empresa.rfc ctx.periodo %}" class="inline" id="f_declarar">{% csrf_token %}<input type="hidden" name="accion" value="declarar"><select name="clase" aria-label="Qué se declara">{% for k, n in clases_declaracion.items %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select> <input type="text" name="texto" placeholder="Texto de la declaración (opcional si no hay activos)" style="width:45%" aria-label="Texto"> <button>Declarar desde {{ ctx.periodo }}</button></form>{% endif %}{% endif %}
+{% endblock %}

@@ -30,7 +30,17 @@ NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (P
            "recorrido.meta_segundos": "Segundos como máximo para llegar de una cifra a su XML o renglón bancario",
            # F06 · doble presentación NIF B-3 (DEC-36)
            "nif_b3_2028.anticipable_desde": "Ejercicio desde el que puede adoptarse anticipadamente la nueva NIF B-3",
-           "nif_b3_2028.obligatoria_desde": "Ejercicio desde el que la nueva NIF B-3 es obligatoria"}
+           "nif_b3_2028.obligatoria_desde": "Ejercicio desde el que la nueva NIF B-3 es obligatoria",
+           # F06A · activos fijos: política contable y papel fiscal (N-16)
+           "activos.inicio_depreciacion": "La depreciación empieza el mes de inicio de uso (0) o el mes siguiente (1)",
+           "lisr.art34.computo": "Por ciento máximo anual de deducción de equipo de cómputo (art. 34 LISR)",
+           "lisr.art34.mobiliario": "Por ciento máximo anual de deducción de mobiliario y equipo de oficina (art. 34 LISR)",
+           "lisr.art34.automovil": "Por ciento máximo anual de deducción de automóviles (art. 34 LISR)",
+           "lisr.art34.transporte": "Por ciento máximo anual de deducción de camiones y equipo de transporte (art. 34 LISR)",
+           "lisr.art34.maquinaria": "Por ciento máximo anual de deducción de maquinaria y equipo (art. 35 LISR)",
+           "lisr.art34.edificio": "Por ciento máximo anual de deducción de construcciones (art. 34 LISR)",
+           "lisr.art34.otro": "Por ciento máximo anual de deducción de otros activos fijos (art. 34 LISR)",
+           "lisr.art36.tope_automovil": "Monto original de la inversión deducible como máximo por automóvil, en pesos (art. 36 LISR)"}
 
 
 def vigente(clave, fecha):

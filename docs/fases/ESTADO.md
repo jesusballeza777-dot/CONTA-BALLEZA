@@ -15,8 +15,9 @@
 | F05 · Consultas, auxiliares y sucursales | ✅ Terminada (12/12/2026) · **medición con una persona pendiente** | `make test`: 428 pruebas en verde (407 anteriores + 21 nuevas) · `make demo-f05`: 57 de 57 comprobaciones · las ocho demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · La meta «≤ 4 clics y 60 s» la mide Francisco con el instrumento de la balanza |
 | F06 · Estados financieros | ✅ Terminada (12/12/2026) | `make test`: 445 pruebas en verde (428 anteriores + 17 nuevas) · `make demo-f06`: 54 de 54 comprobaciones · las nueve demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 |
 | Auditoría F05–F06 | ✅ Aprobada con correcciones (12/12/2026) | `make test`: 478 pruebas en verde (445 anteriores + 33 de regresión de la auditoría) · las diez demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 |
-| F06A · Activos fijos | ⏳ Siguiente | — |
-| F07 … F12 | Pendientes | — |
+| F06A · Activos fijos | ✅ Terminada (12/12/2026) | `make test`: 500 pruebas en verde (478 anteriores + 22 nuevas) · `make demo-f06a`: 42 de 42 comprobaciones · las diez demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 |
+| F07 · Cierre, vista madre, reapertura y expediente | ⏳ Siguiente | — |
+| F08 … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -1045,3 +1046,90 @@ y la cifra se mueve al aprobarlo (siguen siendo 54 comprobaciones).
   «operación» (depreciación acumulada) el ajuste «Depreciación y amortización» del flujo indirecto. P3 lo ejercita con 20,000.00 y 416.67.
 - Una póliza de depreciación no mueve efectivo: no debe cambiar el flujo directo. Sirve como prueba de regresión.
 - La emisión compara huellas del libro: depreciar un mes ya emitido hará que el visor pida la v2 con motivo.
+
+## F06A · Qué quedó construido
+- **F06A.1 · Ficha del activo** (`libro/activos.py`, tablas `activo` y `activo_mejora` en `0014_activos.sql`). «Activos» lista como
+  **compras de activo sin ficha** los cargos publicados a cuentas de costo del rubro Propiedades y equipo que no son de una póliza
+  revertida ni están ligados a una ficha. El contador confirma la ficha —descripción, categoría, inicio de uso, vida útil en meses,
+  valor residual y tasa fiscal— y con eso **valida vida útil y tasa fiscal** (queda su nombre, la hora y `ACTIVO_CONFIRMADO` en la
+  bitácora). La ficha no se edita: se anula con motivo y se confirma otra; con cuotas o baja publicadas, primero se revierten. La base
+  lo sostiene con disparadores (ni el dueño edita, borra o vacía). Casos especiales de M26: activo **sin CFDI** (entra con evidencia y
+  el cuadre dice que su costo no está en el libro), activo que **ya venía depreciándose** (meses y depreciación previos), **compra a
+  medio mes** (parámetro `activos.inicio_depreciacion`: 0 = deprecia el mes de inicio de uso, 1 = el siguiente) y **mejora
+  capitalizable** (lo pendiente se reparte en los meses que restan, más los que agregue; no recalcula un mes ya publicado).
+- **F06A.2 · Cuota mensual única (RQ-27).** Plan en línea recta por vida útil, mes calendario por mes calendario; la cuota es lo
+  pendiente entre los meses que restan y el último absorbe el residual de centavos. Cada mes hay **una propuesta por activo**; el
+  contador la valida una por una (permiso `validar_depreciacion`; al auxiliar, C12) con la huella de lo que vio, y `contabilizar()`
+  escribe en la misma transacción la póliza de diario (fechada el último día del mes) y el renglón de `depreciacion`. Repetir el mes
+  devuelve la póliza existente (0 efectos); una póliza distinta con la misma cuota se rechaza con C05; y la base tiene un índice único
+  por activo y mes mientras la cuota no esté revertida. La contrapartida de la póliza deja la cuota pendiente otra vez (versión 2).
+  `contabilizar()` comprueba que el importe sea el del plan, que la póliza cargue y abone las cuentas de la ficha y que la fecha sea
+  el cierre del mes (C10, C04). La compra de una ficha confirmada no se revierte sola (C10).
+- **F06A.3 · Papel fiscal aparte (N-16).** Deducción = monto deducible × tasa validada ÷ 12 por **meses completos de uso** (art. 31
+  LISR), con el por ciento máximo por categoría (`lisr.art34.*`) y el tope de automóviles (`lisr.art36.tope_automovil`) en la tabla
+  de parámetros con fuente y vigencia; una tasa mayor que el máximo vigente no se confirma (ACT-4). La ficha muestra lo contable y
+  lo fiscal lado a lado y «Activos» el papel de diferencias del ejercicio. No se guarda ni toca el diario; lleva la leyenda
+  «preliminar» y lo valida el fiscalista en F09.
+- **F06A.4 · Baja y venta.** Desde la ficha: vista previa con costo, depreciación acumulada, valor en libros y resultado (precio −
+  valor en libros), y validación del contador con su huella. La póliza saca el costo y la depreciación acumulada; la venta **no mueve
+  efectivo**: queda por cobrar en una cuenta de activo con clase de flujo «inversión» (rubro nuevo «Otras cuentas por cobrar») y su
+  cobro, identificado en Bancos contra esa cuenta, es **flujo de inversión por los dos métodos**. Un activo se da de baja una vez
+  (índice único y C05); la contrapartida lo devuelve al uso.
+- **HZ-19 · Declaración del contador** (`declaracion_activos`): una empresa sin activos fijos —o que los concilia fuera del sistema—
+  lo declara el contador; vale desde ese periodo mientras no se retire con motivo. Con fichas o compras de activo en el libro, «sin
+  activos» no se puede declarar. `activos.estado_para_cierre(periodo)` responde `al_corriente`, `pendiente` (compras sin ficha o
+  cuotas sin validar), `declarado` o `sin_declarar`: es lo que F07 pregunta en la lista de cierre.
+- **Pantallas** (`views_activos.py`): `/activos/` con las cuotas del mes, el catálogo a la fecha (estado En uso → Totalmente
+  depreciado → Baja o Vendido), el cuadre Σ fichas = mayor cuenta por cuenta, las compras sin ficha, el papel fiscal y la
+  declaración; `/activos/<id>/` con la ficha, la tabla contable y fiscal, la baja o venta, la mejora y la anulación.
+- `escenario_fx.p3(..., con_activos=True)` corre P3 con la ficha de la laptop en lugar de la depreciación capturada a mano.
+
+## F06A · Cifras de aceptación obtenidas
+| Caso | Cifra | Obtenido |
+|---|---|---|
+| Laptop de 20,000.00 a 48 meses | 47 × 416.67 + 416.51 = 20,000.00 | 48 cuotas: 47 de 416.67 y la última de 416.51 (2027-01 a 2030-12) |
+| Recalcular o validar otra vez un mes | 0 efectos | misma póliza, mismos conteos; C05 con otra clave; índice único en la base |
+| P3 con ficha · enero y febrero | una cuota por mes | D-05 (31/01) y D-06 (28/02), 416.67 cada una |
+| P3 · resultado de enero | 204,974.53 | 204,974.53 |
+| P3 · flujo de enero | 115,050.40 · (20,000.00) · 4,103.20 | iguales |
+| Σ fichas = mayor a febrero | costo 20,000.00 · depreciación acumulada 833.34 | coinciden |
+| Papel fiscal de la laptop | 30 % · meses completos de uso | enero 0.00 · 500.00 al mes de febrero de 2027 a mayo de 2030 (40 meses) |
+| Automóvil de 400,000.00 | deducible hasta 175,000.00 al 25 % | 3,645.83 al mes · 225,000.00 no deducibles |
+| Mejora de 24,000.00 tras una cuota | (400,000.00 − 8,333.33 + 24,000.00) ÷ 47 | 8,843.97 · el plan suma 424,000.00 |
+| Venta en 12,500.00 con valor en libros 11,000.00 | utilidad 1,500.00 | 1,500.00 · cobro de 14,500.00 como flujo de inversión por ambos métodos |
+| Empresa sin activos | cierra con declaración del contador (HZ-19) | `sin_declarar` → `declarado` |
+
+## F06A · Pruebas nuevas (22, en `libro/tests/test_activos.py`)
+- **P3 con la ficha (10):** enero y febrero una vez y P3 sin cambio · plan 47 × 416.67 + 416.51 · RQ-27 (0 efectos, C05, índice
+  único) · la cuota no se captura con otro importe, otra fecha ni dos en una póliza · la valida el contador (C12 al auxiliar y con
+  otra huella) · papel fiscal 500.00 desde febrero sin escribir · catálogo, cuadre y estado para el cierre · la contrapartida deja
+  la cuota pendiente · pantallas con permisos y aislamiento · barreras de la base.
+- **La vida de un activo (9):** ficha con vida útil y tasa fiscal, validaciones e idempotencia · compra a medio mes y política de
+  inicio · activo sin CFDI con tope de automóvil · activo que ya venía depreciándose · mejora capitalizable · anulación · baja con
+  pérdida y su contrapartida · venta con utilidad y cobro como flujo de inversión · pantalla de ficha y venta.
+- **HZ-19 (3):** sin activos cierra con declaración · con una compra en el libro no se declara «sin activos» · pantalla.
+
+## F06A · Lo que quedó fuera y por qué
+- **Actualización por INPC** de la deducción fiscal (art. 31 LISR) y la deducción al enajenar: el papel fiscal es histórico y
+  «preliminar». Los índices y el cálculo anual son de F09 con el fiscalista.
+- **Propuesta automática de la ficha desde el clasificador (N-16):** F03 no manda sola una compra a activo fijo; hoy la persona (o
+  una regla) lleva el concepto a la cuenta de costo y desde ahí «Activos» lo detecta. El criterio de capitalización por importe es
+  una política por empresa que no está en la biblia con cifra: queda para la clasificación de F08.
+- **IVA de la venta al cobrarse:** la venta deja el IVA en «trasladado no cobrado»; su paso a «cobrado» al identificar el depósito
+  lo registra el contador (la cartera de F03A sólo traslada IVA de documentos de clientes). El CFDI de la venta se cita como
+  evidencia; no se cruza contra Facturas.
+- **Catálogo:** la plantilla no trae la cuenta por cobrar de venta de activos ni la de utilidad o pérdida en venta: el contador las
+  da de alta cuando vende (la ficha las pide). Sólo se agregó el rubro «Otras cuentas por cobrar».
+- **Depreciación por unidades producidas**, componentes y deterioro (NIF C-6, C-15): fuera de la biblia; sólo línea recta.
+- **Cuota masiva:** no existe «validar todas» (regla 2): el contador valida una cuota por activo. Con cientos de activos convendrá
+  una vista de trabajo por lotes con decisión individual; no se construyó.
+- Una ficha por línea de compra: una factura con varios equipos en una sola línea se da de alta como un activo (o se desglosa la
+  póliza antes).
+
+## Notas para F07
+- La lista de cierre pregunta `activos.estado_para_cierre(periodo)`: `pendiente` es bloqueo de integridad del módulo (cuota sin
+  validar o compra sin ficha), `sin_declarar` pide la declaración del contador y `declarado`/`al_corriente` pasan.
+- `periodos.cerrar_periodo` y `reabrir_periodo` ya comparten el bloqueo del periodo con `contabilizar()` (RQ-40); F07 les pone
+  encima la lista, la balanza congelada con huella y la reapertura con firmas.
+- `estados.emitir` ya versiona y compara; F07 liga la emisión al cierre y a la reapertura (v1 preservada, v2 con diferencias).
+

@@ -97,6 +97,12 @@ PRIVILEGIOS = {
     "medicion_recorrido": "SELECT, INSERT, UPDATE",    # UPDATE sólo mientras está en curso
     # F06 · emisión congelada de estados financieros
     "emision_estado": "SELECT, INSERT, UPDATE",        # UPDATE sólo marca «sustituido»
+    # F06A · activos fijos. La cuota y la baja las escribe sólo el servicio contable, con su póliza.
+    "activo": "SELECT, INSERT, UPDATE",                # UPDATE sólo anula (lo vigila su disparador)
+    "activo_mejora": "SELECT, INSERT",
+    "depreciacion": "SELECT",
+    "activo_baja": "SELECT",
+    "declaracion_activos": "SELECT, INSERT, UPDATE",   # UPDATE sólo retira
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
@@ -114,6 +120,9 @@ PRIVILEGIOS_SERVICIO = {
     "propuesta": "SELECT, UPDATE",          # sólo para marcarla validada junto con su póliza
     "rectificacion": "SELECT, UPDATE",      # F04 · DEC-31: el servicio aprueba la rectificación junto con su efecto en el submayor
     "valuacion": "SELECT, INSERT, UPDATE",  # F04FX · la valuación nace con su póliza; UPDATE sólo la marca revertida
+    # F06A · la cuota mensual y la baja de un activo nacen con su póliza; UPDATE sólo las marca revertidas
+    "depreciacion": "SELECT, INSERT, UPDATE",
+    "activo_baja": "SELECT, INSERT, UPDATE",
 }
 
 

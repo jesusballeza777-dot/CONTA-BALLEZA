@@ -59,6 +59,9 @@ PERMISOS = {
     "nombrar_responsable": {"contador"},
     # F06 · M10: todos consultan los estados; aprobar y emitir es del contador.
     "emitir_estados": {"contador"},
+    # F06A · M26: todos consultan; la ficha (vida útil, tasa fiscal), la cuota y la baja son del contador.
+    "mantener_activos": {"contador"},
+    "validar_depreciacion": {"contador"},
 }
 
 # Quién puede entrar según el estado de la empresa.

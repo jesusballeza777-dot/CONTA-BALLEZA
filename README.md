@@ -22,8 +22,8 @@ notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. S
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05` y `make demo-f06` (o `python manage.py test despacho libro`,
-   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx`, `python manage.py demo_f05` y `python manage.py demo_f06`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06` y `make demo-f06a` (o `python manage.py test despacho libro`,
+   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx`, `python manage.py demo_f05`, `python manage.py demo_f06` y `python manage.py demo_f06a`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
 Usuarios de la demostración (contraseña `demo1234`): `francisco` (socio), `contador` (ambas empresas),
@@ -112,6 +112,15 @@ Diciembre V4 (60,042.00 = Δ efectivo). En `/e/TEC2103087Q2/2027-01/estados/` P3
 `/e/RCN1905153K7/2027-01/estados/` P2 está emitido con (15,000.00) después de registrar el costo. Sólo el contador emite; lo emitido
 no se edita: si el libro o el mapa de rubros cambian, el visor lo avisa y pide la versión siguiente con su motivo. **Te toca a ti**
 revisar la presentación y las notas, y validar el mapa de la nueva NIF B-3, que es preliminar.
+
+**Activos fijos (F06A):** corre `make demo-f06a` y `DESPACHO_HOY=2027-03-01 make run`. En
+http://127.0.0.1:8000/e/TEC2103087Q2/2027-03/activos/ (contador) la laptop de P3 tiene su ficha AF-001 (20,000.00, 48 meses, 30 %
+fiscal) con enero y febrero ya publicados; la cuota 3 de 48 está «Por validar»: pulsa «Validar cuota» y repítelo para ver «0
+efectos». Abre AF-001 para ver la tabla contable y fiscal lado a lado (47 cuotas de 416.67 y la última de 416.51; 500.00 fiscales
+al mes desde febrero). En `/e/SNO2001019X1/2027-01/activos/` hay una camioneta con mejora y tope fiscal de 175,000.00, un servidor
+vendido, una impresora dada de baja y un proyector que sigue como «compra de activo sin ficha»: **confirma tú su ficha** — la vida
+útil y la tasa fiscal las validas tú; el sistema sólo propone el máximo vigente. En `/e/MIC180522AB3/2026-12/activos/` Cumbres no
+tiene activos y cierra con la declaración del contador. El papel fiscal es preliminar (sin INPC): lo valida el fiscalista.
 
 **Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
 `DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los

@@ -31,9 +31,9 @@ from despacho.models import Empresa
 from despacho.permisos import puede, rol_vigente
 
 from .catalogo import ErrorCatalogo, normalizar_codigo, rubro_efectivo
-from .models import (Aplicacion, Cuenta, CuentaFuncion, DocumentoCartera, EventoEconomico, FuenteArchivo, LayoutVersion, Moneda,
-                     MovimientoBancario, PartidaTransito, Periodo, Poliza, PolizaLinea, Propuesta, Rectificacion, Sucursal, Tercero,
-                     TerceroRol, TipoCambio, Valuacion)
+from .models import (Activo, ActivoBaja, Aplicacion, Cuenta, CuentaFuncion, Depreciacion, DocumentoCartera, EventoEconomico, FuenteArchivo,
+                     LayoutVersion, Moneda, MovimientoBancario, PartidaTransito, Periodo, Poliza, PolizaLinea, Propuesta, Rectificacion,
+                     Sucursal, Tercero, TerceroRol, TipoCambio, Valuacion)
 
 CENT = Decimal("0.01")
 CERO = Decimal("0.00")
@@ -199,6 +199,14 @@ def canonica(p):
         forma["valuaciones"] = [{"documento_id": v.get("documento_id"), "cuenta": _canon_texto(v.get("cuenta")),
                                  "unidades": _canon_importe(v.get("unidades")), "tipo_cambio": _canon_importe(v.get("tipo_cambio")),
                                  "diferencia": _canon_importe(v.get("diferencia"))} for v in p["valuaciones"]]
+    # F06A · cuota de depreciación (activo, mes e importe) y baja o venta de un activo: entran a la huella sólo si vienen.
+    if p.get("depreciaciones"):
+        forma["depreciaciones"] = [{"activo_id": d.get("activo_id"), "mes": _canon_texto(d.get("mes")),
+                                    "importe": _canon_importe(d.get("importe"))} for d in p["depreciaciones"]]
+    if p.get("baja_activo"):
+        b = p["baja_activo"]
+        forma["baja_activo"] = {"activo_id": b.get("activo_id"), "clase": _canon_texto(b.get("clase")),
+                                "precio": _canon_importe(b.get("precio")) or "0.00", "motivo": _canon_texto(b.get("motivo")) or ""}
     return forma
 
 
@@ -540,6 +548,8 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     aplicaciones = _validar_aplicaciones(p.get("aplicaciones") or [], lineas, devoluciones, fecha, p.get("revierte_a") is not None)
     valuaciones = _validar_valuaciones(p.get("valuaciones") or [], tipo, fecha, per, lineas, p.get("revierte_a") is not None)
     _exigir_sin_valuacion_posterior(lineas, fecha)
+    depreciaciones = _validar_depreciaciones(p.get("depreciaciones") or [], tipo, fecha, per, lineas, rol, p.get("revierte_a") is not None)
+    baja_activo = _validar_baja_activo(p.get("baja_activo"), tipo, fecha, lineas, cuentas, rol, p.get("revierte_a") is not None)
 
     # ── C11 · aplicación idéntica al renglón del layout confirmado vigente (RQ-29) y al original bancario (DEC-32) ──
     _validar_contra_layout(aplicaciones, lineas, rect, es_contrapartida=p.get("revierte_a") is not None)
@@ -583,6 +593,7 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     revierte = _validar_contrapartida(p.get("revierte_a"), lineas, rol, fecha)
     cartera_revertida = _cartera_de_la_contrapartida(revierte)
     valuaciones_revertidas = _valuaciones_de_la_contrapartida(revierte)
+    depreciaciones_revertidas, bajas_revertidas = _activos_de_la_contrapartida(revierte)
     if not str(p.get("concepto") or "").strip():
         raise Rechazo("C12", "Falta el concepto de la póliza.", "Describe la operación.")
 
@@ -638,6 +649,19 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
             if v.documento_id is not None:
                 c.execute("UPDATE documento_cartera SET insoluto = insoluto - %s WHERE id = %s", [v.diferencia, v.documento_id])
             c.execute("UPDATE valuacion SET revertida_por = %s WHERE id = %s", [poliza_id, v.id])
+        # F06A · la cuota del mes y la baja del activo nacen con su póliza; la contrapartida las marca revertidas (RQ-27).
+        for d in depreciaciones:
+            c.execute("INSERT INTO depreciacion (activo_id, mes, numero, importe, poliza_id) VALUES (%s, %s, %s, %s, %s)",
+                      [d["activo_id"], per, d["numero"], d["importe"], poliza_id])
+        if baja_activo is not None:
+            c.execute("INSERT INTO activo_baja (activo_id, clase, fecha, costo, depreciacion_acumulada, valor_libros, precio, resultado, motivo, "
+                      "poliza_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                      [baja_activo["activo_id"], baja_activo["clase"], fecha, baja_activo["costo"], baja_activo["acumulada"],
+                       baja_activo["valor_libros"], baja_activo["precio"], baja_activo["resultado"], baja_activo["motivo"], poliza_id])
+        for d in depreciaciones_revertidas:
+            c.execute("UPDATE depreciacion SET revertida_por = %s WHERE id = %s", [poliza_id, d.id])
+        for b in bajas_revertidas:
+            c.execute("UPDATE activo_baja SET revertida_por = %s WHERE id = %s", [poliza_id, b.id])
         if rect is not None:
             c.execute("UPDATE rectificacion SET estado = 'aprobada', aprobada_por = %s, aprobada_en = clock_timestamp(), motivo = %s, "
                       "huella = %s, poliza_ajuste_id = %s WHERE id = %s",
@@ -664,7 +688,15 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                                        "aplicaciones": [[a["folio"], str(a["importe"])] for a in aplicaciones],
                                        **({"valuaciones": [[v["referencia"], str(v["unidades"]), str(v["tipo_cambio"]), str(v["diferencia"])]
                                                            for v in valuaciones]} if valuaciones else {}),
-                                       **({"valuaciones_revertidas": [v.id for v in valuaciones_revertidas]} if valuaciones_revertidas else {})})
+                                       **({"valuaciones_revertidas": [v.id for v in valuaciones_revertidas]} if valuaciones_revertidas else {}),
+                                       **({"depreciaciones": [[d["clave"], per, d["numero"], str(d["importe"])] for d in depreciaciones]}
+                                          if depreciaciones else {}),
+                                       **({"baja_activo": [baja_activo["clave"], baja_activo["clase"], str(baja_activo["valor_libros"]),
+                                                           str(baja_activo["precio"]), str(baja_activo["resultado"])]}
+                                          if baja_activo is not None else {}),
+                                       **({"depreciaciones_revertidas": [d.id for d in depreciaciones_revertidas]}
+                                          if depreciaciones_revertidas else {}),
+                                       **({"bajas_revertidas": [b.id for b in bajas_revertidas]} if bajas_revertidas else {})})
     if rect is not None:
         registrar("RECTIFICA_APLICACION", {"rectificacion": rect.id, "mov": rect.mov_id, "layout_anterior": rect.layout_anterior,
                                            "layout_nuevo": rect.layout_nuevo, "clase": "reclasificacion", "poliza": folio,
@@ -1149,6 +1181,125 @@ def _valuaciones_de_la_contrapartida(original):
             raise Rechazo("C10", f"{d.folio} cambió después de su valuación: {original.folio} ya no se revierte.",
                           "La reversión de la valuación se registra el día 1, antes de liquidar la partida.")
     return vals
+
+
+# ── F06A · activos fijos: la cuota del mes y la baja nacen con su póliza ─────────────────────────────────
+def _validar_depreciaciones(crudas, tipo, fecha, per, lineas, rol, es_contrapartida):
+    """RQ-27 · una cuota por activo y mes. La propuesta trae el activo, el mes y el importe; aquí se comprueba contra el
+    plan de la ficha (línea recta; el último mes absorbe el residual de centavos) y contra las líneas de la póliza."""
+    if not crudas:
+        return []
+    from . import activos
+    if tipo != "diario" or es_contrapartida:
+        raise Rechazo("C10", "La cuota de depreciación va en una póliza de diario propia.", "Prepárala desde «Activos».")
+    if not puede(rol, "validar_depreciacion"):
+        raise Rechazo("C12", "La cuota de depreciación la valida el contador.", "Pide al contador que la valide desde «Activos».")
+    if len(crudas) != 1:
+        raise Rechazo("C10", "Cada cuota de depreciación es una póliza: una por activo y mes.", "Valida las cuotas una por una desde «Activos».")
+    if fecha != _ultimo_dia(fecha):
+        raise Rechazo("C04", f"La cuota de {nombre_periodo(per)} se fecha el último día del periodo ({_ultimo_dia(fecha):%d/%m}), "
+                             f"no el {fecha:%d/%m}.", "Corrige la fecha.")
+    d = crudas[0]
+    aid = d.get("activo_id")
+    a = Activo.objects.filter(pk=aid if str(aid).isdigit() else 0).first()
+    if a is None or a.estado != "confirmado":
+        raise Rechazo("C10", "El activo de la cuota no existe o su ficha está anulada.", "Regenera la propuesta desde «Activos».")
+    if str(d.get("mes") or "") != per:
+        raise Rechazo("C04", f"La cuota es de {d.get('mes')}, pero la póliza se fecha en {nombre_periodo(per)}.", "Regenera la propuesta.")
+    repetida = Depreciacion.objects.filter(activo=a, mes=per, revertida_por__isnull=True).select_related("poliza").first()
+    if repetida is not None:
+        raise Rechazo("C05", f"{a.clave} ya tiene la cuota de {nombre_periodo(per)}: {repetida.poliza.folio}.",
+                      "La cuota es única por activo y mes (RQ-27): repetirla no genera otra póliza.")
+    baja = ActivoBaja.objects.filter(activo=a, revertida_por__isnull=True).first()
+    if baja is not None:
+        raise Rechazo("C10", f"{a.clave} se dio de baja el {baja.fecha:%d/%m/%Y}: ya no se deprecia.", "Revisa la ficha del activo.")
+    cuota = activos.cuota_de(a, per)
+    importe = _importe(d.get("importe"), "el importe de la cuota", codigo="C10")
+    if cuota is None:
+        raise Rechazo("C10", f"A {a.clave} no le corresponde cuota en {nombre_periodo(per)}.", "Revisa la tabla de depreciación de la ficha.")
+    if importe != cuota.importe:
+        raise Rechazo("C10", f"La cuota {cuota.numero} de {cuota.total} de {a.clave} es {fm(cuota.importe)}, no {fm(importe)}.",
+                      "Regenera la propuesta: la ficha o una mejora cambiaron.")
+    esperado = sorted([(a.cuenta_gasto_id, importe, CERO), (a.cuenta_depreciacion_id, CERO, importe)])
+    if sorted((l["cuenta"], l["debe"], l["haber"]) for l in lineas) != esperado:
+        raise Rechazo("C10", f"La cuota de {a.clave} carga {fm(importe)} a {a.cuenta_gasto_id} y lo abona a {a.cuenta_depreciacion_id}; "
+                             "la póliza trae otra cosa.", "Regenera la propuesta desde «Activos».")
+    return [dict(activo_id=a.id, clave=a.clave, numero=cuota.numero, importe=importe)]
+
+
+def _validar_baja_activo(cruda, tipo, fecha, lineas, cuentas, rol, es_contrapartida):
+    """Baja o venta: sale el costo y la depreciación acumulada; el resultado es precio − valor en libros (M26). No mueve
+    efectivo: la venta queda por cobrar en una cuenta de inversión y el cobro se identifica después en Bancos."""
+    if not cruda:
+        return None
+    from . import activos
+    if tipo != "diario" or es_contrapartida:
+        raise Rechazo("C10", "La baja de un activo va en una póliza de diario propia.", "Prepárala desde la ficha del activo.")
+    if not puede(rol, "validar_depreciacion"):
+        raise Rechazo("C12", "La baja o venta de un activo la valida el contador.", "Pide al contador que la valide desde la ficha.")
+    aid = cruda.get("activo_id")
+    a = Activo.objects.filter(pk=aid if str(aid).isdigit() else 0).first()
+    if a is None or a.estado != "confirmado":
+        raise Rechazo("C10", "El activo de la baja no existe o su ficha está anulada.", "Regenera la propuesta desde «Activos».")
+    clase, motivo = str(cruda.get("clase") or ""), str(cruda.get("motivo") or "").strip()
+    if clase not in ("baja", "venta") or not motivo:
+        raise Rechazo("C10", "La baja indica si es baja o venta y su motivo.", "Completa la baja en la ficha del activo.")
+    previa = ActivoBaja.objects.filter(activo=a, revertida_por__isnull=True).select_related("poliza").first()
+    if previa is not None:
+        raise Rechazo("C05", f"{a.clave} ya se dio de baja: {previa.poliza.folio}.", "Abre esa póliza; un activo se da de baja una vez.")
+    if fecha < a.fecha_uso:
+        raise Rechazo("C04", f"{a.clave} empezó a usarse el {a.fecha_uso:%d/%m/%Y}: la baja no puede ser anterior.", "Corrige la fecha.")
+    posterior = Depreciacion.objects.filter(activo=a, revertida_por__isnull=True, mes__gt=fecha.strftime("%Y-%m")).order_by("-mes").first()
+    if posterior is not None:
+        raise Rechazo("C10", f"{a.clave} tiene cuotas publicadas después de {nombre_periodo(fecha.strftime('%Y-%m'))} "
+                             f"(hasta {nombre_periodo(posterior.mes)}).", "Revierte esas cuotas o corrige la fecha de la baja.")
+    precio = _importe(cruda.get("precio") or "0", "el precio de venta", codigo="C10") if clase == "venta" else CERO
+    if clase == "venta" and precio <= 0:
+        raise Rechazo("C10", "Una venta lleva precio (sin IVA) mayor que cero.", "Captura el precio o registra una baja sin venta.")
+    costo, acumulada = activos.costo_y_acumulada(a, fecha)
+    libros = costo - acumulada
+    resultado = precio - libros
+    for l in lineas:
+        if cuentas[l["cuenta"]].clase_flujo == "efectivo":
+            raise Rechazo("C10", "La baja de un activo no mueve efectivo: la venta queda por cobrar y el cobro se identifica en Bancos.",
+                          "Usa una cuenta por cobrar de inversión; el depósito se aplica contra ella.")
+
+    def neto(cuenta):
+        return sum((l["debe"] - l["haber"] for l in lineas if l["cuenta"] == cuenta), CERO)
+    if neto(a.cuenta_id) != -costo or neto(a.cuenta_depreciacion_id) != acumulada:
+        raise Rechazo("C10", f"La baja de {a.clave} saca su costo ({fm(costo)}) y su depreciación acumulada ({fm(acumulada)}); "
+                             "la póliza trae otra cosa.", "Regenera la propuesta: se publicó una cuota o una mejora.")
+    en_resultados = -sum((l["debe"] - l["haber"] for l in lineas if cuentas[l["cuenta"]].tipo == "resultados"), CERO)
+    if en_resultados != resultado:
+        raise Rechazo("C10", f"El resultado de la {clase} de {a.clave} es precio {fm(precio)} − valor en libros {fm(libros)} = {fm(resultado)}; "
+                             f"la póliza lleva {fm(en_resultados)} a resultados.", "Regenera la propuesta desde la ficha.")
+    if clase == "venta":
+        por_cobrar = sum((l["debe"] - l["haber"] for l in lineas if cuentas[l["cuenta"]].clase_flujo == "inversion"
+                          and l["cuenta"] not in (a.cuenta_id, a.cuenta_depreciacion_id) and cuentas[l["cuenta"]].tipo == "activo"), CERO)
+        if por_cobrar < precio:
+            raise Rechazo("C10", f"La venta de {a.clave} deja por cobrar al menos su precio ({fm(precio)}) en una cuenta de activo con clase "
+                                 "de flujo «inversión».", "Elige la cuenta por cobrar de la venta de activos (clase inversión).")
+    return dict(activo_id=a.id, clave=a.clave, clase=clase, costo=costo, acumulada=acumulada, valor_libros=libros, precio=precio,
+                resultado=resultado, motivo=motivo)
+
+
+def _activos_de_la_contrapartida(original):
+    """La contrapartida de una cuota la deja pendiente otra vez; la de una baja devuelve el activo al uso."""
+    if original is None:
+        return [], []
+    deps = list(Depreciacion.objects.select_for_update(of=("self",)).filter(poliza=original, revertida_por__isnull=True).select_related("activo"))
+    for d in deps:
+        baja = ActivoBaja.objects.filter(activo=d.activo, revertida_por__isnull=True).select_related("poliza").first()
+        if baja is not None:
+            raise Rechazo("C10", f"{d.activo.clave} ya se dio de baja ({baja.poliza.folio}) con esta cuota en su depreciación acumulada: "
+                                 f"{original.folio} ya no se revierte sola.", "Revierte primero la baja del activo.")
+    bajas = list(ActivoBaja.objects.select_for_update().filter(poliza=original, revertida_por__isnull=True))
+    ficha = (Activo.objects.filter(poliza=original, estado="confirmado").first()
+             or Activo.objects.filter(mejoras__poliza=original, estado="confirmado").first())
+    if ficha is not None:
+        raise Rechazo("C10", f"{original.folio} es la compra de la ficha {ficha.clave}: no se revierte con la ficha confirmada.",
+                      "Revierte sus cuotas y anula la ficha en «Activos»; después revierte la compra.")
+    return deps, bajas
 
 
 # ── C11 ─────────────────────────────────────────────────────────────────────────────────────────────────

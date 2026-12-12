@@ -12,6 +12,7 @@ Dos avisos que el contador debe leer antes de usarla con un cliente real:
 _SITUACION = [
     ("EFECTIVO", "Efectivo y equivalentes de efectivo"),
     ("CLIENTES", "Cuentas por cobrar a clientes"),
+    ("OTRAS_CUENTAS_POR_COBRAR", "Otras cuentas por cobrar"),      # F06A · p. ej. la venta de un activo fijo por cobrar
     ("IMPUESTOS_POR_RECUPERAR", "Impuestos por recuperar"),
     ("INVENTARIOS", "Inventarios"),
     ("PAGOS_ANTICIPADOS", "Pagos anticipados"),

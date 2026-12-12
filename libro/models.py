@@ -1405,3 +1405,109 @@ class EmisionEstado(models.Model):
         managed = False
         db_table = "emision_estado"
         ordering = ["periodo", "-version"]
+
+
+# ════════════════════════════════════════════════════════════════════ F06A · Activos fijos (M26)
+class Activo(models.Model):
+    """Ficha que confirma el contador: costo, vida, fecha de inicio de uso y tasa fiscal. No se edita: se anula con motivo."""
+    clave = models.TextField(unique=True)
+    descripcion = models.TextField()
+    categoria = models.TextField()
+    cuenta = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta", related_name="+")
+    cuenta_depreciacion = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta_depreciacion", related_name="+")
+    cuenta_gasto = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta_gasto", related_name="+")
+    sucursal = models.TextField(null=True)
+    poliza = models.ForeignKey(Poliza, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    renglon = models.SmallIntegerField(null=True)
+    evidencia = models.TextField(default="")
+    fecha_adquisicion = models.DateField()
+    fecha_uso = models.DateField()
+    costo = models.DecimalField(max_digits=18, decimal_places=2)
+    valor_residual = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    vida_meses = models.IntegerField()
+    primer_mes = models.CharField(max_length=7)
+    meses_previos = models.IntegerField(default=0)
+    depreciacion_previa = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    tasa_fiscal = models.DecimalField(max_digits=6, decimal_places=2)
+    moi_deducible = models.DecimalField(max_digits=18, decimal_places=2)
+    fuente_fiscal = models.TextField()
+    estado = models.TextField(default="confirmado")
+    motivo_anulacion = models.TextField(default="")
+    confirmado_por = models.TextField()
+    confirmado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "activo"
+        ordering = ["id"]
+
+
+class ActivoMejora(models.Model):
+    """Mejora capitalizable: aumenta el costo desde un mes y lo pendiente se reparte en los meses que restan."""
+    activo = models.ForeignKey(Activo, on_delete=models.DO_NOTHING, related_name="mejoras")
+    fecha = models.DateField()
+    importe = models.DecimalField(max_digits=18, decimal_places=2)
+    desde_mes = models.CharField(max_length=7)
+    meses_adicionales = models.IntegerField(default=0)
+    poliza = models.ForeignKey(Poliza, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    renglon = models.SmallIntegerField(null=True)
+    evidencia = models.TextField(default="")
+    registrada_por = models.TextField()
+    registrada_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "activo_mejora"
+        ordering = ["id"]
+
+
+class Depreciacion(models.Model):
+    """Sólo lectura desde el ORM: la escribe contabilizar() con la póliza de la cuota. Única por activo y mes (RQ-27)."""
+    activo = models.ForeignKey(Activo, on_delete=models.DO_NOTHING, related_name="cuotas")
+    mes = models.CharField(max_length=7)
+    numero = models.IntegerField()
+    importe = models.DecimalField(max_digits=18, decimal_places=2)
+    poliza = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, related_name="depreciaciones")
+    revertida_por = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, null=True, db_column="revertida_por", related_name="+")
+
+    class Meta:
+        managed = False
+        db_table = "depreciacion"
+        ordering = ["mes", "id"]
+
+
+class ActivoBaja(models.Model):
+    """Sólo lectura desde el ORM: la escribe contabilizar() con la póliza de la baja o venta."""
+    activo = models.ForeignKey(Activo, on_delete=models.DO_NOTHING, related_name="bajas")
+    clase = models.TextField()
+    fecha = models.DateField()
+    costo = models.DecimalField(max_digits=18, decimal_places=2)
+    depreciacion_acumulada = models.DecimalField(max_digits=18, decimal_places=2)
+    valor_libros = models.DecimalField(max_digits=18, decimal_places=2)
+    precio = models.DecimalField(max_digits=18, decimal_places=2)
+    resultado = models.DecimalField(max_digits=18, decimal_places=2)
+    motivo = models.TextField()
+    poliza = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, related_name="bajas_de_activo")
+    revertida_por = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, null=True, db_column="revertida_por", related_name="+")
+
+    class Meta:
+        managed = False
+        db_table = "activo_baja"
+        ordering = ["id"]
+
+
+class DeclaracionActivos(models.Model):
+    """HZ-19 · Declaración del contador para cerrar sin activos (o con conciliación externa). Se retira con motivo."""
+    periodo = models.CharField(max_length=7)
+    clase = models.TextField()
+    texto = models.TextField()
+    declarada_por = models.TextField()
+    declarada_en = models.DateTimeField()
+    retirada_por = models.TextField(null=True)
+    retirada_en = models.DateTimeField(null=True)
+    motivo_retiro = models.TextField(default="")
+
+    class Meta:
+        managed = False
+        db_table = "declaracion_activos"
+        ordering = ["periodo", "id"]

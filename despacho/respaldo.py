@@ -47,7 +47,9 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           "filtro_guardado", "dimension", "documento_sucursal", "regla_reparto", "regla_reparto_parte", "asignacion_dimension",
           "asignacion_dimension_parte", "responsable_dimension", "medicion_recorrido",
           # F06 · emisiones de estados financieros
-          "emision_estado"]
+          "emision_estado",
+          # F06A · activos fijos
+          "activo", "activo_mejora", "depreciacion", "activo_baja", "declaracion_activos"]
 
 
 class RespaldoInvalido(Exception):
