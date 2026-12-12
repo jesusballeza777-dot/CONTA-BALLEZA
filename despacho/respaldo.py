@@ -54,7 +54,9 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           "cierre", "pendiente_cierre", "efecto_externo", "reapertura", "poliza_periodo_anterior", "documento_tardio", "informe_diario",
           "hallazgo_resolucion", "paquete", "entrega", "evaluacion", "agente_estado", "propuesta_ia", "ia_consulta",
           # F09 · papeles fiscales
-          "parametro_fiscal", "papel_fiscal", "acuse_fiscal", "resolucion_fiscal"]
+          "parametro_fiscal", "papel_fiscal", "acuse_fiscal", "resolucion_fiscal",
+          # F10 · archivos para el SAT y sus acuses
+          "envio_sat", "acuse_envio"]
 
 
 class RespaldoInvalido(Exception):

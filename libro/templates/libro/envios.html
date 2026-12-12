@@ -1,0 +1,44 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Archivos para el SAT{% endblock %}{% block m_env %}on{% endblock %}{% block contenido %}
+<div class="kick">M14 · DIOT y contabilidad electrónica · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>Archivos para el SAT de {{ periodo_nombre }}</h1>
+<p class="small" id="nada_se_presenta"><b>Nada se presenta desde la aplicación.</b> Aquí se arma cada archivo del libro cerrado, se valida contra su esquema y se cuadra contra su origen. Una persona lo descarga y lo presenta en el portal del SAT con su propia e.firma; después se registra el acuse. El archivo sale sin sello: el sistema no guarda la e.firma ni contraseñas del SAT (DEC-03). <a href="{% url 'libro:fiscal' empresa.rfc ctx.periodo %}">Papeles fiscales</a> · <a href="{% url 'libro:cierre' empresa.rfc ctx.periodo %}">Lista de cierre</a></p>
+{% if retenida %}<div class="box warn" id="salida_retenida"><b>La contabilidad electrónica sale del libro cerrado.</b> {{ retenida }}</div>{% endif %}
+
+<div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(430px,1fr))" id="mensuales">
+{% for x in mensuales %}<div class="box {% if x.envio and x.al_dia %}ok{% elif x.hoy.detienen or x.hoy.errores or not x.hoy.cuadra %}warn{% endif %}" id="envio_{{ x.clase }}">
+<b>{{ x.nombre }}</b> <span class="st {% if x.envio and x.al_dia %}ok{% elif x.envio %}blq{% else %}rev{% endif %}" id="estado_{{ x.clase }}">{{ x.marca }}</span>
+<div class="small mono" style="margin:4px 0" id="archivo_{{ x.clase }}">{{ x.hoy.nombre_archivo|default:"—" }}{% if x.hoy.tipo_envio == "C" %} · <b id="complementaria">complementaria</b>, modificada el {{ x.hoy.fecha_modificacion|date:"d/m/Y" }}{% elif x.hoy.tipo_envio == "N" %} · normal{% endif %}</div>
+{% if x.hoy.detienen %}<div class="small" id="detiene_{{ x.clase }}"><span class="st blq">no se genera</span> {{ x.hoy.detienen.0 }}{% if x.hoy.detienen|length > 1 %} (+{{ x.hoy.detienen|length|add:"-1" }} más){% endif %}</div>
+{% else %}
+<div class="small" id="esquema_{{ x.clase }}">{% if x.hoy.errores %}<span class="st blq">✗ esquema</span> {{ x.hoy.errores.0 }}{% else %}<span class="st ok">✓ {% if x.clase == "diot" %}54 campos{% else %}XSD{% endif %}</span> {{ x.hoy.esquema }} <span class="mono" title="{{ x.hoy.esquema_hash }}">{{ x.hoy.esquema_hash|slice:":12" }}…</span>{% endif %}</div>
+<table style="margin-top:4px" id="cuadre_{{ x.clase }}">{% for c in x.hoy.cuadre %}<tr><td class="small">{{ c.texto }}{% if c.detalle %} · <span class="mono">{{ c.detalle }}</span>{% endif %}</td><td class="r mono small">{{ c.xml }}</td><td class="r mono small">{{ c.libro }}</td><td>{% if c.cuadra %}<span class="st ok">✓</span>{% else %}<span class="st blq">✗</span>{% endif %}</td></tr>{% endfor %}</table>
+{% endif %}
+{% if x.clase == "diot" %}<div style="margin-top:6px"><a href="{% url 'libro:envios_diot' empresa.rfc ctx.periodo %}" id="abrir_diot">Abrir la hoja de la DIOT</a></div>{% endif %}
+{% if puede_generar and x.hoy.lista and not x.al_dia %}<form method="post" action="{% url 'libro:envios_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px" id="generar_{{ x.clase }}">{% csrf_token %}<input type="hidden" name="clase" value="{{ x.clase }}">
+{% if x.envio %}<input type="text" name="motivo" required minlength="5" placeholder="Por qué se genera una versión nueva" size="30" aria-label="Motivo"> {% endif %}<button class="p" name="accion" value="generar">Generar{% if x.envio %} versión {{ x.envio.version|add:1 }}{% endif %}</button></form>
+{% elif x.envio and x.al_dia %}<div class="small" style="margin-top:6px">El archivo vigente es el de hoy.</div>
+{% elif not puede_generar and x.hoy.lista %}<div class="small" style="margin-top:6px">Lo genera el contador o el fiscalista.</div>{% endif %}
+</div>{% endfor %}
+</div>
+
+<h2 id="generados">Archivos generados</h2>
+{% for x in mensuales %}{% if x.versiones %}{% include "libro/_envios_versiones.html" with versiones=x.versiones titulo=x.nombre %}{% endif %}{% endfor %}
+{% if not mensuales.0.versiones and not mensuales.1.versiones and not mensuales.2.versiones %}<p class="small" id="sin_generados">Sin archivos generados para {{ periodo_nombre }}: nada consta como enviado. «Generado» no es «presentado».</p>{% endif %}
+
+<h2 id="requerimiento">A requerimiento de la autoridad</h2>
+<p class="small">Las pólizas del periodo y los auxiliares de cuentas y de folios sólo se entregan cuando la autoridad los pide (acto de fiscalización, compulsa, devolución o compensación). Se generan con el número de orden o de trámite de la solicitud.</p>
+{% if puede_generar %}{% if cierre and not retenida %}<form method="post" action="{% url 'libro:envios_accion' empresa.rfc ctx.periodo %}" class="inline" id="form_requerimiento">{% csrf_token %}
+<select name="clase" required aria-label="Archivo">{% for k, v in clases_requerimiento %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+<select name="tipo" required aria-label="Tipo de solicitud">{% for k, v in solicitudes.items %}<option value="{{ k }}">{{ k }} · {{ v }}</option>{% endfor %}</select>
+<input type="text" name="numero" required placeholder="Número de orden o de trámite" size="24" aria-label="Número de orden o de trámite">
+<input type="text" name="motivo" placeholder="Motivo, si sustituye a uno anterior" size="28" aria-label="Motivo">
+<button name="accion" value="generar">Generar</button></form>
+{% else %}<p class="small" id="requerimiento_espera_cierre">Se generan cuando {{ periodo_nombre }} tenga su cierre liberado.</p>{% endif %}{% endif %}
+{% if a_requerimiento %}{% include "libro/_envios_versiones.html" with versiones=a_requerimiento titulo="A requerimiento" %}{% else %}<p class="small" id="sin_requerimientos">Sin archivos a requerimiento en {{ periodo_nombre }}.</p>{% endif %}
+
+<h2 id="esquemas">Esquemas con que se valida</h2>
+<p class="small" id="cotejo"><b>{{ manifiesto.esquema }}.</b> {{ manifiesto.origen }} {{ manifiesto.advertencia }} Copia obtenida el {{ manifiesto.obtenido_el|fecha_iso }}.</p>
+<table id="t_esquemas"><thead><tr><th>Archivo y dirección oficial para cotejar</th><th>Huella (SHA-256)</th><th></th></tr></thead>
+{% for a in esquemas %}<tr><td class="mono small" style="word-break:break-all">{{ a.archivo }}<br>{{ a.url_oficial }}</td><td class="mono small" style="word-break:break-all">{{ a.sha256 }}</td><td style="white-space:nowrap">{% if a.integro %}<span class="st ok">✓ íntegro</span>{% else %}<span class="st blq">✗ alterado</span>{% endif %}</td></tr>{% endfor %}
+<tr><td class="small">{{ layout_diot }}<br>Instructivo de la DIOT en el portal del SAT</td><td class="mono small" style="word-break:break-all">{{ huella_diot }}</td><td style="white-space:nowrap"><span class="st rev">por cotejar</span></td></tr></table>
+{% endblock %}

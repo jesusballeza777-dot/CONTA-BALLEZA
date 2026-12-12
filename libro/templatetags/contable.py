@@ -112,3 +112,10 @@ def decimal_corto(v):
         return format(Decimal(str(v)).normalize(), "f")
     except Exception:
         return ""
+
+
+@register.filter
+def envio_nombre(clase):
+    """Clave de un archivo para el SAT → su nombre (F10)."""
+    from libro.envios import CLASES
+    return CLASES.get(clase, clase)

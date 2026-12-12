@@ -19,8 +19,9 @@
 | F07 · Cierre, vista madre, reapertura y expediente | ✅ Terminada (12/12/2026) | `make test`: 539 pruebas en verde (500 anteriores + 39 nuevas) · `make demo-f07`: 65 de 65 comprobaciones · las once demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 |
 | F08 · Agentes de IA en modo observación | ✅ Terminada (12/12/2026) · **proveedor real sin probar contra la API** | `make test`: 570 pruebas en verde (539 anteriores + 31 nuevas) · `make demo-f08`: 46 de 46 comprobaciones · las doce demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 |
 | F09 · Papeles fiscales | ✅ Terminada (12/12/2026) | `make test`: 585 pruebas en verde (570 anteriores + 15 nuevas) · `make demo-f09`: 51 de 51 comprobaciones · las trece demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 |
-| F10 | ⏳ Siguiente | — |
-| F11 … F12 | Pendientes | — |
+| F10 · DIOT y contabilidad electrónica | ✅ Terminada (12/12/2026) · **esquemas y formato por cotejar contra la versión oficial** | `make test`: 596 pruebas en verde (585 anteriores + 11 nuevas) · `make demo-f10`: 48 de 48 comprobaciones · las catorce demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · El portal del SAT no es alcanzable desde el entorno de construcción: los XSD del Anexo 24 son copias de un paquete público, guardadas con su huella; el fiscalista las coteja contra la versión oficial |
+| F11 | ⏳ Siguiente | — |
+| F12 | Pendiente | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -1442,3 +1443,93 @@ por documento; guarda «ninguna tasa vive en el código».
   los XSD oficiales, más el registro de acuses. El papel de IVA (`fiscal.papel_iva`) ya trae los renglones del IVA acreditable
   pagado por documento y tercero: de ahí sale el universo de la DIOT (V-09). La balanza congelada del cierre (`cierre` vN) es la
   fuente del XML (V-08); una balanza reabierta produce complementaria. `acuse_fiscal` ya guarda acuses por papel.
+
+## F10 · Qué quedó construido
+- **F10.1 · Esquemas oficiales guardados con su huella (A25)** — `libro/esquemas_sat/ContabilidadE/1_3/` trae los seis XSD del
+  Anexo 24 versión 1.3 (catálogo de cuentas, balanza de comprobación, pólizas del periodo, auxiliar de cuentas, auxiliar de folios
+  y sus catálogos) y `MANIFIESTO.json` con el SHA-256 de cada uno, su dirección oficial, de dónde se obtuvo la copia y cuándo.
+  `electronica.validar()` valida con `lxml` sin red ni entidades externas y **se niega** si un XSD ya no tiene la huella del
+  manifiesto. La pantalla «SAT» muestra la tabla de huellas para que el fiscalista las coteje contra la versión oficial.
+- **F10.2 · Contabilidad electrónica (N-09 · M14)** — `libro/electronica.py` arma los cinco XML: **catálogo** (todas las cuentas
+  con código agrupador, nivel, naturaleza y cuenta de la que dependen), **balanza** (desde la **balanza congelada del cierre
+  vigente**: cuentas de detalle y sus cuentas de mayor, saldos con el signo de su naturaleza), **pólizas del periodo** (cada
+  póliza con sus transacciones y los UUID de sus comprobantes), **auxiliar de cuentas** y **auxiliar de folios**. Los tres
+  últimos son «a requerimiento»: llevan tipo de solicitud y número de orden o de trámite con la forma que exige el esquema. Los
+  archivos salen **sin sello ni certificado** (DEC-03) y con el nombre del Anexo (`RFC` + `AAAAMM` + `CT`/`BN`/`BC`/`PL`/`XC`/`XF`).
+- **F10.3 · XML = balanza (V-08)** — `electronica.cuadre_balanza()` vuelve a leer el XML **ya escrito** y lo compara con la
+  balanza congelada: cargos, abonos, cargos = abonos, saldos deudores = acreedores, mayor = Σ detalle, cada cuenta de detalle
+  con sus cuatro importes y toda cuenta en el catálogo. Sin cierre liberado no hay balanza XML («fuente: libro cerrado»). Un XML
+  que pasa el XSD pero no cuadra **no se genera** (`ENV-CUADRE`) y queda `ENVIO_DETENIDO` en la bitácora.
+- **F10.4 · Balanza reabierta → complementaria** — Si ya salió del despacho una balanza del periodo (hay acuse, o un efecto
+  externo «balanza enviada» capturado a mano), la que se genere después de reabrir y volver a cerrar sale con `TipoEnvio="C"`,
+  `FechaModBal` y nombre `…BC.xml`, pide motivo y deja la anterior como «sustituido», íntegra y **con su acuse**.
+- **F10.5 · DIOT de 54 campos (N-10 · M14 · V-09)** — `libro/diot.py`. Sale del **papel de IVA revisado** (`fiscal.vigente("iva")`):
+  un renglón por tercero y tipo de operación; valor de los actos (12), devoluciones (13), IVA acreditable (22), IVA no
+  acreditable por no cumplir requisitos (37: lo que la política firmada difiere, DEC-11), IVA retenido (48), exentos (50), tasa
+  0 % (51), no objeto (52). Importes en pesos sin centavos; el cuadre es al centavo y la diferencia por redondeo se muestra.
+  **Universo idéntico al papel**: Σ IVA de la DIOT = IVA pagado del papel, Σ acreditable = acreditable del papel, renglones
+  informados = renglones del papel. Si el papel no está revisado, si el papel de hoy ya no es el revisado o si algo no cuadra,
+  **no se genera**. El **tipo de tercero y de operación se capturan una vez en el tercero** (M03, SQL `0018`) y se reutilizan.
+  Los renglones sin tercero (tarjeta, caja chica, comisiones) y los comprobantes sin impuestos desglosados los decide el
+  fiscalista con motivo (`diot.resolver`, guardado en `resolucion_fiscal`).
+- **F10.6 · Generar, descargar y acuse (`libro/envios.py`)** — `preparar()` muestra el archivo de hoy sin guardar nada;
+  `generar()` lo congela en `envio_sat` con su huella, la del esquema, su origen (versión del cierre y huella de la balanza, o
+  versión y huella del papel) y su cuadre; repetir no crea otra versión y una versión nueva pide motivo. `descargar()` entrega
+  byte por byte lo generado y lo registra. `registrar_acuse()` deja constancia de lo que **una persona presentó fuera**: folio,
+  fecha, quién, y el PDF como original; el archivo pasa a «Presentado» y nace el efecto externo DEC-40 («balanza enviada» o
+  «declaración presentada»), de modo que reabrir pide la firma del socio. «Generado» no es «presentado».
+- **Barreras de la base (SQL `0018_envios.sql`)** — `envio_sat` no se borra, su contenido no se edita, nace «generado» con la
+  huella de su contenido, sólo hay una versión vigente por archivo, «presentado» exige acuse y la complementaria exige fecha;
+  `acuse_envio` sólo se agrega. Ambas tablas van en el respaldo del RFC.
+- **Pantallas** — menú «SAT»: `/e/<RFC>/<AAAA-MM>/envios/` (tres archivos mensuales con estado, lo que los detiene, esquema,
+  cuadre, versiones, descarga y acuse; archivos a requerimiento; tabla de esquemas) y `/envios/diot/` (cuadre con el papel,
+  faltantes con su decisión, renglones por tercero, los 54 campos). Permisos nuevos: `generar_envio` y
+  `clasificar_tercero_diot` (contador, fiscalista), `descargar_envio` (contador, fiscalista, socio). El auxiliar sólo consulta.
+- **Nada se presenta desde la aplicación** y ningún módulo de envíos llama a `contabilizar()` ni abre conexiones de red (una
+  prueba lo vigila).
+
+## F10 · Resultados de aceptación
+| Prueba obligatoria | Esperado | Obtenido |
+|---|---|---|
+| XSD en verde | los archivos validan contra el Anexo 24 vigente | catálogo, balanza, pólizas, auxiliar de cuentas y auxiliar de folios validan contra los XSD 1.3 guardados; un agrupador, una naturaleza o un RFC inválidos no pasan |
+| XML = balanza (V-08) | el XML dice lo que la balanza | DIC-V4: cargos 179,077.04 = abonos 179,077.04; saldos finales 134,180.00; las 31 cuentas con movimiento, una por una; alterado en un centavo → no se genera |
+| DIOT = papel de IVA (V-09) | universo idéntico al papel | DIC-V4: **1,591.45** = 160.00 (Ferretería Lincoln) + 328.00 (proveedor global) + 1,103.45 (Refacciones Ind. Guadalupe, diferido); acreditable 488.00 = 488.00; 7 renglones = 7; un renglón fuera → no se genera |
+| Balanza reabierta → complementaria | complementaria con fecha de modificación | tras acuse, reapertura con dos firmas, F-9001 y cierre v2: `TipoEnvio="C"`, `FechaModBal`, `…BC.xml`; la v1 queda «sustituido» con su acuse |
+| Cifras anteriores | sin cambio | las catorce demostraciones anteriores con sus mismas cuentas; cierre de DIC-V4 11,650.00 · 4,760.00 |
+
+## F10 · Pruebas nuevas (11)
+`libro/tests/test_envios.py`: XSD en verde de los cinco documentos (nombres, atributos, sin sello, XML alterados, solicitud a
+requerimiento); huellas del manifiesto y esquema alterado que se niega; V-08 (sin cierre no se genera, cuenta por cuenta, XML
+alterado → `ENV-CUADRE`, idempotencia, pólizas y auxiliares = balanza, permisos, aislamiento); balanza reabierta →
+complementaria (acuse, efecto externo, dos firmas, F-9001, v2 «C», v1 sustituida con acuse, barreras de la base, tablas en el
+respaldo); V-09 con 1,591.45 (papel sin revisar, tipo de tercero una vez, decisión del fiscalista, tres renglones de 54 campos,
+acuse → «declaración presentada»); DIOT ≠ papel → no se genera y «el libro cambió»; IVA retenido, exentos, tasa 0 % y no objeto
+con base proporcional del comprobante (MX-01); formato de 54 campos en cinco secciones; recorrido en pantalla del fiscalista,
+contador y auxiliar (descarga con huella, acuse con PDF); guardas «nada se presenta ni se contabiliza» y «ninguna tasa en el código».
+
+## F10 · Lo que quedó fuera y por qué
+- **Los XSD no se bajaron del SAT.** `www.sat.gob.mx` no es alcanzable desde el entorno donde se construyó. Las copias vienen
+  del paquete público `satcfdi` 26.12.1 (PyPI, licencia MIT), que las redistribuye; se guardaron como dato, con su huella. **El
+  fiscalista debe cotejar cada huella contra el archivo oficial** (la pantalla da la dirección) antes de usar los archivos, y
+  otra vez al publicarse la RMF 2027 (la ficha lo pide).
+- **El formato de 54 campos de la DIOT** se tomó de la misma referencia pública, no del instructivo del SAT: queda «por
+  cotejar». Se llenan los campos que el sistema conoce; **no se modelan** región fronteriza, importaciones, IVA de actos
+  mixtos ni proporción de acreditamiento. El **país y la nacionalidad del proveedor extranjero** (campos 4 a 6) salen del
+  tercero sin validar contra el catálogo de países.
+- **Sello, e.firma, envío y consulta al SAT:** fuera de alcance (regla 10 · DEC-03). El archivo sale sin sello; lo firma y lo
+  presenta una persona en el portal y después se captura su acuse. No se lee el acuse (PDF/XML): se guarda como original.
+- **Nodos de cheque, transferencia y otro método de pago** en las pólizas XML: son opcionales en el esquema y piden el catálogo
+  de bancos del SAT por cuenta bancaria, que el sistema no tiene. Se informan los comprobantes (UUID) de cada póliza.
+- **Balanza del mes 13** (cierre del ejercicio) y **catálogo sólo cuando cambia:** el catálogo se puede generar cualquier mes;
+  no se vigila si cambió desde el último enviado.
+- **«DIOT sin operaciones»:** se presenta en el portal; aquí no se genera un archivo vacío.
+- **Papeles revisados antes de F10:** el papel de IVA ahora guarda el detalle de lo diferido; un papel congelado antes de esta
+  fase tiene otra huella y pide revisarse de nuevo para generar su DIOT.
+- **Pendiente desde F05:** la medición con personas de «≤ 4 clics y 60 s» (sólo existe el instrumento).
+
+## Notas para F11
+- F11 son el catálogo de reportes de §10.4 (con IVA: cartera y flujo; sin IVA: ventas, margen, concentración), el generador
+  declarativo (máximo 24 columnas, sin SQL libre), la exportación a Excel y PDF con RFC, filtros y versión, y la nota ejecutiva
+  del paquete (la redacta AG-08 si está activo; la aprueba el contador). `expediente.py` ya lleva el paquete del dueño y
+  `filtros.py` los filtros guardables. Cifras de aceptación: GEN-VOL, concentración C-07 11.6 %, C-02 9.4 %, C-01 9.2 %.
+

@@ -449,12 +449,12 @@ def papel_iva(periodo):
                                        f"periodo sin REP{f'; debe existir a más tardar el {limite:%d/%m/%Y}' if limite else ''}. El IVA ya se causó al "
                                        "cobro (art. 1-B LIVA).", False, importe=proporcion(r["sin_rep"]), liga="cartera"))
         else:
-            sin_rep_cxp[d.folio] = (proporcion(r["sin_rep"]), d.tercero.nombre)
+            sin_rep_cxp[d.folio] = (proporcion(r["sin_rep"]), d.tercero.nombre, d.id)
     sin_rep = sum((v[0] for v in sin_rep_cxp.values()), CERO)
     diferido = CERO
     if sin_rep_cxp:
         politica = valor("iva.ppd_sin_rep_acredita", fin)
-        lista = ", ".join(f"{folio} ({fm(iva)})" for folio, (iva, _) in sorted(sin_rep_cxp.items()))
+        lista = ", ".join(f"{folio} ({fm(iva)})" for folio, (iva, *_) in sorted(sin_rep_cxp.items()))
         if politica is None:
             _usa("iva.ppd_sin_rep_acredita", fin, usados, faltantes,
                  para=f"Decisión 3 pendiente: {fm(sin_rep)} de IVA pagado a plazo sin REP recibido — {lista}.")
@@ -519,7 +519,9 @@ def papel_iva(periodo):
                   cobrado=_s(cobrado), pagado=_s(pagado), a_cargo=_s(neto), no_cobrado=_s(no_cobrado), pendiente_de_pago=_s(pendiente),
                   en_disputa=_s(disputa), sin_rep=_s(sin_rep), diferido=_s(diferido), acreditable=_s(pagado - diferido),
                   a_cargo_con_diferido=_s(neto + diferido), tarjeta=_s(tarjeta), cheques_en_transito=_s(transito))
-    return _cerrar("iva", periodo, dict(cifras=cifras, filas=filas, control=control, puente=puente,
+    # Lo diferido, por documento: la DIOT (F10) lo informa como IVA pagado que aún no se acredita.
+    diferidos = [dict(doc_id=v[2], folio=folio, iva=_s(v[0])) for folio, v in sorted(sin_rep_cxp.items())] if diferido else []
+    return _cerrar("iva", periodo, dict(cifras=cifras, filas=filas, control=control, puente=puente, diferidos=diferidos,
                                         cuentas=dict(cobrado=c_cobrado, pagado=c_pagado, no_cobrado=c_no_cobrado, pendiente=c_pendiente)),
                    faltantes, usados)
 

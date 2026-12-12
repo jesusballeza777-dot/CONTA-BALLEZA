@@ -191,6 +191,8 @@ class Tercero(models.Model):
     nombre = models.TextField()
     residencia = models.CharField(max_length=3, default="MEX")
     id_fiscal = models.TextField(null=True)
+    diot_tipo_tercero = models.TextField(null=True)        # F10 · se capturan una vez y se reutilizan (M03)
+    diot_tipo_operacion = models.TextField(null=True)
     estado = models.TextField(default="activo")
     creado_por = models.TextField()
     creado_en = models.DateTimeField(auto_now_add=True)
@@ -1869,4 +1871,51 @@ class ResolucionFiscal(models.Model):
     class Meta:
         managed = False
         db_table = "resolucion_fiscal"
+        ordering = ["id"]
+
+
+# ════════════════════════════════════════════════════════════════════════════════ F10 · DIOT y contabilidad electrónica
+class EnvioSat(models.Model):
+    """Archivo generado para que una persona lo presente: XML del Anexo 24 o DIOT. Generado → Presentado (acuse) → Sustituido."""
+    periodo = models.CharField(max_length=7)
+    clase = models.TextField()                     # catalogo | balanza | polizas | auxiliar_cuentas | auxiliar_folios | diot
+    variante = models.TextField(default="")        # número de orden o de trámite en los archivos a requerimiento
+    version = models.IntegerField()
+    estado = models.TextField(default="generado")
+    tipo_envio = models.CharField(max_length=1, null=True)   # balanza: N normal | C complementaria
+    fecha_modificacion = models.DateField(null=True)
+    solicitud = models.JSONField(default=dict)
+    nombre_archivo = models.TextField()
+    contenido = models.BinaryField()
+    bytes = models.IntegerField()
+    hash = models.CharField(max_length=64)
+    esquema = models.TextField()
+    esquema_hash = models.CharField(max_length=64)
+    origen = models.JSONField()
+    cuadre = models.JSONField()
+    resumen = models.JSONField(default=dict)
+    motivo = models.TextField(default="")
+    generado_por = models.TextField()
+    generado_rol = models.TextField()
+    generado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "envio_sat"
+        ordering = ["periodo", "clase", "variante", "version"]
+
+
+class AcuseEnvio(models.Model):
+    """F10.4 · El acuse de la presentación que hizo una persona fuera de la aplicación."""
+    envio = models.OneToOneField(EnvioSat, on_delete=models.DO_NOTHING, related_name="acuse")
+    folio = models.TextField()
+    fecha_presentacion = models.DateField()
+    presento = models.TextField()
+    fuente = models.ForeignKey(FuenteArchivo, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    registrado_por = models.TextField()
+    registrado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "acuse_envio"
         ordering = ["id"]

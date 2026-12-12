@@ -22,7 +22,7 @@ notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. S
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06`, `make demo-f06a`, `make demo-f07`, `make demo-f08` y `make demo-f09` (o `python manage.py test despacho libro`,
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06`, `make demo-f06a`, `make demo-f07`, `make demo-f08` y `make demo-f09`, `make demo-f10` (o `python manage.py test despacho libro`,
    `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx`, `python manage.py demo_f05`, `python manage.py demo_f06`, `python manage.py demo_f06a`, `python manage.py demo_f07` y `python manage.py demo_f08`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
@@ -134,6 +134,19 @@ en `/hallazgos/` el recorrido de cada hallazgo. La póliza de F-9002 en enero tr
 **Te toca a ti**: liberar cada cierre (escribiendo el periodo), documentar los seguimientos, escribir la nota ejecutiva y aprobar el
 paquete. El sistema no envía nada: registra la entrega y el acuse que una persona hizo. Para el informe diario programa
 `python manage.py informe_d1` a las 06:00 (cron o el programador de tareas de tu servidor).
+
+**DIOT y contabilidad electrónica (F10):** corre `make demo-f10` y `DESPACHO_HOY=2027-01-15 make run`. Entra como `fiscal` y
+abre `/e/MIC180522AB3/2026-12/envios/` (menú «SAT»): el catálogo de cuentas, la balanza de comprobación y la DIOT del mes, cada
+uno con su estado —Sin generar, Generado, Presentado—, lo que lo detiene, el esquema contra el que se validó y su cuadre. La
+balanza XML sale de la **balanza congelada del cierre** y sólo se genera si el XML ya escrito dice lo mismo, cuenta por cuenta;
+si la balanza ya se presentó y el periodo se reabrió, la siguiente sale **complementaria** con su fecha de modificación y la
+anterior se conserva con su acuse. La DIOT (`/envios/diot/`) sale del **papel de IVA revisado**: un renglón de 54 campos por
+tercero y tipo de operación, con el tipo de tercero capturado una sola vez en el proveedor; si no es idéntica al papel, no se
+genera. Las pólizas y los auxiliares se generan a requerimiento, con el número de orden. **Nada se presenta desde la
+aplicación**: el archivo sale sin sello, una persona lo firma y lo presenta en el portal con su propia e.firma y después el
+contador registra el acuse. Importante: los esquemas del Anexo 24 (v1.3) y el formato de la DIOT que trae el repositorio son
+copias de una referencia pública guardadas con su huella (el portal del SAT no era alcanzable al construirlo); **tu fiscalista
+debe cotejarlas contra la versión oficial** con la tabla que está al pie de la pantalla, y de nuevo cuando salga la RMF 2027.
 
 **Papeles fiscales (F09):** corre `make demo-f09` y `DESPACHO_HOY=2027-01-15 make run`. Entra como `fiscal` y abre
 `/e/MIC180522AB3/2026-12/fiscal/`: los tres papeles del mes (IVA por flujo, retenciones, ISR provisional) con su estado

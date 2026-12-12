@@ -88,6 +88,10 @@ PERMISOS = {
     "revisar_papel": {"fiscalista"},
     "resolver_faltante": {"fiscalista"},
     "registrar_acuse": {"contador", "fiscalista"},
+    # F10 · DIOT y contabilidad electrónica: se generan archivos; nadie presenta desde la aplicación.
+    "generar_envio": {"contador", "fiscalista"},
+    "clasificar_tercero_diot": {"contador", "fiscalista"},
+    "descargar_envio": {"contador", "fiscalista", "socio"},
 }
 
 # Quién puede entrar según el estado de la empresa.

@@ -1,0 +1,44 @@
+{
+  "esquema": "Contabilidad electrónica · Anexo 24 · versión 1.3",
+  "obtenido_el": "2026-12-12",
+  "origen": "Copia de los XSD publicados por el SAT, tomada del paquete público «satcfdi» 26.12.1 (PyPI), que los distribuye sin cambios. El sitio del SAT no era alcanzable desde el entorno de construcción.",
+  "advertencia": "Antes del primer uso real el fiscalista coteja la huella de cada archivo contra el que publica el SAT en la dirección oficial. Se revisa de nuevo al publicarse la RMF 2027 (N-10).",
+  "archivos": [
+    {
+      "archivo": "AuxiliarCtas/AuxiliarCtas_1_3.xsd",
+      "bytes": 4162,
+      "sha256": "ec85d5381730dd7f00df14793ef10c370600717ee38f3508964ca9972592382c",
+      "url_oficial": "http://www.sat.gob.mx/esquemas/ContabilidadE/1_3/AuxiliarCtas/AuxiliarCtas_1_3.xsd"
+    },
+    {
+      "archivo": "AuxiliarFolios/AuxiliarFolios_1_3.xsd",
+      "bytes": 6864,
+      "sha256": "ae865b852e93bd669dacd8156070baa57562d42f64997e25bb005d3ac9ef1f1b",
+      "url_oficial": "http://www.sat.gob.mx/esquemas/ContabilidadE/1_3/AuxiliarFolios/AuxiliarFolios_1_3.xsd"
+    },
+    {
+      "archivo": "BalanzaComprobacion/BalanzaComprobacion_1_3.xsd",
+      "bytes": 3223,
+      "sha256": "02df1d97862eaf57ad92ab4eaddd86ea3b4625c2c04ebce2e89342f61a6977cc",
+      "url_oficial": "http://www.sat.gob.mx/esquemas/ContabilidadE/1_3/BalanzaComprobacion/BalanzaComprobacion_1_3.xsd"
+    },
+    {
+      "archivo": "CatalogoCuentas/CatalogoCuentas_1_3.xsd",
+      "bytes": 3269,
+      "sha256": "40334af7689237a2faff22eefb595d19fa56dc66712014aa41fa8ef4da061f01",
+      "url_oficial": "http://www.sat.gob.mx/esquemas/ContabilidadE/1_3/CatalogoCuentas/CatalogoCuentas_1_3.xsd"
+    },
+    {
+      "archivo": "CatalogosParaEsqContE/CatalogosParaEsqContE.xsd",
+      "bytes": 82326,
+      "sha256": "4641439c4e710e3b7761755214d827bc98d4b50fdf587b6f3672034cf215fa51",
+      "url_oficial": "http://www.sat.gob.mx/esquemas/ContabilidadE/1_3/CatalogosParaEsqContE/CatalogosParaEsqContE.xsd"
+    },
+    {
+      "archivo": "PolizasPeriodo/PolizasPeriodo_1_3.xsd",
+      "bytes": 12409,
+      "sha256": "4d83675a54fd04d9db5ec3c750b1bc6c2a1cda3ce9c0f774e2bf5754a32673ec",
+      "url_oficial": "http://www.sat.gob.mx/esquemas/ContabilidadE/1_3/PolizasPeriodo/PolizasPeriodo_1_3.xsd"
+    }
+  ]
+}

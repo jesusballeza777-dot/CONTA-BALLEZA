@@ -1,0 +1,47 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}DIOT{% endblock %}{% block m_env %}on{% endblock %}{% block contenido %}
+<div class="kick">M14 · DIOT de 54 campos · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>DIOT de {{ periodo_nombre }} <span class="st {% if e.envio and e.al_dia %}ok{% elif d.lista %}rev{% else %}blq{% endif %}" id="estado_diot">{{ e.marca }}</span></h1>
+<p class="small"><a href="{% url 'libro:envios' empresa.rfc ctx.periodo %}">← Archivos para el SAT</a> · La DIOT sale del <a href="{% url 'libro:fiscal_papel' empresa.rfc ctx.periodo 'iva' %}">papel de IVA</a> que revisó el fiscalista{% if d.papel %} (versión {{ d.papel.version }}, {{ d.papel.estado }}, <span class="mono" title="{{ d.papel.hash }}">{{ d.papel.hash|slice:":12" }}…</span>){% endif %}: su universo es idéntico al del papel. Si no cuadra, no se genera (V-09). <b>Nada se presenta desde la aplicación.</b></p>
+
+<h2 id="cuadre">Cuadre contra el papel de IVA</h2>
+<table id="t_cuadre"><thead><tr><th>Comprobación</th><th class="r">DIOT</th><th class="r">Papel</th><th></th></tr></thead>
+{% for c in d.cuadre %}<tr><td>{{ c.texto }}</td><td class="r mono">{{ c.xml }}</td><td class="r mono">{{ c.libro }}</td><td>{% if c.cuadra %}<span class="st ok">✓ cuadra</span>{% else %}<span class="st blq">✗ no cuadra</span>{% endif %}</td></tr>{% endfor %}
+<tr><td class="small">El archivo lleva pesos sin decimales: IVA informado en pesos enteros frente al IVA exacto (diferencia por redondeo, informativa)</td><td class="r mono" id="en_pesos">{{ d.cifras.en_pesos }}</td><td class="r mono">{{ d.cifras.iva }}</td><td class="mono small">{{ d.cifras.redondeo }}</td></tr></table>
+
+<h2 id="faltantes">Lo que la detiene o hay que decidir</h2>
+{% for f in d.faltantes %}<div class="box {% if f.resolucion %}ok{% elif f.bloquea %}err{% else %}warn{% endif %}" id="falta_{{ forloop.counter }}" data-clave="{{ f.clave }}">
+<span class="st {% if f.resolucion %}ok{% elif f.bloquea %}blq{% else %}rev{% endif %}">{% if f.resolucion %}resuelto{% elif f.bloquea %}detiene la DIOT{% else %}por atender{% endif %}</span> {{ f.texto }}{% if f.importe %} <b class="mono">{{ f.importe|dinero }}</b>{% endif %}
+{% if f.resolucion %}<div class="small" style="margin-top:4px"><b>{{ f.resolucion.etiqueta }}</b> · {{ f.resolucion.por }} · {{ f.resolucion.en }} · {{ f.resolucion.motivo }}</div>
+{% elif f.opciones and puede_resolver %}<form method="post" action="{% url 'libro:envios_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="destino" value="diot"><input type="hidden" name="clave" value="{{ f.clave }}">
+<select name="decision" required aria-label="Decisión">{% for o in f.opciones %}<option value="{{ o.0 }}">{{ o.1 }}</option>{% endfor %}</select>
+<input type="text" name="motivo" required minlength="5" placeholder="Motivo o evidencia de la decisión" size="44" aria-label="Motivo"> <button name="accion" value="resolver">Resolver</button></form>
+{% elif f.opciones %}<div class="small">Lo resuelve el fiscalista con su decisión y su motivo.</div>
+{% elif f.tercero_id and puede_clasificar %}<form method="post" action="{% url 'libro:envios_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px" id="clasificar_{{ f.tercero_id }}">{% csrf_token %}<input type="hidden" name="destino" value="diot"><input type="hidden" name="tercero" value="{{ f.tercero_id }}">
+<select name="tipo_tercero" required aria-label="Tipo de tercero">{% for k, v in tipos_tercero %}<option value="{{ k }}">{{ k }} · {{ v }}</option>{% endfor %}</select>
+<select name="tipo_operacion" required aria-label="Tipo de operación"><option value="">Tipo de operación…</option>{% for k, v in tipos_operacion %}<option value="{{ k }}">{{ k }} · {{ v }}</option>{% endfor %}</select>
+<button name="accion" value="clasificar">Guardar en el tercero</button></form>{% endif %}</div>
+{% empty %}<p class="small" id="sin_faltantes">Nada la detiene.</p>{% endfor %}
+
+<h2 id="renglones">Renglones por tercero ({{ d.renglones|length }})</h2>
+<table id="t_renglones"><thead><tr><th>Tercero</th><th>Tipo · operación</th><th class="r">Valor de los actos pagados</th><th class="r">IVA pagado</th><th class="r">IVA acreditable</th><th class="r">No acreditable (sin requisitos)</th><th class="r">IVA retenido</th><th class="r">Exentos · 0 % · no objeto</th></tr></thead>
+{% for g in d.renglones %}<tr id="renglon_{{ g.clave }}"><td>{{ g.nombre }}<br><span class="small mono">{{ g.rfc }}</span></td>
+<td class="small">{% if g.tipo_tercero %}{{ g.tipo_tercero }} · {{ nombres_tercero|de:g.tipo_tercero }}<br>{{ g.tipo_operacion }} · {{ nombres_operacion|de:g.tipo_operacion }}{% elif g.rfc %}<span class="st blq">sin capturar</span>{% else %}<span class="st rev">por decidir</span>{% endif %}</td>
+<td class="r mono">{{ g.valor|dinero }}{% if g.devoluciones %}<br><span class="small">dev. {{ g.devoluciones|dinero }}</span>{% endif %}</td><td class="r mono">{{ g.iva|dinero }}</td><td class="r mono">{{ g.iva_acreditable|dinero }}</td><td class="r mono">{{ g.iva_diferido|dinero }}</td><td class="r mono">{{ g.iva_retenido|dinero }}</td>
+<td class="r mono small">{{ g.exento|dinero }} · {{ g.tasa_cero|dinero }} · {{ g.no_objeto|dinero }}</td></tr>
+<tr><td colspan="8" class="small"><details><summary>{{ g.partidas|length }} renglón(es) del papel · campos del archivo: {% for c in g.llenos %}<span class="mono">[{{ c.numero }}] {{ c.valor }}</span>{% if not forloop.last %} {% endif %}{% endfor %}</summary>
+{% for p in g.partidas %}<div>{{ p.fecha|fecha_iso }} · <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo p.poliza %}">{{ p.folio }}</a> · {{ p.origen }}{% if p.documento %} · {{ p.documento }}{% endif %} · IVA <span class="mono">{{ p.iva|dinero }}</span> · valor <span class="mono">{{ p.base|dinero }}</span> ({{ p.origen_base }}){% if p.diferido %} · diferido <span class="mono">{{ p.diferido|dinero }}</span>{% endif %}</div>{% endfor %}
+{% for c in g.llenos %}<div>[{{ c.numero }}] {{ c.seccion }} · {{ c.nombre }}: <span class="mono">{{ c.valor }}</span></div>{% endfor %}</details></td></tr>
+{% empty %}<tr><td colspan="8" class="small" id="sin_renglones">El papel de IVA no trae IVA acreditable pagado en el periodo. «Sin operaciones» no es cero: se presenta así en el portal.</td></tr>{% endfor %}
+<tr><td colspan="2"><b>Total</b></td><td class="r mono"><b>{{ d.cifras.valor|dinero }}</b></td><td class="r mono"><b id="total_iva">{{ d.cifras.iva|dinero }}</b></td><td class="r mono"><b>{{ d.cifras.iva_acreditable|dinero }}</b></td><td class="r mono"><b>{{ d.cifras.iva_diferido|dinero }}</b></td><td class="r mono"><b>{{ d.cifras.iva_retenido|dinero }}</b></td><td></td></tr></table>
+
+<h2 id="generar">Generar</h2>
+{% if e.envio and e.al_dia %}<p class="small" id="vigente"><span class="st ok">{{ e.envio.estado }}</span> La versión {{ e.envio.version }} («{{ e.envio.nombre_archivo }}», <span class="mono" title="{{ e.envio.hash }}">{{ e.envio.hash|slice:":12" }}…</span>) es la DIOT de hoy. La descarga y su acuse están en <a href="{% url 'libro:envios' empresa.rfc ctx.periodo %}#generados">Archivos para el SAT</a>.</p>
+{% elif d.lista and puede_generar %}<form method="post" action="{% url 'libro:envios_accion' empresa.rfc ctx.periodo %}" class="inline" id="generar_diot">{% csrf_token %}<input type="hidden" name="clase" value="diot">
+{% if e.envio %}<input type="text" name="motivo" required minlength="5" placeholder="Por qué se genera una versión nueva" size="36" aria-label="Motivo"> {% endif %}<button class="p" name="accion" value="generar">Generar el archivo{% if e.envio %} · versión {{ e.envio.version|add:1 }}{% endif %}</button></form>
+{% elif d.lista %}<p class="small">La genera el contador o el fiscalista.</p>
+{% else %}<p class="small" id="no_generable"><span class="st blq">no se genera</span> {% if d.detienen %}{{ d.detienen|length }} faltante(s) la detienen.{% elif not d.cuadra %}No cuadra con el papel de IVA.{% else %}No hay renglones que informar.{% endif %}</p>{% endif %}
+
+<details id="layout"><summary>Layout: {{ layout }} · huella <span class="mono">{{ huella_layout|slice:":12" }}…</span></summary>
+<p class="small">Texto separado por «|», un renglón por tercero y tipo de operación, importes en pesos sin decimales. El fiscalista coteja este layout contra el instructivo oficial antes del primer uso. Este sistema llena las operaciones nacionales a la tasa general; región fronteriza e importaciones no están modeladas y las prepara el fiscalista.</p>
+<table><thead><tr><th class="r">#</th><th>Sección</th><th>Campo</th></tr></thead>{% for n, s, nombre in campos %}<tr><td class="r mono">{{ n }}</td><td class="small">{{ s }}</td><td class="small">{{ nombre }}</td></tr>{% endfor %}</table></details>
+{% endblock %}
