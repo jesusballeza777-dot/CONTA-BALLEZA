@@ -192,7 +192,11 @@ def _estado_rep(fila, reps):
     """REP frente a los cobros o pagos del documento (M21: «PPD cobrada sin REP al día 5» aparece en «PPD sin REP»)."""
     doc = fila.doc
     cobros = [e.aplicacion for e in fila.efectos if e.aplicacion.clase in PAGOS and not e.revertida]
-    cobrado = sum((a.importe for a in cobros), CERO)
+    # El REP habla en la moneda del documento: un cobro en dólares se compara por sus unidades, no por su valor en libros.
+    extranjera = doc.total_original is not None
+    u = (lambda a: a.importe_original if a.importe_original is not None else a.importe) if extranjera else (lambda a: a.importe)
+    en = (lambda x: f"{doc.moneda} {fm(x)}") if extranjera else fm
+    cobrado = sum((u(a) for a in cobros), CERO)
     en_rep = sum((r["pagado"] for r in reps), CERO)
     base = dict(cobrado=cobrado, en_rep=en_rep, reps=reps, falta=False, vencido=False, limite=None)
     if doc.tipo not in ("CXC", "CXP"):
@@ -204,11 +208,11 @@ def _estado_rep(fila, reps):
     if en_rep == cobrado:
         return dict(base, texto="Completo")
     if en_rep > cobrado:
-        return dict(base, texto=f"REP por {fm(en_rep)} ≠ aplicado {fm(cobrado)}", difiere=True)
+        return dict(base, texto=f"REP por {en(en_rep)} ≠ aplicado {en(cobrado)}", difiere=True)
     cubierto = en_rep
     for a in cobros:                                                  # el REP cubre los cobros en su orden
-        if cubierto >= a.importe:
-            cubierto -= a.importe
+        if cubierto >= u(a):
+            cubierto -= u(a)
             continue
         limite = _limite_rep(a.fecha_efecto)
         if limite is None:

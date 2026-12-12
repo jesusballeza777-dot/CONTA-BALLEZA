@@ -312,7 +312,11 @@ class InformeD1(Base):
             self.assertEqual(len(informe.hallazgos("vivos")), 2)
             self.assertEqual(Hallazgo.objects.count(), 4)                                 # descartar no borra
             informe.generar()
-            self.assertEqual(Hallazgo.objects.count(), 4)                                 # y el descartado no vuelve a nacer
+            # El descartado no vuelve a nacer. El verificado sí (auditoría F06A–F12 · I1): arriba se verificó con la regla en
+            # silencio, pero el REP sigue faltando, así que la regla lo observa otra vez y reincide como «…|R2».
+            self.assertEqual((Hallazgo.objects.count(), Hallazgo.objects.filter(clave=f"{h.clave}|R2", estado="abierto").count(),
+                              Hallazgo.objects.filter(clave__startswith="COB|recibido|2025-01-01").count(), Hallazgo.objects.get(pk=h.id).estado),
+                             (5, 1, 1, "verificado"))
         # La base exige la anotación: nadie cambia el estado de un hallazgo sin decir quién y por qué.
         for sql in ("UPDATE @.hallazgo SET estado = 'verificado' WHERE clave = 'REP|A-102'", "UPDATE @.hallazgo SET estado = 'abierto' WHERE clave = 'REP|A-103'",
                     "DELETE FROM @.hallazgo WHERE clave = 'REP|A-102'", "UPDATE @.hallazgo_resolucion SET motivo = 'otro'", "DELETE FROM @.hallazgo_resolucion"):

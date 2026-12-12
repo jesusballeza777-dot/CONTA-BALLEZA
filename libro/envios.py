@@ -279,10 +279,17 @@ def descargar(envio_id):
 
 
 # ══════════════════════════════════════════════════════════════════════════════ F10.4 · Acuse de la presentación humana
+def exigir_acuse():
+    """X4 · Quién registra un acuse. La pantalla lo pregunta antes de guardar el archivo que se adjunta (y la negación queda
+    en la bitácora: aquí no hay transacción que se la lleve)."""
+    _exigir("registrar_acuse", "El acuse de la presentación lo registra el contador o el fiscalista.")
+
+
 @transaccion_empresa
 def registrar_acuse(envio_id, folio, fecha, presento, fuente=None):
     """Una persona presentó el archivo fuera de la aplicación; aquí queda su acuse y el archivo pasa a «Presentado»."""
-    _exigir("registrar_acuse", "El acuse de la presentación lo registra el contador o el fiscalista.")
+    if not puede(actual().rol, "registrar_acuse"):
+        raise ErrorEnvio("ENV-PERMISO", "El acuse de la presentación lo registra el contador o el fiscalista.")
     folio, presento = _texto(folio, 80), _texto(presento, 120)
     if not folio or not presento or not isinstance(fecha, date):
         raise ErrorEnvio("ENV-ACUSE", "Indica el folio del acuse, la fecha y quién presentó.")
@@ -297,6 +304,11 @@ def registrar_acuse(envio_id, folio, fecha, presento, fuente=None):
         raise ErrorEnvio("ENV-ACUSE", f"La versión {e.version} fue sustituida sin presentarse: el acuse se registra en la versión vigente.")
     if not integro(e):
         raise ErrorEnvio("ENV-HUELLA", "El archivo guardado ya no coincide con su huella: no se registra un acuse sobre él.")
+    # X1 · Lo que sale del despacho con cifras del periodo sale de un periodo cerrado: con el mes abierto, el libro podría
+    # cambiar después de presentada la DIOT sin pasar por la reapertura y sus firmas (DEC-40).
+    if e.clase == "diot" and not cierre.vigente(e.periodo):
+        raise ErrorEnvio("ENV-ACUSE", f"{nombre_periodo(e.periodo).capitalize()} no tiene un cierre liberado: el acuse de la DIOT se registra "
+                                      "cuando el periodo está cerrado, como el de la declaración.")
     ctx = actual()
     a = AcuseEnvio.objects.create(envio=e, folio=folio, fecha_presentacion=fecha, presento=presento, fuente=fuente,
                                   registrado_por=ctx.nombre_usuario, registrado_en=timezone.now())

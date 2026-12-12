@@ -110,6 +110,15 @@ def definir_funcion(funcion, cuenta, fuente):
     if actual_ is not None and actual_.cuenta_id == codigo:
         return actual_
     antes = actual_.cuenta_id if actual_ else None
+    if funcion == "nomina.por_pagar" and antes:
+        # N4 (auditoría 4) · El pasivo de cada nómina se sigue por documento en ESTA cuenta: cambiarla con nóminas por dispersar
+        # las dejaría como liquidadas en la pantalla y fuera del control de «una dispersión, una vez».
+        from django.db.models import Sum
+        vivas = [x["documento"] for x in (PolizaLinea.objects.filter(cuenta_id=antes, documento__startswith="NOM-").values("documento")
+                                          .annotate(d=Sum("debe"), h=Sum("haber")).order_by("documento")) if x["d"] != x["h"]]
+        if vivas:
+            raise ErrorCatalogo("CAT-2", f"La cuenta de «nomina.por_pagar» no se cambia mientras haya nóminas provisionadas por dispersar "
+                                         f"({', '.join(vivas[:5])}): su pasivo vive en {antes}. Primero se dispersan o se revierte su provisión.")
     if actual_ is None:
         f = CuentaFuncion.objects.create(funcion=funcion, cuenta_id=codigo, version=1, fuente=fuente, definida_por=ctx.nombre_usuario,
                                          definida_en=timezone.now())

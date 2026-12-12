@@ -138,6 +138,22 @@ def _definicion_del_formulario(P):
     return d
 
 
+def _presentable(d):
+    """Una definición rechazada vuelve a la pantalla para corregirla: sólo con la forma que la pantalla sabe pintar (R7)."""
+    if not isinstance(d, dict):
+        return None
+
+    def textos(v):
+        return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    orden = d.get("orden")
+    return dict(fuente=d.get("fuente") if isinstance(d.get("fuente"), str) else "", columnas=textos(d.get("columnas")), agrupar=textos(d.get("agrupar")),
+                filtros=[[str(x) for x in f] for f in (d.get("filtros") if isinstance(d.get("filtros"), list) else [])
+                         if isinstance(f, (list, tuple)) and len(f) == 3 and not any(isinstance(x, (list, dict)) for x in f)],
+                formulas=[{k: str(f.get(k, "")) for k in ("titulo", "a", "op", "b")} for f in (d.get("formulas") if isinstance(d.get("formulas"), list) else [])
+                          if isinstance(f, dict)],
+                orden=[str(orden[0]), str(orden[1])] if isinstance(orden, list) and len(orden) == 2 and not any(isinstance(x, (list, dict)) for x in orden) else [])
+
+
 def _fuentes(definicion):
     """Las fuentes con sus campos, marcando lo que la definición en pantalla ya eligió."""
     d = definicion or {}
@@ -173,7 +189,7 @@ def disenar(request, rfc, periodo):
                 return redirect(reverse("libro:reportes_disenar", args=[rfc, periodo]) + f"?plantilla={plantilla.id}")
         except ErrorReporte as e:
             _error(request, e)
-            definicion = definicion if isinstance(definicion, dict) else None
+            definicion = _presentable(definicion)
     if definicion:
         try:
             r = reportes.ejecutar(definicion, periodo, titulo=nombre or "Vista previa")

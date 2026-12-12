@@ -13,6 +13,7 @@ Sólo lectura: ningún XML se escribe en el diario y ninguna función llama a `c
 """
 import hashlib
 import json
+import re
 import uuid as uuid_
 from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
@@ -48,6 +49,15 @@ class ErrorEsquema(ValueError):
     def __init__(self, errores):
         self.errores = list(errores)
         super().__init__("; ".join(self.errores[:3]))
+
+
+_NO_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _x(texto):
+    """Texto libre (concepto, nombre de cuenta) sin los caracteres que XML 1.0 no admite: un carácter de control pegado
+    desde un PDF no tumba la generación ni llega al archivo."""
+    return _NO_XML.sub(" ", str(texto or ""))
 
 
 def _s(x):
@@ -166,7 +176,7 @@ def xml_catalogo(rfc, periodo):
         e = etree.SubElement(raiz, f"{{{ns}}}Ctas")
         e.set("CodAgrup", c.agrupador_sat)
         e.set("NumCta", c.codigo)
-        e.set("Desc", c.nombre[:400])
+        e.set("Desc", _x(c.nombre)[:400])
         if c.padre_id:
             e.set("SubCtaDe", c.padre_id)
         e.set("Nivel", str(c.nivel))
@@ -328,15 +338,15 @@ def xml_polizas(rfc, periodo, solicitud):
         e = etree.SubElement(raiz, f"{{{ns}}}Poliza")
         e.set("NumUnIdenPol", _identificador(p, periodo))
         e.set("Fecha", p.fecha_economica.isoformat())
-        e.set("Concepto", (p.concepto.strip() or f"Póliza {p.folio}")[:300])
+        e.set("Concepto", (_x(p.concepto).strip() or f"Póliza {p.folio}")[:300])
         propias = lineas.get(p.id, [])
         pendientes = list(comp.get(p.id, []))
         nodos = []
         for l in propias:
             t = etree.SubElement(e, f"{{{ns}}}Transaccion")
             t.set("NumCta", l.cuenta_id)
-            t.set("DesCta", l.cuenta.nombre[:100])
-            t.set("Concepto", ((l.concepto or "").strip() or p.concepto.strip() or f"Póliza {p.folio}")[:200])
+            t.set("DesCta", _x(l.cuenta.nombre)[:100])
+            t.set("Concepto", (_x(l.concepto).strip() or _x(p.concepto).strip() or f"Póliza {p.folio}")[:200])
             t.set("Debe", _s(l.debe))
             t.set("Haber", _s(l.haber))
             nodos.append((l, t))
@@ -366,7 +376,7 @@ def xml_auxiliar_cuentas(rfc, periodo, solicitud):
         final = r.final if r is not None else CERO
         e = etree.SubElement(raiz, f"{{{ns}}}Cuenta")
         e.set("NumCta", codigo)
-        e.set("DesCta", c.nombre[:100])
+        e.set("DesCta", _x(c.nombre)[:100])
         e.set("SaldoIni", _s(_natural(inicial, c.naturaleza)))
         e.set("SaldoFin", _s(_natural(final, c.naturaleza)))
         for l in lineas:
@@ -374,7 +384,7 @@ def xml_auxiliar_cuentas(rfc, periodo, solicitud):
             d = etree.SubElement(e, f"{{{ns}}}DetalleAux")
             d.set("Fecha", p.fecha_economica.isoformat())
             d.set("NumUnIdenPol", _identificador(p, periodo))
-            d.set("Concepto", ((l.concepto or "").strip() or p.concepto.strip() or f"Póliza {p.folio}")[:200])
+            d.set("Concepto", (_x(l.concepto).strip() or _x(p.concepto).strip() or f"Póliza {p.folio}")[:200])
             d.set("Debe", _s(l.debe))
             d.set("Haber", _s(l.haber))
             debe += l.debe

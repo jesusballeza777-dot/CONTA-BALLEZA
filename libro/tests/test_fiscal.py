@@ -144,7 +144,10 @@ class MX01Fiscal(Base, TestCase):
         firmada = firma(self, tasa)
         self.assertEqual((firmada.firmado_por, firma(self, tasa).firmado_en), ("fiscal", firmada.firmado_en), "firmar dos veces no cambia nada")
         with _ctx(self, "contador"):
-            self.assertError("FIS-PAR", fiscal.proponer_parametro, "iva.tasa_general", "17", FUENTE, date(2026, 6, 1), date(2026, 7, 1))
+            # F9 (auditoría 4) · Un valor firmado sí se sustituye dentro del ejercicio, pero el que lo releva empieza después y
+            # llega al menos hasta donde llegaba: no desde la misma fecha ni dejando días sin valor.
+            self.assertError("FIS-PAR", fiscal.proponer_parametro, "iva.tasa_general", "17", FUENTE, date(2026, 6, 1), date(2026, 1, 1))
+            self.assertError("FIS-PAR", fiscal.proponer_parametro, "iva.tasa_general", "17", FUENTE, date(2026, 6, 1), date(2026, 7, 1), date(2026, 9, 30))
         firmar_todo(self, **{"iva.tasa_general": None})
         self.assertEqual(self.papel()["marca"], "listo")
         # El perfil 2027 nace «preliminar»: nada de lo firmado para 2026 vale en enero de 2027.

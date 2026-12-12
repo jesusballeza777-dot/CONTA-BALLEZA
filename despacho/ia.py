@@ -18,6 +18,7 @@ from .models import InterruptorIA
 
 _forzado = ContextVar("proveedor_ia_forzado", default=None)
 SIN_PROVEEDOR = "ninguno"
+PROVEEDORES = ("simulado", "anthropic")
 
 
 class ErrorIA(ValueError):
@@ -45,14 +46,21 @@ def nombre_proveedor():
 def encendida():
     """¿Puede correr algún agente? Sólo con el interruptor del despacho encendido y un proveedor configurado."""
     i = interruptor()
-    return bool(i is not None and i.encendida) and (_forzado.get() is not None or nombre_proveedor() != SIN_PROVEEDOR)
+    return bool(i is not None and i.encendida) and (_forzado.get() is not None or nombre_proveedor() in PROVEEDORES)
 
 
 def estado():
+    """Lo que las pantallas dicen de la IA. Un proveedor mal configurado no tira ninguna pantalla: se dice cuál es el problema
+    y la IA cuenta como apagada (el socio debe poder entrar a apagar el interruptor)."""
     i = interruptor()
-    return dict(encendida=encendida(), interruptor=bool(i and i.encendida), proveedor=nombre_proveedor(),
-                modelo=getattr(proveedor(), "modelo", "") if nombre_proveedor() != SIN_PROVEEDOR else "",
-                motivo=i.motivo if i else "Nunca se ha encendido", por=i.por if i else "", en=i.en if i else None)
+    modelo, error = "", ""
+    if nombre_proveedor() != SIN_PROVEEDOR:
+        try:
+            modelo = getattr(proveedor(), "modelo", "") or ""
+        except Exception as e:
+            error = " ".join(str(getattr(e, "mensaje", "") or e).split())[:200] or type(e).__name__
+    return dict(encendida=encendida() and not error, interruptor=bool(i and i.encendida), proveedor=nombre_proveedor(), modelo=modelo,
+                error=error, motivo=i.motivo if i else "Nunca se ha encendido", por=i.por if i else "", en=i.en if i else None)
 
 
 def _mover(usuario, encender, motivo):
@@ -94,7 +102,8 @@ class ProveedorAnthropic:
     def __init__(self):
         import anthropic                                     # se importa aquí: el sistema corre sin el paquete instalado
         self._sdk = anthropic
-        self.cliente = anthropic.Anthropic()
+        # Un caso no espera más que esto: sin tope, el SDK espera diez minutos y reintenta dos veces por llamada.
+        self.cliente = anthropic.Anthropic(timeout=float(settings.IA_TIEMPO_MAXIMO), max_retries=int(settings.IA_REINTENTOS))
         self.modelo = settings.IA_MODELO
 
     def completar(self, sistema, datos, esquema):

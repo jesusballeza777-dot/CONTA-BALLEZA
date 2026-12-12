@@ -1868,6 +1868,7 @@ class ResolucionFiscal(models.Model):
     por = models.TextField()
     rol = models.TextField()
     en = models.DateTimeField()
+    huella = models.TextField(null=True)        # F8 (auditoría 4) · lo que la resolución ampara; None en las anteriores
 
     class Meta:
         managed = False

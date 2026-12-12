@@ -10,6 +10,7 @@ sigue siendo el pendiente aunque se carguen días posteriores (el hueco del mart
 """
 import hashlib
 import json
+import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -96,7 +97,7 @@ def cobertura_por_fuente(hoy=None):
                               pendiente="Sin datos: no se ha cargado ningún estado de esta cuenta", accion="Subir el estado bancario",
                               hueco=inicio))
             continue
-        huecos = bancos.huecos_de_cortes(cb, inicio or corte.fecha_ini, fecha_banco) if corte.clase != "definitivo" else []
+        huecos = (bancos.huecos_de_cortes if corte.clase != "definitivo" else bancos.huecos_de_estados)(cb, inicio or corte.fecha_ini, fecha_banco)
         continua = (huecos[0]["desde"] if huecos else fecha_banco)
         al_dia = not huecos and fecha_banco >= esperada
         if huecos:
@@ -200,17 +201,35 @@ def _universo(hoy, esperada):
                 documentos_cartera=sum(len(cartera.filas(t, hoy)) for t in ("CXC", "CXP")))
 
 
+_REINCIDE = re.compile(r"\|R\d+$")
+
+
+def _base(clave):
+    """La clave de la regla, sin la marca de reincidencia («REP|…|R2» → «REP|…»)."""
+    return _REINCIDE.sub("", clave) if clave.split("|", 1)[0] in REGLAS else clave
+
+
+def _vigentes():
+    """{clave de la regla: su hallazgo más reciente}. Un hallazgo ya verificado que la regla vuelve a observar no revive
+    (su historia queda como fue): nace otro, «…|R2», enlazado al anterior (I1)."""
+    out = {}
+    for h in Hallazgo.objects.order_by("id"):
+        out[_base(h.clave)] = h
+    return out
+
+
 def calcular(hoy=None):
     """El contenido del informe del día y su huella, sin escribir nada. Los hallazgos que aún no existen llevan estado «abierto»."""
     hoy = hoy or reloj.hoy()
     esperada = calendario.habil_anterior(hoy)
     hechos = detectar(hoy)
     observados = {h["clave"] for h in hechos}
-    existentes = {h.clave: h for h in Hallazgo.objects.all()}
+    existentes = _vigentes()
     filas = []
     for h in hechos:
         e = existentes.get(h["clave"])
-        filas.append(dict(h, estado=e.estado if e else "abierto", observado=True))
+        # Verificado y otra vez observado: el problema volvió. Cuenta como abierto (el informe lo da de alta de nuevo).
+        filas.append(dict(h, estado=e.estado if e and e.estado != "verificado" else "abierto", observado=True))
     # Lo que ya no se observa pero sigue sin cerrar (y lo que no nace de una regla, como la cancelación posterior de F02).
     for clave, e in sorted(existentes.items()):
         if clave in observados or e.estado not in VIVOS:
@@ -254,12 +273,20 @@ def generar(hoy=None):
 def _generar(hoy):
     ctx = actual()
     nuevos = []
+    vigentes = _vigentes()
     for h in detectar(hoy):
-        _, creado = Hallazgo.objects.get_or_create(clave=h["clave"], defaults=dict(
-            tipo=h["tipo"], severidad=h["severidad"], titulo=h["titulo"], creado_por=ctx.nombre_usuario,
-            detalle=dict(evidencia=h["evidencia"], expuesto=h["expuesto"], accion=h["accion"], liga=h["liga"], detectado=hoy.isoformat())))
+        previo = vigentes.get(h["clave"])
+        detalle = dict(evidencia=h["evidencia"], expuesto=h["expuesto"], accion=h["accion"], liga=h["liga"], detectado=hoy.isoformat())
+        clave = h["clave"]
+        if previo is not None and previo.estado == "verificado":
+            clave = f"{h['clave']}|R{Hallazgo.objects.filter(clave__startswith=h['clave'] + '|R').count() + 2}"
+            detalle["reincide_de"] = previo.id
+        elif previo is not None:
+            continue
+        _, creado = Hallazgo.objects.get_or_create(clave=clave, defaults=dict(
+            tipo=h["tipo"], severidad=h["severidad"], titulo=h["titulo"], creado_por=ctx.nombre_usuario, detalle=detalle))
         if creado:
-            nuevos.append(h["clave"])
+            nuevos.append(clave)
     contenido, huella = calcular(hoy)
     ultimo = InformeDiario.objects.filter(fecha=hoy).order_by("-version").first()
     if ultimo is not None and ultimo.hash == huella:
@@ -327,7 +354,7 @@ def verificar(hallazgo_id, hoy=None):
     """El contador verifica. Si el hallazgo nació de una regla del informe, la regla ya no debe observarlo."""
     h = Hallazgo.objects.filter(pk=hallazgo_id).first()
     if h is not None and h.estado == "resuelto" and h.clave.split("|", 1)[0] in REGLAS and puede(actual().rol, "gestionar_hallazgo"):
-        if any(x["clave"] == h.clave for x in detectar(hoy)):
+        if any(x["clave"] == _base(h.clave) for x in detectar(hoy)):
             raise ErrorInforme("HAL-4", f"«{h.titulo}» sigue observándose: no se verifica hasta que la regla deje de detectarlo.")
     return _paso(hallazgo_id, "verificar", ("resuelto",), "verificado", "gestionar_hallazgo", "Los hallazgos los verifica el contador.")
 
@@ -351,6 +378,7 @@ def hallazgos(estado=None):
         h.nombre_estado = ESTADOS.get(h.estado, h.estado)
         h.de_regla = h.clave.split("|", 1)[0] in REGLAS
         h.expuesto = (h.detalle or {}).get("expuesto")
+        h.reincide_de = (h.detalle or {}).get("reincide_de")
     return lista
 
 

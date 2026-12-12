@@ -21,7 +21,6 @@ import hashlib
 import json
 from decimal import Decimal
 
-from django.db.models import Sum
 from django.utils import timezone
 
 from despacho.bitacora import registrar, transaccion_empresa
@@ -30,7 +29,7 @@ from despacho.permisos import puede
 
 from . import agentes, cartera, cierre as cierres, consultas, estados, exportar, reportes
 from .contabilidad import nombre_periodo
-from .models import AclaracionBancaria, Aplicacion, CuentaFuncion, DocumentoCartera, Entrega, Paquete, PropuestaIA
+from .models import AclaracionBancaria, CuentaFuncion, Entrega, Paquete, PropuestaIA
 
 CERO = Decimal("0.00")
 ESTADOS = {"borrador": "Borrador", "aprobado": "Aprobado", "publicado": "Publicado", "sustituido": "Sustituido"}
@@ -77,14 +76,13 @@ def _contenido(periodo, c, emision):
     ventas = next((r["mes"] for r in cont["resultados"]["renglones"] if estados._clave(r["clave"]) == "INGRESOS"), "0.00")
     fs_c, fs_p = cartera.filas("CXC", fin), cartera.filas("CXP", fin)
 
-    def del_mes(tipo, clases):
-        facturado = DocumentoCartera.objects.filter(tipo=tipo, fecha__range=(ini, fin)).aggregate(t=Sum("total"))["t"] or CERO
-        aplicado = (Aplicacion.objects.filter(documento__tipo=tipo, clase__in=clases, fecha_efecto__range=(ini, fin), reversiones__isnull=True)
-                    .aggregate(t=Sum("importe"))["t"] or CERO)
-        return facturado, aplicado
+    def del_mes(filas, tipo, clases):
+        # R3 · facturado sin lo cancelado; R4 · aplicado por fecha (la reversión resta en su mes): lo mismo que «Reportes».
+        facturado = sum((f.doc.total - f.cancelado for f in filas if ini <= f.doc.fecha <= fin), CERO)
+        return facturado, sum(reportes.aplicado_del_mes(tipo, clases, ini, fin).values(), CERO)
 
-    facturado, cobrado = del_mes("CXC", ("cobro",))
-    recibido, pagado = del_mes("CXP", ("pago", "cheque"))
+    facturado, cobrado = del_mes(fs_c, "CXC", ("cobro",))
+    recibido, pagado = del_mes(fs_p, "CXP", ("pago", "cheque"))
     abiertos = [f for f in fs_c if f.abierto]
     total_c = sum((f.saldo for f in abiertos), CERO)
     por_tercero = {}
@@ -223,7 +221,8 @@ def _origen_de_la_nota(periodo, nota, base):
         b = borrador_nota(periodo)
         return {"origen": "plantilla", "editada": b is None or b.get("origen") != "plantilla" or _texto(b["texto"]) != _texto(nota)}
     c = cierres.vigente(periodo)
-    s = PropuestaIA.objects.filter(pk=base, agente="AG-08", clave=f"AG-08|{periodo}|v{c.version}").first() if base.isdigit() else None
+    s = PropuestaIA.objects.filter(pk=base, agente="AG-08", clave=f"AG-08|{periodo}|v{c.version}").first() \
+        if base.isascii() and base.isdigit() and len(base) <= 18 else None
     if s is None or s.resultado not in ("mostrada", "determinista"):
         raise ErrorExpediente("EXP-NOTA", "El borrador de AG-08 que se indicó no es de este cierre: escribe la nota o pide el borrador de nuevo.")
     return {"origen": "AG-08", "propuesta": s.id, "modelo": s.modelo, "resultado": s.resultado,
@@ -398,6 +397,11 @@ def entregar(paquete_id, destinatario, medio, referencia=""):
     retenida = cierres.retenida(p.periodo)
     if retenida or p.cierre_id != getattr(cierres.vigente(p.periodo), "id", None):
         raise ErrorExpediente("EXP-RET", retenida or f"El paquete v{p.version} es de un cierre que ya no es el vigente: no se entrega.")
+    vigente_ = estados.vigente(p.periodo)
+    if vigente_ is None or p.emision_id != vigente_.id:
+        # I4 · Aprobado con los estados vN y, antes de entregarlo, se emitió la vN+1: lo que saldría ya no es lo vigente.
+        raise ErrorExpediente("EXP-RET", f"El paquete v{p.version} lleva los estados financieros v{p.emision.version}, que ya no son la "
+                                         "emisión vigente: prepara y aprueba un paquete nuevo.")
     previa = Entrega.objects.filter(paquete=p, destinatario=destinatario, medio=medio).first()
     if previa is not None:
         return previa                                       # misma entrega: 0 efectos
@@ -431,6 +435,11 @@ def acusar(entrega_id, acuse):
         raise ErrorExpediente("EXP-9", "Esa entrega no existe en esta empresa.")
     if en.recibida_en is not None:
         return en
+    if en.medio == "portal":
+        # I3 · «Publicado» ≠ «recibido»: lo publicado en el portal lo acusa el dueño al entrar, con su usuario; el despacho
+        # no lo da por recibido en su nombre.
+        raise ErrorExpediente("EXP-9", "El acuse de una entrega por el portal lo da el dueño al entrar a su portal: el despacho no lo "
+                                       "registra por él.")
     if not acuse:
         raise ErrorExpediente("EXP-9", "Indica la constancia del acuse (correo de respuesta, firma de recibido).")
     ctx = actual()

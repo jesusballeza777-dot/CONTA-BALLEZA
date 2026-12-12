@@ -37,6 +37,13 @@ def comparacion():
 def inicio(request, rfc, periodo):
     filtro = request.GET.get("agente") if request.GET.get("agente") in agentes.AGENTES else None
     registro = agentes.propuestas(agente=filtro, limite=120)
+    # En observación, lo que el agente propone lo ve quien lo dictamina (el contador); los demás sólo ven que corrió.
+    decide, activos = puede(request.contexto.rol, "decidir_observacion"), {}
+    for p in registro:
+        if p.agente not in activos:
+            activos[p.agente] = agentes.activo(p.agente)
+        p.reservada = not decide and not activos[p.agente]
+        p.dictaminable = not agentes.AGENTES[p.agente].en_informe and p.agente != "AG-01"   # las del informe se deciden en su sección
     return render(request, "libro/agentes.html", _base(
         request, ia=ia.estado(), filas=agentes.tablero(), registro=registro, filtro=filtro, comparacion=comparacion(),
         consultas=list(IAConsulta.objects.order_by("-id")[:8]), periodo_nombre=nombre_periodo(periodo), hoy=reloj.hoy(),

@@ -9,6 +9,7 @@ import io
 from decimal import Decimal
 from xml.sax.saxutils import escape
 
+from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
@@ -97,6 +98,11 @@ def _hoja(ws, r, empresa, emitido, extra):
     for i, c in enumerate(r.columnas, 1):
         ws.column_dimensions[get_column_letter(i)].width = max(14, ANCHO[c.tipo] * 12) if i > 1 else 34
     ws.freeze_panes = ws.cell(row=titulos + 1, column=1)
+    # R5 · Estos libros no llevan fórmulas: un texto que empieza con «=» (un concepto, un nombre, un filtro) es texto.
+    for fila in ws.iter_rows():
+        for x in fila:
+            if x.data_type == "f":
+                x.data_type = "s"
 
 
 def excel(reportes, empresa, emitido=None, extra=()):
@@ -214,7 +220,8 @@ def pdf_estados(paquete, empresa):
     contador aprobó. No recalcula: lee `paquete.emision.contenido`."""
     e, c = _estilos(9), paquete.emision.contenido
     ancho = landscape(letter)[0] - inch
-    aprobado = paquete.aprobado_en.date() if paquete.aprobado_en else reloj.hoy()
+    # I6 · La fecha de emisión es la de Monterrey: aprobado a las 19:00 del 31, en UTC ya sería el día 1.
+    aprobado = timezone.localtime(paquete.aprobado_en).date() if paquete.aprobado_en else reloj.hoy()
     datos = [("Razón social", empresa.razon_social), ("RFC", empresa.rfc), ("Documento", "Estados financieros y nota ejecutiva"),
              ("Periodo", f"{nombre_periodo(paquete.periodo).capitalize()} · del {c['desde'][8:]}/{c['desde'][5:7]}/{c['desde'][:4]} "
                          f"al {c['hasta'][8:]}/{c['hasta'][5:7]}/{c['hasta'][:4]}"),

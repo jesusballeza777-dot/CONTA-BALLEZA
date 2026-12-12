@@ -32,7 +32,6 @@ from despacho.respaldo import TABLAS
 from despacho.servicios import asignar
 from despacho.tests.base import usuario
 from libro import agentes, clasificacion, consultas, estados, expediente, exportar, parametros, reportes, terceros
-from libro.agentes import Caso
 from libro.agentes_simulado import ProveedorSimulado
 from libro.contabilidad import contabilizar
 from libro.expediente import ErrorExpediente
@@ -426,8 +425,12 @@ def activar_ag08(obj):
     with obj.con():
         parametros.definir("ia.evaluacion.casos_minimos", 1, "Piloto de la prueba", date(2027, 1, 1))
         parametros.definir("ia.evaluacion.acierto_minimo", 1, "Piloto de la prueba", date(2027, 1, 1))
-        extra = Caso(clave="AG-08|dictaminado", usa_modelo=False, determinista=dict(texto="Caso dictaminado para la evaluación", citas=[]))
-        p = agentes._procesar(agentes.AGENTES["AG-08"], extra, None, "manual", "observacion")
+        # La evaluación sólo cuenta lo que redactó el modelo de hoy (auditoría F06A–F12 · G4): el caso dictaminado es una
+        # nota «mostrada», no una versión determinista.
+        (extra,) = agentes.casos_ag08(PER)
+        extra.clave = "AG-08|dictaminado"
+        p = agentes._procesar(agentes.AGENTES["AG-08"], extra, ProveedorSimulado(), "manual", "observacion")
+        assert p.resultado == "mostrada", p.resultado
         PropuestaIA.objects.filter(pk=p.pk).update(decision="aceptada", decidida_por="contador", decidida_en=p.creado_en)
         assert agentes.evaluar("AG-08").aprobada
         agentes.activar("AG-08")

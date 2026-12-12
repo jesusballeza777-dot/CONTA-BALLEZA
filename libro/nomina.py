@@ -9,7 +9,9 @@ La dispersión se identifica en el banco contra esa nómina: el egreso liquida e
 Sin provisión aprobada el egreso no se identifica como nómina y se queda en conciliación. El pasivo de una nómina no puede
 quedar pagado de más: lo comprueba `contabilizar()` al escribir (una dispersión de 25,000 lo liquida una sola vez).
 """
+import csv
 import hashlib
+import io
 import json
 import re
 from datetime import date
@@ -61,10 +63,35 @@ def _exigir(permiso, mensaje):
 
 
 # ══════════════════════════════════════════════════════════════════════════════ El resumen: sólo totales (V-16)
+def _solo_dos_columnas(nombre, contenido):
+    """N1 (auditoría 4) · El archivo entero se guarda como original, así que entero se revisa: un libro de Excel trae una sola
+    hoja y ninguna celda fuera de las dos primeras columnas. Antes sólo se leía la primera hoja y las columnas con
+    encabezado: una segunda hoja o una columna sin título con datos por persona pasaba y se conservaba."""
+    por_persona = ("El sistema recibe únicamente totales (V-16): el archivo no se guardó.")
+    if str(nombre or "").lower().endswith((".xlsx", ".xlsm")):
+        from openpyxl import load_workbook
+        libro = load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
+        if len(libro.sheetnames) != 1:
+            raise ErrorNomina("NOM-PERSONA", f"El resumen es un libro de una sola hoja y éste trae {len(libro.sheetnames)} "
+                                             f"({', '.join(_texto(h, 30) for h in libro.sheetnames[:4])}). {por_persona}")
+        filas = [["" if v is None else str(v).strip() for v in fila] for fila in libro.worksheets[0].iter_rows(values_only=True)]
+    else:
+        texto = catalogo.decodificar(contenido)
+        delim = ";" if texto.count(";") > texto.count(",") else ","
+        filas = [[v.strip() for v in fila] for fila in csv.reader(io.StringIO(texto), delimiter=delim)]
+    for i, fila in enumerate(filas, start=1):
+        if any(v for v in fila[2:]):
+            raise ErrorNomina("NOM-PERSONA", f"La fila {i} trae datos fuera de las dos columnas del resumen (concepto e importe). Un archivo con "
+                                             f"más columnas puede traer datos por persona. {por_persona}")
+
+
 def leer_resumen(nombre, contenido):
     """Totales del resumen externo: dos columnas, concepto e importe, y sólo los renglones de la lista cerrada."""
     try:
+        _solo_dos_columnas(nombre, contenido)
         filas = catalogo._leer_tabla(nombre, contenido)
+    except ErrorNomina:
+        raise
     except Exception as e:
         raise ErrorNomina("NOM-FORMATO", f"«{_texto(nombre, 80)}» no se pudo leer como CSV ni como Excel ({type(e).__name__}).")
     if not filas or not {"concepto", "importe"} <= set(filas[0]):
@@ -175,10 +202,21 @@ def provision_de(clave):
 
 def por_pagar(clave):
     """Lo que el libro dice que falta por dispersar de la nómina: abonos menos cargos en su pasivo, por documento."""
-    cuenta = _cuentas().get(FUNCIONES["por_pagar"])
+    cuenta = cuenta_del_pasivo(clave)
     if cuenta is None:
         return CERO
     return sum((l.haber - l.debe for l in PolizaLinea.objects.filter(cuenta_id=cuenta, documento=clave)), CERO)
+
+
+def cuenta_del_pasivo(clave):
+    """La cuenta en que vive el pasivo de la nómina: la de su provisión (aunque la función se haya redefinido después de
+    liquidarla); sin provisión, la que hoy tiene la función."""
+    p = provision_de(clave)
+    if p is not None:
+        l = PolizaLinea.objects.filter(poliza_id=p.id, documento=clave, haber__gt=0).first()
+        if l is not None:
+            return l.cuenta_id
+    return _cuentas().get(FUNCIONES["por_pagar"])
 
 
 @transaccion_empresa
@@ -226,7 +264,7 @@ def estado_de(n):
     """Dónde va la nómina, leído del libro: su provisión, lo dispersado y lo que falta."""
     provision = provision_de(n.clave)
     falta = por_pagar(n.clave) if provision is not None else CERO
-    cuenta = _cuentas().get(FUNCIONES["por_pagar"])
+    cuenta = cuenta_del_pasivo(n.clave)
     dispersiones = []
     if provision is not None and cuenta:
         for l in (PolizaLinea.objects.filter(cuenta_id=cuenta, documento=n.clave, debe__gt=0).exclude(poliza_id=provision.id)

@@ -370,6 +370,17 @@ def _asegurar_rubros():
                                for c, p, e, n, o in RUBROS if c not in existentes])
 
 
+def decodificar(contenido):
+    """Texto de un CSV: UTF-8 (con o sin BOM) y, si no lo es, Windows-1252, que es como exportan CONTPAQi y Excel en México.
+    Nunca se sustituyen caracteres a ciegas: «Peña» no se vuelve «Pe�a»."""
+    for codificacion in ("utf-8-sig", "cp1252"):
+        try:
+            return contenido.decode(codificacion)
+        except UnicodeDecodeError:
+            continue
+    return contenido.decode("latin-1")
+
+
 def _leer_tabla(nombre, contenido):
     """Lee CSV o Excel y devuelve una lista de dicts con encabezados normalizados (sin acentos, en minúsculas)."""
     if nombre.lower().endswith((".xlsx", ".xlsm")):
@@ -377,7 +388,7 @@ def _leer_tabla(nombre, contenido):
         hoja = load_workbook(io.BytesIO(contenido), read_only=True, data_only=True).worksheets[0]
         filas = [[("" if v is None else str(v)).strip() for v in fila] for fila in hoja.iter_rows(values_only=True)]
     else:
-        texto = contenido.decode("utf-8-sig", errors="replace")
+        texto = decodificar(contenido)
         delim = ";" if texto.count(";") > texto.count(",") else ","
         filas = [[v.strip() for v in fila] for fila in csv.reader(io.StringIO(texto), delimiter=delim)]
     filas = [f for f in filas if any(f)]

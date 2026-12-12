@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from django.db.models import Max, Sum
+from django.db.models import Max, Q, Sum
 from django.utils import timezone
 
 from despacho.bitacora import registrar, transaccion_empresa
@@ -70,7 +70,7 @@ def _entre(desde, hasta):
 
 def _es_mes(texto):
     t = str(texto or "")
-    return len(t) == 7 and t[4] == "-" and t[:4].isdigit() and t[5:].isdigit() and 1 <= int(t[5:]) <= 12
+    return len(t) == 7 and t.isascii() and t[4] == "-" and t[:4].isdigit() and t[5:].isdigit() and 1 <= int(t[5:]) <= 12
 
 
 def _dinero(texto, que, codigo="ACT-3", cero=False):
@@ -79,14 +79,15 @@ def _dinero(texto, que, codigo="ACT-3", cero=False):
         d = Decimal(str(texto if texto not in (None, "") else "0").replace(",", "").strip())
     except (InvalidOperation, ValueError):
         raise ErrorActivo(codigo, f"{que}: «{texto}» no es un importe.")
-    if not d.is_finite() or d != d.quantize(CENT) or abs(d) >= Decimal("1e14") or d < 0 or (d == 0 and not cero):
+    # El tamaño se revisa antes de cuantizar: «1e30» no cabe en la precisión del contexto y `quantize` truena.
+    if not d.is_finite() or abs(d) >= Decimal("1e14") or d != d.quantize(CENT) or d < 0 or (d == 0 and not cero):
         raise ErrorActivo(codigo, f"{que}: indica un importe {'no negativo' if cero else 'mayor que cero'} con centavos exactos.")
     return d.quantize(CENT)
 
 
 def _entero(texto, que, minimo, maximo, codigo="ACT-3"):
     t = str(texto if texto is not None else "").strip()
-    if not t.isdigit() or not minimo <= int(t) <= maximo:
+    if not (t.isascii() and t.isdigit()) or len(t) > 9 or not minimo <= int(t) <= maximo:
         raise ErrorActivo(codigo, f"{que}: indica un número entero entre {minimo} y {maximo}.")
     return int(t)
 
@@ -207,6 +208,11 @@ def confirmar_ficha(*, descripcion, categoria, fecha_uso, vida_meses, tasa_fisca
             raise ErrorActivo("ACT-3", "Indica la fecha de adquisición.")
         costo = _dinero(costo, "Costo")
         cta = _cuenta(cuenta, cuentas_de_costo(), "Cuenta de costo")
+        # El mismo clic dos veces (regla 6): la ficha sin póliza con la misma descripción, fecha, costo, cuenta y evidencia ya existe.
+        gemela = Activo.objects.filter(estado="confirmado", poliza__isnull=True, descripcion=descripcion, fecha_adquisicion=fecha_adquisicion,
+                                       costo=costo, cuenta=cta, evidencia=evidencia).first()
+        if gemela is not None:
+            return gemela
     if fecha_uso < fecha_adquisicion:
         raise ErrorActivo("ACT-3", f"El uso ({fecha_uso:%d/%m/%Y}) no empieza antes de la adquisición ({fecha_adquisicion:%d/%m/%Y}).")
     vida = _entero(vida_meses, "Vida útil en meses", 1, 1200)
@@ -245,6 +251,13 @@ def confirmar_ficha(*, descripcion, categoria, fecha_uso, vida_meses, tasa_fisca
         primer_mes = ctx.periodo if previos else primer_mes_por_politica(fecha_uso)
     if primer_mes < _mes(fecha_uso):
         raise ErrorActivo("ACT-3", f"La primera cuota ({nombre_periodo(primer_mes)}) no puede ser anterior al inicio de uso.")
+    per = Periodo.objects.filter(anio_mes=primer_mes).first()
+    ultimo = Periodo.objects.aggregate(m=Max("anio_mes"))["m"] or ""
+    if (per is None and primer_mes <= ultimo) or (per is not None and (per.estado != "abierto" or per.solo_apertura)):
+        raise ErrorActivo("ACT-3", f"La primera cuota caería en {nombre_periodo(primer_mes)}, que "
+                                   f"{'no es un periodo de esta empresa' if per is None or per.solo_apertura else 'ya no está abierto'}: esa cuota "
+                                   "nunca se podría validar y el cierre quedaría detenido. Si el activo ya venía depreciándose, indica los "
+                                   "meses ya depreciados y su depreciación acumulada; si no, elige como primer mes un periodo abierto.")
     # Papel fiscal (N-16): la tasa la valida el contador contra el por ciento máximo vigente; el tope es el del art. 36.
     sug = sugerencia_fiscal(categoria, fecha_uso, costo)
     try:
@@ -329,6 +342,11 @@ def registrar_mejora(activo_id, *, linea_id=None, importe=None, fecha=None, evid
     restantes = [c for c in plan(a) if c.mes >= desde_mes]
     if not restantes and not adicionales:
         raise ErrorActivo("ACT-6", f"{a.clave} ya terminó su vida útil en ese mes: indica cuántos meses agrega la mejora.")
+    if poliza_id is None:
+        gemela = ActivoMejora.objects.filter(activo=a, poliza__isnull=True, fecha=fecha, importe=importe, desde_mes=desde_mes,
+                                             meses_adicionales=adicionales, evidencia=evidencia).first()
+        if gemela is not None:
+            return gemela                                      # el mismo clic dos veces: 0 efectos
     m = ActivoMejora.objects.create(activo=a, fecha=fecha, importe=importe, desde_mes=desde_mes, meses_adicionales=adicionales,
                                     poliza_id=poliza_id, renglon=renglon, evidencia=evidencia, registrada_por=ctx.nombre_usuario,
                                     registrada_en=timezone.now())
@@ -388,6 +406,30 @@ def costo_y_acumulada(a, fecha):
     acumulada = a.depreciacion_previa + (Depreciacion.objects.filter(activo=a, revertida_por__isnull=True, mes__lte=_mes(fecha))
                                          .aggregate(s=Sum("importe"))["s"] or CERO)
     return costo, acumulada
+
+
+def acumulada_historica(a, fecha):
+    """Depreciación acumulada como estaba en el mayor a esa fecha: una cuota revertida con contrapartida posterior todavía
+    contaba. Es para el catálogo y el cuadre a una fecha; la baja usa `costo_y_acumulada` (lo vigente)."""
+    q = Depreciacion.objects.filter(activo=a, mes__lte=_mes(fecha)).filter(Q(revertida_por__isnull=True) | Q(revertida_por__fecha_economica__gt=fecha))
+    return a.depreciacion_previa + (q.aggregate(s=Sum("importe"))["s"] or CERO)
+
+
+def impedimentos_de_baja(a, fecha):
+    """Lo que impide dar de baja el activo a esa fecha: cuotas del plan de meses anteriores sin publicar (el valor en libros
+    saldría mal y, ya dado de baja, esas cuotas no se podrían validar: el cierre quedaría detenido) y mejoras posteriores
+    (su costo se quedaría en la cuenta, sin activo). Devuelve el mensaje, o ''."""
+    publicados = set(Depreciacion.objects.filter(activo=a, revertida_por__isnull=True).values_list("mes", flat=True))
+    faltan = [c.mes for c in plan(a) if c.mes < _mes(fecha) and c.mes not in publicados]
+    if faltan:
+        return (f"{a.clave} tiene {len(faltan)} cuota(s) del plan sin publicar antes de {nombre_periodo(_mes(fecha))} "
+                f"({', '.join(nombre_periodo(m) for m in faltan[:6])}{'…' if len(faltan) > 6 else ''}): valídalas primero; el valor en "
+                "libros de la baja sale de lo publicado.")
+    mejora = a.mejoras.filter(Q(fecha__gt=fecha) | Q(desde_mes__gt=_mes(fecha))).order_by("fecha").first()
+    if mejora is not None:
+        return (f"{a.clave} tiene una mejora del {mejora.fecha:%d/%m/%Y} que cuenta desde {nombre_periodo(mejora.desde_mes)}: "
+                "la baja no puede ser anterior a ella.")
+    return ""
 
 
 def _baja(a):
@@ -568,6 +610,9 @@ def proponer_baja(activo_id, clase, fecha, motivo, precio=None, iva=None, cuenta
         raise ErrorActivo("ACT-9", "Indica si es baja o venta, la fecha y el motivo.")
     if fecha < a.fecha_uso:
         raise ErrorActivo("ACT-9", f"{a.clave} empezó a usarse el {a.fecha_uso:%d/%m/%Y}: la baja no puede ser anterior.")
+    impide = impedimentos_de_baja(a, fecha)
+    if impide:
+        raise ErrorActivo("ACT-9", impide)
     costo, acumulada = costo_y_acumulada(a, fecha)
     libros = costo - acumulada
     precio_ = _dinero(precio, "Precio de venta (sin IVA)", "ACT-9") if clase == "venta" else CERO
@@ -612,9 +657,12 @@ def catalogo_de_activos(fecha):
     out = []
     for a in Activo.objects.select_related("cuenta").order_by("id"):
         costo, acumulada = costo_y_acumulada(a, fecha)
+        acumulada = acumulada_historica(a, fecha)
         baja = _baja(a)
-        fuera = a.estado == "anulado" or (baja is not None and baja.fecha <= fecha)
-        out.append(dict(activo=a, estado=estado_de(a, fecha), categoria=CATEGORIAS[a.categoria], costo=costo, acumulada=acumulada,
+        aun_no = a.fecha_adquisicion > fecha                   # a esa fecha todavía no se había comprado: no está en el mayor
+        fuera = a.estado == "anulado" or aun_no or (baja is not None and baja.fecha <= fecha)
+        out.append(dict(activo=a, estado="Aún no adquirido" if aun_no and a.estado != "anulado" else estado_de(a, fecha),
+                        categoria=CATEGORIAS[a.categoria], costo=costo, acumulada=acumulada,
                         libros=CERO if fuera else costo - acumulada, baja=baja, vigente=not fuera))
     return out
 

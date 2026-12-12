@@ -10,7 +10,7 @@ La programación diaria (cron, 06:00) es del despliegue: aquí sólo vive el com
 """
 from collections import Counter
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from despacho import ia
 from despacho.models import Asignacion, Empresa
@@ -28,6 +28,10 @@ class Command(BaseCommand):
         empresas = Empresa.objects.filter(estado="activa").order_by("rfc")
         if opciones["rfc"]:
             empresas = empresas.filter(rfc__in=[r.upper() for r in opciones["rfc"]])
+        fallidas = []
+        # Primero el informe determinista de TODAS las empresas; después, y aparte, el comentario de los agentes. Así un
+        # proveedor de IA lento no retrasa el informe de nadie, y lo que falle en una empresa no deja sin informe a las demás.
+        con_informe = []
         for empresa in empresas:
             contador = next((a.usuario for a in Asignacion.objects.filter(empresa=empresa, rol="contador").select_related("usuario")
                              .order_by("id") if a.vigente()), None)
@@ -39,7 +43,12 @@ class Command(BaseCommand):
                 ctx.verificar()
                 return informe.generar()
 
-            res = ejecutar_tarea(empresa.rfc, contador, "informe_d1", tarea)
+            try:
+                res = ejecutar_tarea(empresa.rfc, contador, "informe_d1", tarea)
+            except Exception as e:
+                fallidas.append(empresa.rfc)
+                self.stderr.write(f"{empresa.rfc}: el informe NO se generó ({type(e).__name__}: {str(e)[:200]}). Las demás empresas siguen.")
+                continue
             if res is None:
                 self.stdout.write(f"{empresa.rfc}: tarea cancelada (permiso revocado).")
                 continue
@@ -47,8 +56,10 @@ class Command(BaseCommand):
             r = inf.contenido["resumen"]
             self.stdout.write(f"{empresa.rfc}: informe del {inf.fecha:%d/%m/%Y} v{inf.version} "
                               f"{'generado' if nuevo else 'sin cambios'} · {r['abiertos']} sin cerrar · {r['altos']} alto(s) · {inf.hash[:12]}")
+            con_informe.append((empresa, contador))
+        for empresa, contador in con_informe:
             if not ia.encendida():
-                continue
+                break
             # F08 · El comentario de los agentes va después y aparte: el informe determinista ya quedó publicado y nada de lo
             # que pase aquí lo cambia ni lo detiene (RQ-39).
 
@@ -64,3 +75,5 @@ class Command(BaseCommand):
             if resumen is not None:
                 conteo = sum(resumen.values(), Counter())
                 self.stdout.write(f"{empresa.rfc}: agentes en observación · " + (", ".join(f"{n} {k}" for k, n in sorted(conteo.items())) or "sin casos"))
+        if fallidas:
+            raise CommandError(f"El informe D+1 no se generó en: {', '.join(fallidas)}.")

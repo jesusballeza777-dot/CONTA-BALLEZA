@@ -37,6 +37,12 @@ def _fecha(texto):
         return None
 
 
+def _entero(texto):
+    """Un identificador que llega del formulario: dígitos ASCII o 0 (que no existe), nunca un 500."""
+    t = str(texto or "").strip()
+    return int(t) if t.isascii() and t.isdigit() and len(t) <= 18 else 0
+
+
 def _permisos(request):
     rol = request.contexto.rol
     return {f"puede_{k}": puede(rol, p) for k, p in (
@@ -122,7 +128,7 @@ def accion(request, rfc, periodo):
             messages.success(request, f"Parámetro «{p.clave}» propuesto con su fuente, del {p.vigente_desde:%d/%m/%Y} al {p.vigente_hasta:%d/%m/%Y}. "
                                       "No cuenta para ningún papel hasta que lo firme el fiscalista.")
         elif que == "firmar":
-            p = fiscal.firmar_parametro(P.get("parametro") or 0)
+            p = fiscal.firmar_parametro(_entero(P.get("parametro")))
             messages.success(request, f"Parámetro «{p.clave}» firmado por {p.firmado_por}: rige del {p.vigente_desde:%d/%m/%Y} al {p.vigente_hasta:%d/%m/%Y}.")
         elif que == "resolver":
             r = fiscal.resolver(clase, periodo, P.get("clave", ""), P.get("decision", ""), P.get("motivo", ""))
@@ -135,6 +141,7 @@ def accion(request, rfc, periodo):
             h = fiscal.devolver(clase, periodo, P.get("motivo", ""))
             messages.success(request, f"Papel devuelto al contador: nace el hallazgo {h.id} con el motivo.")
         elif que == "acuse":
+            fiscal.exigir_acuse()                    # X4 · antes de guardar el archivo: quien no puede registrar no deja originales
             fuente = None
             f = request.FILES.get("archivo")
             if f is not None:

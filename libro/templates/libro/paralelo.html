@@ -25,6 +25,13 @@
 <div class="small" style="margin-top:4px">Balanza cargada: saldos deudores {{ acta.resumen.deudor|dinero }} · acreedores {{ acta.resumen.acreedor|dinero }}.</div>
 {% if acta.diferencias %}<h3 style="margin-top:8px">Diferencias ({{ acta.diferencias|length }})</h3><ul id="diferencias_apertura">{% for d in acta.diferencias|slice:":40" %}<li><span class="mono">{{ d.codigo }}</span>{% if d.fila %} · fila {{ d.fila }}{% endif %} · {{ d.texto }}</li>{% endfor %}</ul>{% if acta.diferencias|length > 40 %}<p class="small">…y {{ acta.diferencias|length|add:"-40" }} más.</p>{% endif %}
 <p class="small"><b>No se firma.</b> Se corrige en CONTPAQi o en el catálogo de la empresa y se carga de nuevo.</p>{% endif %}
+{% if acta.estado == "borrador" %}<details id="lineas_apertura" style="margin-top:6px" open><summary><b>Lo que publicaría la póliza de apertura</b> ({{ acta.resumen.lineas|length }} cuentas y {{ acta.partidas|length }} partidas)</summary>
+<table id="lineas_cuentas"><thead><tr><th>Cuenta</th><th class="r">Cargo</th><th class="r">Abono</th></tr></thead><tbody>
+{% for c, s in acta.resumen.lineas.items %}<tr id="linea_{{ c }}"><td class="mono">{{ c }}</td>{% if s|first == "-" %}<td></td><td class="r mono">{{ s|slice:"1:"|dinero }}</td>{% else %}<td class="r mono">{{ s|dinero }}</td><td></td>{% endif %}</tr>{% endfor %}
+</tbody></table>
+<table id="lineas_partidas" style="margin-top:4px"><thead><tr><th>Tipo</th><th>RFC</th><th>Tercero</th><th>Folio</th><th>UUID</th><th>Fecha</th><th class="r">Total</th><th class="r">Saldo</th></tr></thead><tbody>
+{% for p in acta.partidas|slice:":200" %}<tr><td>{{ p.tipo }}</td><td class="mono">{{ p.rfc }}</td><td>{{ p.nombre }}</td><td>{{ p.folio }}</td><td class="mono small">{{ p.uuid|default:"sin UUID" }}</td><td>{{ p.fecha }}</td><td class="r mono">{{ p.total|dinero }}</td><td class="r mono">{{ p.saldo|dinero }}</td></tr>{% endfor %}
+</tbody></table>{% if acta.partidas|length > 200 %}<p class="small">…y {{ acta.partidas|length|add:"-200" }} partidas más: vienen completas en el archivo original del acta.</p>{% endif %}</details>{% endif %}
 {% if acta.estado == "firmada" %}<div id="acta_firmada" style="margin-top:6px">Firmada por <b>{{ acta.firmada_por }}</b> el {{ acta.firmada_en|date:"d/m/Y H:i" }} · póliza <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo acta.poliza_id %}">{{ acta.poliza.folio }}</a>{% if acta.nota_sin_uuid %} · partidas sin UUID: «{{ acta.nota_sin_uuid }}»{% endif %}</div>
 {% elif acta.estado == "borrador" %}
   {% if not puede_firmar_apertura %}<p class="small" id="firma_del_contador">Cuadra al centavo. La firma el contador.</p>

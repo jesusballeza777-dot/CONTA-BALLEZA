@@ -1,4 +1,5 @@
 """Pantallas comunes del despacho: entrada, portafolio, nueva empresa (B-19) y confirmación del perfil."""
+import subprocess
 from datetime import date
 from pathlib import Path
 
@@ -25,8 +26,10 @@ def es_socio(usuario):
 def es_externo(usuario):
     """F11 · Un dueño no es del despacho: todas sus asignaciones vigentes son de dueño. No ve nada interno."""
     hoy = timezone.localdate()
-    roles = {a.rol for a in Asignacion.objects.filter(usuario=usuario) if a.vigente(hoy)}
-    return bool(roles) and roles == {"dueno"} and not es_socio(usuario)
+    suyas = list(Asignacion.objects.filter(usuario=usuario))
+    roles = {a.rol for a in suyas if a.vigente(hoy)} or {a.rol for a in suyas}
+    # R9 · Con el acceso retirado sigue siendo una persona externa: lo dice su historia, no sólo lo vigente.
+    return bool(roles) and roles == {"dueno"} and not es_socio(usuario) and not usuario.is_staff
 
 
 @login_required
@@ -193,6 +196,11 @@ def respaldos(request):
                 messages.error(request, "Acción desconocida.")
         except (salida.SalidaInvalida, RespaldoInvalido) as e:
             messages.error(request, f"No se pudo: {e}")
+        except (subprocess.CalledProcessError, OSError) as e:
+            # pg_dump o pg_restore fallaron, o el disco no tiene espacio: se informa al socio, no un error 500.
+            registrar_despacho("RESPALDO_FALLIDO", {"rfc": empresa.rfc, "accion": que, "error": type(e).__name__}, usuario=request.user.username)
+            messages.error(request, f"No se pudo completar «{que}» de {empresa.rfc}: falló la herramienta de respaldo de la base de datos "
+                                    f"({type(e).__name__}). No quedó ningún archivo a medias; revisa el servidor y vuelve a intentar.")
         return redirect("respaldos")
     filas = []
     for e in Empresa.objects.order_by("razon_social"):

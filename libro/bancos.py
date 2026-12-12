@@ -1469,6 +1469,22 @@ def huecos_de_cortes(cb, desde, hasta):
     return huecos
 
 
+def huecos_de_estados(cb, desde, hasta):
+    """Como `huecos_de_cortes`, con los estados definitivos dentro de la cadena. Un definitivo cubre su rango (los cortes
+    diarios que caen dentro ya no cuentan), pero no lo que hay antes ni entre dos definitivos: si el saldo final de un tramo
+    no es el inicial del siguiente, falta un estado en medio (I2)."""
+    todos = list(CorteBancario.objects.filter(cuenta_bancaria=cb, fecha_fin__lte=hasta).order_by("fecha_ini", "fecha_fin", "id"))
+    definitivos = [c for c in todos if c.clase == "definitivo"]
+    cadena = [c for c in todos if c.clase == "definitivo"
+              or not any(d.fecha_ini <= c.fecha_ini and c.fecha_fin <= d.fecha_fin for d in definitivos)]
+    huecos = []
+    for a, b in zip(cadena, cadena[1:]):
+        if b.fecha_fin >= desde and b.fecha_ini > a.fecha_fin and a.saldo_fin != b.saldo_ini:
+            huecos.append(dict(desde=a.fecha_fin, hasta=b.fecha_ini, saldo_fin=a.saldo_fin, saldo_ini=b.saldo_ini,
+                               diferencia=b.saldo_ini - a.saldo_fin))
+    return huecos
+
+
 def conciliar(cb, periodo):
     """B-24 · Saldo del banco − cheques en tránsito + depósitos en tránsito = saldo en libros, al último día del periodo.
 

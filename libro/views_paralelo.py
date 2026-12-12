@@ -34,6 +34,12 @@ def _fecha(texto):
         return None
 
 
+def _entero(texto):
+    """Un identificador que llega del formulario: dígitos ASCII o 0 (que no existe), nunca un 500."""
+    t = str(texto or "").strip()
+    return int(t) if t.isascii() and t.isdigit() and len(t) <= 18 else 0
+
+
 def _archivo(request, campo, error, codigo):
     """(nombre, contenido) de un archivo subido; vacío si no vino. Uno que excede el tope no se lee."""
     f = request.FILES.get(campo)
@@ -122,7 +128,7 @@ def accion(request, rfc, periodo):
                 messages.warning(request, f"Acta de diferencias v{acta.version}: {len(acta.diferencias)} diferencia(s). No se firma: se corrige "
                                           "en CONTPAQi o en el catálogo y se carga de nuevo (A52).")
         elif que == "firmar_apertura":
-            acta = migracion.firmar(P.get("acta") or 0, P.get("huella", ""), P.get("nota_sin_uuid", ""))
+            acta = migracion.firmar(_entero(P.get("acta")), P.get("huella", ""), P.get("nota_sin_uuid", ""))
             messages.success(request, f"Acta de apertura v{acta.version} firmada: póliza {acta.poliza.folio} con {len(acta.partidas)} partidas, "
                                       "cada una con su documento de cartera. Empieza el paralelo; el libro oficial sigue en CONTPAQi (DEC-01).")
         elif que == "comparar":
@@ -135,10 +141,10 @@ def accion(request, rfc, periodo):
                                          f"{n} diferencia(s); cada una se clasifica con su nota"
                                          + (f" ({comp.resumen['heredadas']} conservan la que ya tenían)." if comp.resumen["heredadas"] else ".")))
         elif que == "clasificar":
-            paralelo.clasificar(P.get("comparacion") or 0, P.get("clave", ""), P.get("clase", ""), P.get("nota", ""))
+            paralelo.clasificar(_entero(P.get("comparacion")), P.get("clave", ""), P.get("clase", ""), P.get("nota", ""))
             messages.success(request, f"Diferencia clasificada como «{paralelo.CLASES[P.get('clase')].lower()}».")
         elif que == "firmar_mes":
-            comp = paralelo.firmar(P.get("comparacion") or 0, P.get("huella", ""))
+            comp = paralelo.firmar(_entero(P.get("comparacion")), P.get("huella", ""))
             messages.success(request, f"{nombre_periodo(comp.periodo).capitalize()} conciliado y firmado por {comp.firmada_por}: van "
                                       f"{len(paralelo.racha())} cierre(s) del paralelo.")
         elif que == "proponer":
@@ -146,7 +152,7 @@ def accion(request, rfc, periodo):
             messages.success(request, f"Acta de transición v{acta.version} propuesta con tu firma: el libro oficial sería este sistema desde "
                                       f"{nombre_periodo(acta.oficial_desde)}. La decide el socio.")
         elif que == "decidir":
-            acta = paralelo.decidir_transicion(P.get("acta") or 0, P.get("decision") == "aprobar", P.get("motivo", ""), P.get("huella", ""))
+            acta = paralelo.decidir_transicion(_entero(P.get("acta")), P.get("decision") == "aprobar", P.get("motivo", ""), P.get("huella", ""))
             if acta.estado == "aprobada":
                 messages.success(request, f"Acta de transición v{acta.version} aprobada: desde {nombre_periodo(acta.oficial_desde)} el libro "
                                           "oficial es este sistema.")
@@ -184,11 +190,11 @@ def nomina_accion(request, rfc, periodo):
             messages.success(request, f"Resumen de {n.clave} registrado: sólo totales. No se movió ningún saldo: revisa la póliza de provisión "
                                       "y apruébala.")
         elif que == "aprobar":
-            n, r = nomina.aprobar(P.get("nomina") or 0, P.get("huella", ""))
+            n, r = nomina.aprobar(_entero(P.get("nomina")), P.get("huella", ""))
             messages.success(request, f"Provisión de {n.clave} publicada con la póliza {r.folio}." if r.nuevo else
                              f"La provisión de {n.clave} ya estaba publicada ({r.folio}): no se registró otra vez.")
         elif que == "retirar":
-            n = nomina.retirar(P.get("nomina") or 0, P.get("motivo", ""))
+            n = nomina.retirar(_entero(P.get("nomina")), P.get("motivo", ""))
             messages.success(request, f"Resumen de {n.clave} retirado.")
         else:
             messages.error(request, "Acción desconocida.")

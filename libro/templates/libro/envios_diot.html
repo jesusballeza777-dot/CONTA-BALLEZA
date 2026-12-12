@@ -16,6 +16,10 @@
 <select name="decision" required aria-label="Decisión">{% for o in f.opciones %}<option value="{{ o.0 }}">{{ o.1 }}</option>{% endfor %}</select>
 <input type="text" name="motivo" required minlength="5" placeholder="Motivo o evidencia de la decisión" size="44" aria-label="Motivo"> <button name="accion" value="resolver">Resolver</button></form>
 {% elif f.opciones %}<div class="small">Lo resuelve el fiscalista con su decisión y su motivo.</div>
+{% elif f.pide_pais and puede_clasificar %}<form method="post" action="{% url 'libro:envios_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px" id="residencia_{{ f.tercero_id }}">{% csrf_token %}<input type="hidden" name="destino" value="diot"><input type="hidden" name="tercero" value="{{ f.tercero_id }}">
+<label>País <input type="text" name="pais" required minlength="3" maxlength="3" size="4" placeholder="USA" aria-label="País de residencia (tres letras)"></label>
+<label>Id. fiscal <input type="text" name="id_fiscal" maxlength="40" size="16" aria-label="Número de identificación fiscal (opcional)"></label>
+<button name="accion" value="residencia">Guardar en el tercero</button></form>
 {% elif f.tercero_id and puede_clasificar %}<form method="post" action="{% url 'libro:envios_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px" id="clasificar_{{ f.tercero_id }}">{% csrf_token %}<input type="hidden" name="destino" value="diot"><input type="hidden" name="tercero" value="{{ f.tercero_id }}">
 <select name="tipo_tercero" required aria-label="Tipo de tercero">{% for k, v in tipos_tercero %}<option value="{{ k }}">{{ k }} · {{ v }}</option>{% endfor %}</select>
 <select name="tipo_operacion" required aria-label="Tipo de operación"><option value="">Tipo de operación…</option>{% for k, v in tipos_operacion %}<option value="{{ k }}">{{ k }} · {{ v }}</option>{% endfor %}</select>

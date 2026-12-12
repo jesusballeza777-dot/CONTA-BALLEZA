@@ -248,7 +248,11 @@ class Command(F09):
         # ───────────────────────────────────────────────────────────── 6 · DIOT ≠ papel
         self.titulo("6 · DIOT ≠ papel de IVA → no se genera")
         real_partidas = diot._partidas
-        with mock.patch.object(diot, "_partidas", lambda *a, **kw: real_partidas(*a, **kw)[1:]), self.fis(self.mic):
+        def incompleta(*a, **kw):                    # se queda fuera un renglón con tercero (la decisión sobre los «sin tercero» sigue amparando lo mismo)
+            todas = real_partidas(*a, **kw)
+            fuera = next(p for p in todas if p["tercero"] is not None)
+            return [p for p in todas if p is not fuera]
+        with mock.patch.object(diot, "_partidas", incompleta), self.fis(self.mic):
             malo = diot.preparar(DIC)
             msg = self.niega_envio(envios.generar, "diot", DIC, motivo="Otra versión")
         for x in malo["cuadre"]:

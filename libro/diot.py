@@ -128,10 +128,35 @@ def clasificar_tercero(tercero_id, tipo_tercero, tipo_operacion):
     return t
 
 
+@transaccion_empresa
+def capturar_residencia(tercero_id, pais, id_fiscal=""):
+    """X2 · El país de residencia (y, si se tiene, el número de identificación fiscal) de un proveedor extranjero, que la DIOT
+    exige. Queda en el tercero con su rastro: quién lo capturó y qué decía antes."""
+    if not puede(actual().rol, "clasificar_tercero_diot"):
+        registrar("PERMISO_DENEGADO", {"permiso": "clasificar_tercero_diot"})
+        raise ErrorDiot("DIOT-PERMISO", "Los datos del tercero para la DIOT los captura el contador o el fiscalista.")
+    t = Tercero.objects.select_for_update().filter(pk=tercero_id).first()
+    if t is None:
+        raise ErrorDiot("DIOT-TERCERO", "Ese tercero no existe en esta empresa.")
+    pais = "".join(str(pais or "").split()).upper()
+    id_fiscal = " ".join(str(id_fiscal or "").split())[:40]
+    if len(pais) != 3 or not pais.isascii() or not pais.isalpha() or pais == "MEX":
+        raise ErrorDiot("DIOT-TERCERO", "Indica el país de residencia con su clave de tres letras (USA, CAN, DEU…); no puede ser MEX.")
+    nuevo_id = id_fiscal or t.id_fiscal
+    if ((t.residencia or "").strip(), t.id_fiscal) == (pais, nuevo_id):
+        return t
+    antes = dict(residencia=(t.residencia or "").strip(), id_fiscal=t.id_fiscal)
+    Tercero.objects.filter(pk=t.pk).update(residencia=pais, id_fiscal=nuevo_id)
+    t.residencia, t.id_fiscal = pais, nuevo_id
+    registrar("TERCERO_RESIDENCIA", {"tercero": t.id, "rfc": t.rfc, "antes": antes, "residencia": pais, "id_fiscal": nuevo_id})
+    return t
+
+
 # ══════════════════════════════════════════════════════════════════════════════ Del papel de IVA a los renglones
 def _faltante(clave, texto, bloquea=True, opciones=(), importe=None, tercero_id=None):
-    return dict(clave=clave, texto=texto, bloquea=bool(bloquea), opciones=[list(o) for o in opciones],
-                importe=_s(importe) if importe is not None else None, tercero_id=tercero_id, resolucion=None)
+    importe = _s(importe) if importe is not None else None
+    return dict(clave=clave, texto=texto, bloquea=bool(bloquea), opciones=[list(o) for o in opciones], importe=importe, tercero_id=tercero_id,
+                resolucion=None, huella=fiscal.huella_faltante(clave, importe))
 
 
 def _grupo(clave, nombre, rfc="", tercero=None, tipo_tercero=None, tipo_operacion=None):
@@ -206,7 +231,9 @@ def _sin_iva(periodo):
         b = fiscal._bases(cfdi)
         if not (b["exento"] or b["base0"] or b["otras"]):
             continue
-        p = a.importe / d.total
+        # F2 · Las bases del CFDI vienen en su moneda: lo pagado (valor en libros, en pesos) entre el total en esa moneda da
+        # la proporción ya convertida. En pesos, es la proporción de siempre.
+        p = a.importe / (d.total_original if d.total_original else d.total)
         out.append(dict(tercero=d.tercero, nombre=d.tercero.nombre, rfc=d.tercero.rfc, exento=_dos(b["exento"] * p), tasa_cero=_dos(b["base0"] * p),
                         sin_desglose=_dos(b["otras"] * p), documento=d.folio, poliza=a.poliza_id, fecha=a.fecha_efecto.isoformat()))
     return out
@@ -257,6 +284,8 @@ def preparar(periodo):
 
     def resuelto(f):
         r = ultimas.get(f["clave"])
+        if r is not None and r.huella and r.huella != f["huella"]:
+            return None                         # F8 · la decisión amparaba otro importe: se decide de nuevo
         if r is not None and r.decision in [o[0] for o in f["opciones"]]:
             f["resolucion"] = dict(decision=r.decision, etiqueta=dict(map(tuple, f["opciones"]))[r.decision], motivo=r.motivo, por=r.por,
                                    en=timezone.localtime(r.en).strftime("%d/%m/%Y %H:%M"))
@@ -274,9 +303,24 @@ def preparar(periodo):
                       importe=sum((p["iva"] for p in sin_tercero), CERO))
         al_global = resuelto(f) == "global"
         faltantes.append(f)
+    # X2 · Un tercero nacional con RFC genérico no cabe como proveedor nacional (04): el fiscalista decide si va al renglón global.
+    genericos, van_al_global = {}, set()
     for p in partidas:
         t = p["tercero"]
-        if t is None:
+        if t is not None and es_generico(t.rfc) and propuesta_tipo(t) == "04":
+            genericos.setdefault(t.id, [t, CERO])[1] += p["iva"]
+    for tid, (t, iva_t) in sorted(genericos.items()):
+        f = _faltante(f"generico|{tid}", f"{t.nombre} trae el RFC genérico nacional ({t.rfc}) y {fm(iva_t)} de IVA pagado en el periodo: no puede "
+                      "informarse como proveedor nacional. Se corrige su RFC en el catálogo de terceros o el fiscalista decide cómo se informa.",
+                      opciones=(("global", "Se informa en el renglón de proveedor global (tipo 15 · operación 87)"),), importe=iva_t, tercero_id=tid)
+        if resuelto(f) == "global":
+            van_al_global.add(tid)
+        faltantes.append(f)
+    for p in partidas:
+        t = p["tercero"]
+        if t is not None and t.id in van_al_global:
+            g = grupos.setdefault("global", _grupo("global", "Proveedor global", tipo_tercero=GLOBAL[0], tipo_operacion=GLOBAL[1]))
+        elif t is None:
             g = grupos.setdefault("global" if al_global else "sin", _grupo(
                 "global" if al_global else "sin", "Proveedor global" if al_global else "Sin tercero identificado",
                 tipo_tercero=GLOBAL[0] if al_global else None, tipo_operacion=GLOBAL[1] if al_global else None))
@@ -310,7 +354,13 @@ def preparar(periodo):
         g = grupos[clave]
         g["no_objeto"] = g["sin_desglose"] if no_objeto else CERO
         t = g["tercero"]
-        if t is not None:
+        if t is not None and t.id in genericos:
+            pass                                 # ya tiene su faltante «generico|…»: no se le pide además clasificarlo
+        elif t is not None:
+            if g["tipo_tercero"] == "05" and (not (t.residencia or "").strip() or (t.residencia or "").strip().upper() == "MEX"):
+                faltantes.append(dict(_faltante(f"extranjero|{t.id}", f"{t.nombre} se informa como proveedor extranjero y su ficha no trae el "
+                                                "país de residencia: se captura aquí, una vez (el renglón saldría sin país o como nacional).",
+                                                tercero_id=t.id), pide_pais=True))
             if not g["tipo_tercero"] or not g["tipo_operacion"]:
                 faltantes.append(_faltante(f"clasificar|{t.id}", f"{t.nombre} ({t.rfc}) no tiene tipo de tercero ni de operación para la DIOT: se "
                                            "capturan una vez y se reutilizan.", tercero_id=t.id))
@@ -365,8 +415,9 @@ def resolver(periodo, clave, decision, motivo):
     if len(motivo) < 5:
         raise ErrorDiot("DIOT-MOTIVO", "Escribe el motivo o la evidencia de la decisión.")
     r = ResolucionFiscal.objects.create(periodo=periodo, clase="diot", clave=clave, decision=decision, motivo=motivo, por=ctx.nombre_usuario,
-                                        rol=ctx.rol, en=timezone.now())
-    registrar("FALTANTE_DIOT_RESUELTO", {"periodo": periodo, "clave": clave, "decision": decision, "motivo": motivo, "importe": f["importe"]})
+                                        rol=ctx.rol, en=timezone.now(), huella=f["huella"])
+    registrar("FALTANTE_DIOT_RESUELTO", {"periodo": periodo, "clave": clave, "decision": decision, "motivo": motivo, "importe": f["importe"],
+                                        "huella": f["huella"]})
     return r
 
 

@@ -1031,6 +1031,14 @@ class Bancos(Encendida, Nucleo, TestCase):
             extra = Caso(clave=f"{agente}|dictaminado", usa_modelo=False, determinista=dict(texto="Caso dictaminado para la evaluación", citas=[]))
             p = agentes._procesar(agentes.AGENTES[agente], extra, None, "manual", "observacion")
             PropuestaIA.objects.filter(pk=p.pk).update(decision="aceptada", decidida_por="contador", decidida_en=p.creado_en)
+            if agentes.AGENTES[agente].usa_modelo:               # la evaluación sólo cuenta lo que redactó el modelo de hoy (auditoría G4)
+                self.assertFalse(agentes.evaluar(agente).aprobada, "Un dictamen sobre la versión determinista no evalúa al modelo")
+                extra = Caso(clave=f"{agente}|redactado", datos=dict(que_se_necesita="saber a qué factura corresponde el depósito", movimiento="un depósito",
+                                                                     fecha="08/12/2026", cuenta="BBVA", descripcion_del_banco="DEPOSITO", referencia=""),
+                             hechos=dict(importe="12000.00"), determinista=dict(texto="Caso dictaminado para la evaluación", citas=[]))
+                p = agentes._procesar(agentes.AGENTES[agente], extra, self.prov, "manual", "observacion")
+                self.assertEqual((p.resultado, p.modelo), ("mostrada", "simulado-1"))
+                PropuestaIA.objects.filter(pk=p.pk).update(decision="aceptada", decidida_por="contador", decidida_en=p.creado_en)
             self.assertTrue(agentes.evaluar(agente).aprobada)
             agentes.activar(agente)
 

@@ -76,7 +76,7 @@ def inicio(request, rfc, periodo):
     historial = cierre.historial(periodo)
     return render(request, "libro/cierre.html", _base(
         request, L=L, periodo_nombre=nombre_periodo(periodo), conteo=L.conteo, historial=historial, reaperturas=cierre.reaperturas(periodo),
-        efectos=cierre.efectos_externos(periodo), posteriores=cierre.salidas_posteriores(periodo) if L.cierre else [],
+        efectos=cierre.efectos_para_reabrir(periodo) if L.cierre else cierre.efectos_externos(periodo), posteriores=cierre.salidas_posteriores(periodo) if L.cierre else [],
         tardios=cierre.tardios(periodo) if L.periodo_estado == "cerrado" else [], periodo_abierto=abierto,
         fecha_tardio=reloj.hoy().isoformat(), retenida=cierre.retenida(periodo) if L.cierre else "", cifras_nombres=cierre.CIFRAS,
         clases_efecto={k: v for k, v in cierre.CLASES_EFECTO.items() if k != "paquete_publicado"}, estados_reapertura=cierre.ESTADOS_REAPERTURA,

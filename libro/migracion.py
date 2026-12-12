@@ -173,11 +173,17 @@ def leer_partidas(nombre, contenido, corte=None, con_importes=True):
                 uuid = str(uuid_.UUID(crudo)) if crudo else None
             except ValueError:
                 raise ErrorMigracion("MIG-UUID", f"En {donde} el UUID «{_texto(crudo, 40)}» no es un folio fiscal válido.")
-            if str(f.get("moneda") or "MXN").strip().upper() not in ("MXN", ""):
+            moneda = str(f.get("moneda") or "MXN").strip().upper() or "MXN"
+            if moneda != "MXN" and con_importes:
                 raise ErrorMigracion("MIG-MONEDA", f"En {donde} la partida {folio} está en {_texto(f.get('moneda'), 5)}: la apertura migra "
                                                    "partidas en pesos; las de moneda extranjera las captura el contador aparte.")
+            if not re.fullmatch(r"[A-Z]{3}", moneda):
+                raise ErrorMigracion("MIG-MONEDA", f"En {donde} la moneda de {folio} es una clave de tres letras (MXN, USD…), no "
+                                                   f"«{_texto(f.get('moneda'), 5)}».")
             saldo = _importe(f.get("saldo"), f"el saldo de {folio} ({donde})")
             p = dict(fila=f["_fila"], tipo=tipo, rfc=rfc, nombre=_texto(f.get("nombre"), 160), folio=folio, uuid=uuid, saldo=_s(saldo))
+            if not con_importes:
+                p["moneda"] = moneda                    # el paralelo compara las partidas en moneda extranjera en sus unidades
             if con_importes:
                 total = _importe(f.get("total"), f"el total de {folio} ({donde})")
                 iva = _importe(f.get("iva"), f"el IVA de {folio}", CERO)
@@ -195,6 +201,8 @@ def leer_partidas(nombre, contenido, corte=None, con_importes=True):
                                                     "excede al IVA ni al saldo.")
                 fecha = _fecha(f.get("fecha"), f"la fecha de {folio} ({donde})")
                 vence = _fecha(f.get("vence"), f"el vencimiento de {folio}", obligatoria=False)
+                if vence is not None and vence < fecha:
+                    raise ErrorMigracion("MIG-FECHA", f"En {donde} {folio} vence el {vence:%d/%m/%Y}, antes de su fecha ({fecha:%d/%m/%Y}).")
                 if corte is not None and fecha > corte:
                     raise ErrorMigracion("MIG-FECHA", f"En {donde} {folio} es del {fecha:%d/%m/%Y}, posterior al corte ({corte:%d/%m/%Y}).")
                 metodo = str(f.get("metodo") or "").strip().upper() or None
@@ -229,17 +237,26 @@ def cuenta_de(externo, equivalencias=None):
         return None
 
 
-def mapear(filas):
+def controles_todos():
+    """Todas las cuentas de control de terceros (cualquier rol y moneda): el nivel al que se compara una balanza ajena."""
+    return {c.cuenta_padre_id: c.rol for c in ControlTercero.objects.all()}
+
+
+def mapear(filas, comparar=False):
     """Lleva la balanza de CONTPAQi al catálogo de la empresa.
 
     Devuelve (saldos por cuenta afectable, saldo por cuenta de control, problemas, ignoradas). Lo que cuelga de una cuenta
     de control de terceros se acumula en ella: allá las subcuentas por cliente no son las de aquí; la partida es el detalle.
+
+    `comparar=True` es el paralelo mensual: no abre nada, sólo compara saldos en pesos. Ahí toda cuenta de control (clientes,
+    proveedores, anticipos, moneda extranjera) se acumula en su cuenta padre y las cuentas en otra moneda o inactivas entran
+    a la comparación con su saldo, en vez de explicarse con las reglas de la apertura.
     """
     equivalencias = dict(EquivalenciaExterna.objects.filter(sistema=SISTEMA).values_list("codigo_externo", "cuenta_id"))
-    ctl = controles()
+    ctl = controles_todos() if comparar else controles()
     prefijos = {consultas.prefijo(c): c for c in ctl}
-    otros_controles = {consultas.prefijo(c.cuenta_padre_id): c.rol
-                       for c in ControlTercero.objects.exclude(cuenta_padre_id__in=list(ctl))}
+    otros_controles = {} if comparar else {consultas.prefijo(c.cuenta_padre_id): c.rol
+                                           for c in ControlTercero.objects.exclude(cuenta_padre_id__in=list(ctl))}
     cuentas = {c.codigo: c for c in Cuenta.objects.all()}
     moneda = actual().empresa.moneda_registro
     saldos, hijos, propio, problemas, ignoradas = {}, {}, {}, [], 0
@@ -257,7 +274,8 @@ def mapear(filas):
             if f["saldo"]:
                 problemas.append(dict(clase="cuenta", fila=f["fila"], codigo="MIG-CUENTA",
                                       texto=f"La cuenta {f['externo']} «{f['nombre']}» de CONTPAQi (saldo {fm(f['saldo'])}) no tiene "
-                                            "equivalencia en el catálogo: impórtala o créala antes de la apertura."))
+                                            "equivalencia en el catálogo: " + ("regístrala para poder compararla." if comparar else
+                                                                               "impórtala o créala antes de la apertura.")))
             continue
         if not cta.afectable:
             ignoradas += 1                              # acumulativa: su saldo es la suma de sus subcuentas, que vienen aparte
@@ -265,7 +283,9 @@ def mapear(filas):
         if not f["saldo"]:
             continue
         rol_ajeno = next((r for p, r in otros_controles.items() if codigo.startswith(p)), None)
-        if cta.moneda != moneda:
+        if comparar:
+            saldos[codigo] = saldos.get(codigo, CERO) + f["saldo"]
+        elif cta.moneda != moneda:
             problemas.append(dict(clase="cuenta", fila=f["fila"], codigo="MIG-MONEDA",
                                   texto=f"La cuenta {codigo} se lleva en {cta.moneda}: su saldo inicial ({fm(f['saldo'])} en pesos) necesita "
                                         "unidades y tipo de cambio; lo captura el contador aparte."))
@@ -449,6 +469,13 @@ def _tercero_de(p):
     return t, tr.subcuenta_id
 
 
+def lineas_de(acta):
+    """Saldos por cuenta afectable que la balanza del acta da con el catálogo y las equivalencias de hoy (sólo lee)."""
+    filas = [dict(fila=i, externo=f["externo"], nombre=f["nombre"], saldo=Decimal(f["saldo"])) for i, f in enumerate(acta.balanza, 1)]
+    saldos = mapear(filas)[0]
+    return {c: _s(s) for c, s in sorted(saldos.items())}
+
+
 def propuesta_de(acta):
     """La póliza de apertura que dice el acta: un renglón por cuenta con saldo y uno por partida, con su documento de cartera.
     Da de alta los terceros que falten (por eso sólo se llama al firmar)."""
@@ -494,6 +521,11 @@ def firmar(acta_id, huella_vista, nota_sin_uuid=""):
         raise ErrorMigracion("MIG-ACTA", f"El acta v{acta.version} está «{acta.estado}»: ya no se firma.")
     if not integra(acta) or str(huella_vista or "") != acta.hash:
         raise ErrorMigracion("MIG-HUELLA", "El acta cambió desde que la abriste: recarga la pantalla y revisa lo que firmas.")
+    # M2 · las líneas de la póliza salen del catálogo y de las equivalencias de HOY: si cambiaron desde la carga, lo que el
+    # contador vio en pantalla ya no es lo que se publicaría.
+    if lineas_de(acta) != acta.resumen.get("lineas"):
+        raise ErrorMigracion("MIG-HUELLA", "El catálogo o las equivalencias cambiaron desde que se cargó el acta: las líneas de la apertura "
+                                           "ya no son las que se muestran. Carga de nuevo los archivos y revisa lo que firmas.")
     if ctx.periodo != acta.periodo_inicio:
         raise ErrorMigracion("MIG-PERIODO", f"La apertura al {acta.fecha_corte:%d/%m/%Y} se firma trabajando en {nombre_periodo(acta.periodo_inicio)}, "
                                             "el primer periodo en el sistema.")
@@ -501,7 +533,11 @@ def firmar(acta_id, huella_vista, nota_sin_uuid=""):
     if acta.sin_uuid and len(nota) < 10:
         raise ErrorMigracion("MIG-SIN-UUID", f"El acta trae {acta.sin_uuid} partida(s) sin UUID: se identifican por folio y tercero y el contador "
                                              "deja constancia de por qué no lo tienen (M17).")
-    p = propuesta_de(acta)
+    try:
+        p = propuesta_de(acta)
+    except terceros.ErrorTercero as e:
+        raise ErrorMigracion("MIG-TERCERO", f"Un tercero de las partidas no se pudo dar de alta o confirmar: {e.codigo} · {e.mensaje} "
+                                            "Corrígelo en «Terceros» y firma de nuevo.")
     try:
         r = contabilizar(p, clave_idem=clave_idempotente(ctx.rfc, "APERTURA", acta.periodo_inicio, f"acta{acta.version}"),
                          huella_vista=huella_propuesta(p), rfc_ruta=ctx.rfc, periodo=acta.periodo_inicio)

@@ -197,8 +197,11 @@ con IA, con la misma huella**; abajo, los diez agentes con su estado y evaluaci�
 procede» pide motivo). Ningún agente contabiliza, valida, envía ni cierra, y todo funciona igual con la IA apagada. Para el modelo
 real instala el paquete (`pip install anthropic`), define `DESPACHO_IA_PROVEEDOR=anthropic` y tus credenciales de la API
 (`ANTHROPIC_API_KEY`); `DESPACHO_IA_MODELO` y `DESPACHO_IA_ESFUERZO` eligen modelo y esfuerzo. Por omisión, si el modelo declina
-una petición el servicio puede responder con otro modelo; apágalo con `DESPACHO_IA_FALLBACKS=0`. **El proveedor real no se probó
-en este entorno** (sin acceso a la API): vigila su primera corrida.
+una petición el servicio puede responder con otro modelo; apágalo con `DESPACHO_IA_FALLBACKS=0`. Cada llamada espera a lo más
+`DESPACHO_IA_TIEMPO_MAXIMO` segundos (120 por omisión) con `DESPACHO_IA_REINTENTOS` reintentos (0), y en cada corrida un agente revisa a lo más
+`DESPACHO_IA_MAX_CASOS` casos (200; lo demás se dice, no se corta en silencio). `informe_d1` hace primero los informes de todas
+las empresas y después el comentario de los agentes. **El proveedor real no se probó en este entorno** (sin acceso a la API):
+vigila su primera corrida.
 
 **Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
 `DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los

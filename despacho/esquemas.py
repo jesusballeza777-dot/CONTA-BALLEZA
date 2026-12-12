@@ -109,7 +109,7 @@ PRIVILEGIOS = {
     "efecto_externo": "SELECT, INSERT",
     "reapertura": "SELECT, INSERT, UPDATE",            # UPDATE sólo avanza el estado y agrega firmas
     "poliza_periodo_anterior": "SELECT",               # la escribe contabilizar() con la póliza
-    "documento_tardio": "SELECT, INSERT",
+    "documento_tardio": "SELECT, INSERT, UPDATE",      # UPDATE sólo adelanta la fecha si el periodo decidido ya cerró (0021)
     "informe_diario": "SELECT, INSERT",
     "hallazgo_resolucion": "SELECT, INSERT",
     "paquete": "SELECT, INSERT, UPDATE",               # UPDATE sólo en borrador o para avanzar el estado

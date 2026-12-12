@@ -95,3 +95,6 @@ IA_PROVEEDOR = os.environ.get("DESPACHO_IA_PROVEEDOR", "ninguno")        # ningu
 IA_MODELO = os.environ.get("DESPACHO_IA_MODELO", "claude-opus-5-5")
 IA_ESFUERZO = os.environ.get("DESPACHO_IA_ESFUERZO", "medium")           # low | medium | high | xhigh | max
 IA_FALLBACKS = os.environ.get("DESPACHO_IA_FALLBACKS", "1") == "1"       # respaldo del servidor si el modelo declina
+IA_TIEMPO_MAXIMO = int(os.environ.get("DESPACHO_IA_TIEMPO_MAXIMO", "120"))  # segundos que se espera una respuesta del modelo
+IA_REINTENTOS = int(os.environ.get("DESPACHO_IA_REINTENTOS", "0"))        # reintentos del SDK (el orquestador ya hace dos intentos)
+IA_MAX_CASOS = int(os.environ.get("DESPACHO_IA_MAX_CASOS", "200"))        # consultas al modelo por agente y corrida

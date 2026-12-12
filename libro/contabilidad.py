@@ -31,7 +31,7 @@ from despacho.models import Empresa
 from despacho.permisos import puede, rol_vigente
 
 from .catalogo import ErrorCatalogo, normalizar_codigo, rubro_efectivo
-from .models import (Activo, ActivoBaja, Aplicacion, Cuenta, CuentaFuncion, Depreciacion, DocumentoCartera, EventoEconomico, FuenteArchivo,
+from .models import (ActaApertura, Activo, ActivoBaja, Aplicacion, Cuenta, CuentaFuncion, Depreciacion, DocumentoCartera, EventoEconomico, FuenteArchivo,
                      LayoutVersion, Moneda, MovimientoBancario, PartidaTransito, Periodo, Poliza, PolizaLinea, Propuesta, Rectificacion,
                      Sucursal, Tercero, TerceroRol, TipoCambio, Valuacion)
 
@@ -374,6 +374,17 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     if fila[0] != "abierto":
         raise Rechazo("C03", f"{nombre_periodo(per).capitalize()} está en proceso de cierre.",
                       "Espera a que el contador termine el cierre o solicita reapertura.")
+    # Un mes abierto que nunca se cerró (quedó vacío) no recibe pólizas si uno posterior ya está cerrado: sus saldos son la
+    # apertura de ese mes congelado. Sólo el mes reabierto con su solicitud firmada (M31) escribe detrás de un cierre.
+    with connection.cursor() as c:
+        c.execute("SELECT anio_mes FROM periodo WHERE anio_mes > %s AND estado = 'cerrado' ORDER BY anio_mes LIMIT 1", [per])
+        posterior = c.fetchone()
+        if posterior is not None:
+            c.execute("SELECT 1 FROM reapertura WHERE periodo = %s AND estado = 'reabierta'", [per])
+            if c.fetchone() is None:
+                raise Rechazo("C03", f"{nombre_periodo(posterior[0]).capitalize()} ya está cerrado y {nombre_periodo(per)} es anterior: "
+                                     f"una póliza aquí cambiaría los saldos con los que ese mes abrió.",
+                              f"Solicita la reapertura de {nombre_periodo(posterior[0])} o registra el documento en el periodo abierto.")
 
     # ── C04 · fecha económica dentro del periodo y conforme a la regla de fecha de su tipo ───────────────
     if tipo not in PREFIJOS:
@@ -415,6 +426,14 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                       "Abre «Por validar» y decide ahí esa póliza.")
     if tipo == "apertura":
         otra = Poliza.objects.filter(tipo="apertura", contrapartida__isnull=True, revierte_a__isnull=True).first()
+        if otra is not None and p.get("revierte_a") == otra.id:
+            # M1 (auditoría 4) · la apertura no se revierte: la empresa quedaría sin saldos iniciales y, si vino de CONTPAQi, sin forma
+            # de migrarlos otra vez (los mismos documentos y el mismo evento ya existen). Antes se rechazaba con el texto de abajo.
+            migrada = ActaApertura.objects.filter(poliza=otra).exists()
+            raise Rechazo("C10" if migrada else "C05",
+                          f"{otra.folio} es la apertura{' migrada de CONTPAQi con su acta firmada' if migrada else ' de la empresa'}: "
+                          "no se revierte.",
+                          "Los ajustes a saldos iniciales los hace el contador con una póliza de ajuste en el primer periodo.")
         if otra is not None:
             raise Rechazo("C05", f"La empresa ya tiene apertura: {otra.folio}.", "Los ajustes a saldos iniciales los hace el contador.")
 
@@ -687,7 +706,7 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         # RQ-19 · en cada validación: Σ saldos por documento = subcuenta de control del tercero. Si no, nada se publica.
         _verificar_control_de_cartera(c, lineas, altas, aplicaciones, cartera_revertida)
         # F12 · M33: el pasivo de una nómina externa no queda pagado de más (una dispersión lo liquida una sola vez).
-        _verificar_pasivo_de_nomina(c, lineas)
+        _verificar_pasivo_de_nomina(c, lineas, tipo)
         # El disparador diferido de cuadre se ejecuta aquí, dentro de la transacción del servicio.
         c.execute("SET CONSTRAINTS ALL IMMEDIATE")
         c.execute("SET CONSTRAINTS ALL DEFERRED")
@@ -1101,17 +1120,30 @@ def _verificar_control_de_cartera(c, lineas, altas, aplicaciones, revertidas):
                           "Cada movimiento en la subcuenta de un tercero nace con un documento o se aplica contra uno.")
 
 
-def _verificar_pasivo_de_nomina(c, lineas):
+def _verificar_pasivo_de_nomina(c, lineas, tipo="diario"):
     """F12 · M33 · «Una dispersión de 25,000 liquida el pasivo una sola vez»: tras escribir la póliza, el pasivo de cada
-    nómina externa (su cuenta de función, por documento NOM-…) no puede quedar con más cargos que abonos."""
-    tocadas = sorted({(l["cuenta"], l["documento"]) for l in lineas if l["debe"] > 0 and str(l["documento"] or "").startswith("NOM-")})
-    if not tocadas:
-        return
+    nómina externa (su cuenta de función, por documento NOM-…) no puede quedar con más cargos que abonos.
+
+    N2 (auditoría 4) · El control es por documento, así que ningún movimiento entra a esa cuenta sin la clave de una nómina
+    registrada: un cargo «suelto» liquidaría el pasivo por fuera y la nómina seguiría apareciendo por dispersar (o se pagaría
+    dos veces). La póliza de apertura trae saldos de antes del sistema y queda fuera."""
     c.execute("SELECT cuenta FROM cuenta_funcion WHERE funcion = 'nomina.por_pagar'")
     fila = c.fetchone()
+    if fila is None:
+        return
+    propias = [l for l in lineas if l["cuenta"] == fila[0]]
+    if not propias or tipo == "apertura":
+        return
+    for l in propias:
+        clave = str(l["documento"] or "")
+        if clave.startswith("NOM-"):
+            c.execute("SELECT 1 FROM nomina_externa WHERE clave = %s", [clave])
+        if not clave.startswith("NOM-") or c.fetchone() is None:
+            raise Rechazo("C10", f"La cuenta {fila[0]} es el pasivo de las nóminas externas: cada movimiento lleva la clave de una nómina "
+                                 f"registrada (NOM-…){' y «' + clave[:40] + '» no lo es' if clave else ''}.",
+                          "Identifica el egreso como «Nómina» con su clave o aprueba la provisión desde «Nómina»; otro pasivo va a otra cuenta.")
+    tocadas = sorted({(l["cuenta"], l["documento"]) for l in propias if l["debe"] > 0})
     for cuenta, clave in tocadas:
-        if fila is None or cuenta != fila[0]:
-            continue
         c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"{actual().empresa.esquema}|nomina|{clave}"])
         c.execute("SELECT coalesce(sum(haber - debe), 0) FROM poliza_linea WHERE cuenta = %s AND documento = %s", [cuenta, clave])
         saldo = c.fetchone()[0]
@@ -1285,6 +1317,9 @@ def _validar_baja_activo(cruda, tipo, fecha, lineas, cuentas, rol, es_contrapart
     if posterior is not None:
         raise Rechazo("C10", f"{a.clave} tiene cuotas publicadas después de {nombre_periodo(fecha.strftime('%Y-%m'))} "
                              f"(hasta {nombre_periodo(posterior.mes)}).", "Revierte esas cuotas o corrige la fecha de la baja.")
+    impide = activos.impedimentos_de_baja(a, fecha)
+    if impide:
+        raise Rechazo("C10", impide, "Valida las cuotas pendientes desde «Activos» o corrige la fecha de la baja.")
     precio = _importe(cruda.get("precio") or "0", "el precio de venta", codigo="C10") if clase == "venta" else CERO
     if clase == "venta" and precio <= 0:
         raise Rechazo("C10", "Una venta lleva precio (sin IVA) mayor que cero.", "Captura el precio o registra una baja sin venta.")

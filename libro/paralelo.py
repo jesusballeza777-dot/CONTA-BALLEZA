@@ -25,7 +25,7 @@ from despacho.permisos import puede
 from . import cartera, cierre, consultas, migracion, parametros
 from .contabilidad import CERO, nombre_periodo
 from .migracion import ErrorMigracion
-from .models import ActaTransicion, Comparacion, Cuenta
+from .models import ActaTransicion, Aplicacion, Comparacion, Cuenta
 from .originales import guardar_original
 
 CLASES = {"error_propio": "Error propio", "criterio_aprobado": "Criterio aprobado", "fecha": "Fecha", "dato_faltante": "Dato faltante"}
@@ -98,7 +98,7 @@ def cierres_requeridos(fecha=None):
 def _saldos_sistema(c):
     """Saldos finales de la balanza congelada del cierre, llevados al mismo nivel que la balanza de CONTPAQi: las subcuentas
     de terceros se acumulan en su cuenta de control."""
-    prefijos = {consultas.prefijo(k): k for k in migracion.controles()}
+    prefijos = {consultas.prefijo(k): k for k in migracion.controles_todos()}
     out = {}
     for codigo, _ini, _debe, _haber, final in c.balanza["renglones"]:
         control = next((k for p, k in prefijos.items() if codigo.startswith(p)), None)
@@ -108,20 +108,27 @@ def _saldos_sistema(c):
 
 def _documentos_sistema(corte):
     """Documentos con saldo al corte: {llave: fila}. La llave es el UUID; sin UUID, tipo|RFC|folio."""
-    out = {}
+    out, extranjeros = {}, {}
     for tipo in migracion.ROL:
         for f in cartera.filas(tipo, corte):
             if f.saldo:
                 d = f.doc
                 llave = str(d.uuid_cfdi) if d.uuid_cfdi else f"{tipo}|{d.tercero.rfc}|{d.folio}"
                 out[llave] = dict(tipo=tipo, rfc=d.tercero.rfc, nombre=d.tercero.nombre, folio=d.folio, uuid=str(d.uuid_cfdi or "") or None,
-                                  saldo=f.saldo)
+                                  saldo=f.saldo, moneda=d.moneda, unidades=None)
+                if d.total_original is not None:
+                    out[llave]["unidades"] = d.insoluto_original
+                    extranjeros[d.id] = out[llave]
+    # F04FX · el saldo en unidades al corte: el de hoy más lo que se aplicó después.
+    if extranjeros:
+        for a in Aplicacion.objects.filter(documento_id__in=list(extranjeros), fecha_efecto__gt=corte, importe_original__isnull=False):
+            extranjeros[a.documento_id]["unidades"] += a.importe_original
     return out
 
 
 def _comparar(c, balanza, documentos):
     """Arma los renglones por cuenta y por documento y la lista de diferencias. Sólo lee."""
-    saldos, control_saldos, problemas, _ = migracion.mapear(balanza)
+    saldos, control_saldos, problemas, _ = migracion.mapear(balanza, comparar=True)
     contpaqi = dict(saldos)
     contpaqi.update(control_saldos)
     sistema = _saldos_sistema(c)
@@ -156,12 +163,22 @@ def _comparar(c, balanza, documentos):
         if not saldo and mio is None:
             continue
         ref = p["uuid"] or f"{p['tipo']}|{p['rfc']}|{p['folio']}"
-        b = mio["saldo"] if mio else CERO
-        renglones.append([p["tipo"], p["rfc"], p["folio"], p["uuid"] or "", _s(saldo), _s(b), _s(saldo - b),
-                          "" if mio else "sólo en CONTPAQi"])
-        if saldo != b:
+        moneda = p.get("moneda") or "MXN"
+        nota, texto = ("" if mio else "sólo en CONTPAQi"), ("Saldo distinto" if mio else "Abierto en CONTPAQi y no en el sistema")
+        if mio is None:
+            b = CERO
+        elif moneda == mio["moneda"]:
+            # La partida en moneda extranjera se compara en sus unidades: en pesos dependería del tipo de cambio de cada sistema.
+            b = mio["saldo"] if mio["unidades"] is None else mio["unidades"]
+        else:
+            b = mio["saldo"]
+            nota = texto = f"En CONTPAQi está en {moneda} y en el sistema en {mio['moneda']}"
+        if moneda != "MXN" and not nota:
+            nota = f"en {moneda}"
+        renglones.append([p["tipo"], p["rfc"], p["folio"], p["uuid"] or "", _s(saldo), _s(b), _s(saldo - b), nota])
+        if saldo != b or (mio is not None and moneda != mio["moneda"]):
             diferencias.append(dict(clave=f"D|{ref}", clase="documento", referencia=f"{p['folio']} · {p['rfc']}",
-                                    descripcion=("Saldo distinto" if mio else "Abierto en CONTPAQi y no en el sistema") + f" ({p['tipo']})",
+                                    descripcion=texto + f" ({p['tipo']})",
                                     contpaqi=_s(saldo), sistema=_s(b), diferencia=_s(saldo - b)))
     for llave, d in sorted(nuestros.items()):
         if llave in usados:
@@ -179,8 +196,10 @@ def comparar(periodo, nombre_balanza, contenido_balanza, nombre_documentos, cont
     ctx = actual()
     _exigir("cargar_migracion", "Tu función consulta: lo exportado de CONTPAQi lo carga el auxiliar o el contador.")
     e = etapa()
-    if e["clave"] == "transicion" and periodo >= e["transicion"].oficial_desde:
-        raise ErrorParalelo("PAR-ETAPA", f"Desde {nombre_periodo(e['transicion'].oficial_desde)} el libro oficial es este sistema: ya no hay paralelo.")
+    if e["clave"] == "transicion":
+        # Los meses del acta aprobada son su evidencia: ni los siguientes ni ésos se comparan de nuevo.
+        raise ErrorParalelo("PAR-ETAPA", f"Desde {nombre_periodo(e['transicion'].oficial_desde)} el libro oficial es este sistema: el paralelo "
+                                         "terminó con el acta de transición aprobada y sus comparaciones firmadas ya no se sustituyen.")
     if e["acta"] is None:
         raise ErrorParalelo("PAR-ETAPA", "El paralelo empieza con el acta de apertura firmada (A52).")
     if periodo < e["acta"].periodo_inicio:
@@ -192,6 +211,10 @@ def comparar(periodo, nombre_balanza, contenido_balanza, nombre_documentos, cont
     if not contenido_balanza or not contenido_documentos:
         raise ErrorParalelo("PAR-FORMATO", "La comparación necesita los dos archivos de CONTPAQi: la balanza del mes y la relación de "
                                            "documentos abiertos al cierre.")
+    firmada = Comparacion.objects.filter(periodo=periodo, estado="firmada").first()
+    if firmada is not None and firmada.cierre_hash == c.hash_balanza:
+        raise ErrorParalelo("PAR-FIRMADA", f"{nombre_periodo(periodo).capitalize()} ya está conciliado y firmado contra su cierre vigente "
+                                           f"(comparación v{firmada.version}): se compara de nuevo sólo si el cierre se reabre y cambia.")
     balanza = migracion.leer_balanza(nombre_balanza, contenido_balanza)
     documentos, rechazos = migracion.leer_partidas(nombre_documentos, contenido_documentos, con_importes=False)
     if rechazos:
@@ -322,7 +345,9 @@ def requisitos():
     """Lo que la transición exige (§17.2) y cómo va: cierres conciliados y respaldo restaurado con éxito."""
     n = cierres_requeridos()
     r = racha()
-    ultimo = r[-1]["comparacion"].firmada_en if r else None
+    # El respaldo se restaura después de la ÚLTIMA firma de la racha, que no siempre es la del último mes (un mes reabierto
+    # se firma de nuevo después).
+    ultimo = max(m["comparacion"].firmada_en for m in r) if r else None
     prueba = restauracion_exitosa(ultimo) if r else None
     faltan = []
     if n is None:
@@ -462,6 +487,17 @@ def decidir_transicion(acta_id, aprobar, motivo, huella_vista):
         if any(vigentes.get(c["periodo"]) != c["firma"] for c in acta.cierres):
             raise ErrorParalelo("PAR-CAMBIO", "Un cierre del acta ya no está conciliado como cuando el contador la firmó (se reabrió o se "
                                               "comparó de nuevo): se rechaza esta acta y el contador propone otra.")
+        n = cierres_requeridos()
+        firmas = [m["comparacion"].firmada_en for m in req["conciliados"] if m["periodo"] in {c["periodo"] for c in acta.cierres}]
+        prueba = PruebaRestauracion.objects.filter(pk=acta.restauracion.get("prueba"), empresa_id=actual().empresa.pk, ok=True,
+                                                   firma="valida").first()
+        if n is None or len(acta.cierres) < n:
+            raise ErrorParalelo("PAR-REQUISITOS", f"El acta trae {len(acta.cierres)} cierre(s) y hoy se exigen "
+                                                  f"{n if n is not None else 'los del parámetro «paralelo.cierres_conciliados»'}: "
+                                                  "se rechaza y el contador propone otra.")
+        if prueba is None or (firmas and prueba.en < max(firmas)):
+            raise ErrorParalelo("PAR-REQUISITOS", "La restauración de prueba del acta no es posterior a la última firma de sus cierres: el socio "
+                                                  "corre una restauración nueva y el contador propone otra acta.")
     ActaTransicion.objects.filter(pk=acta.pk).update(estado="aprobada" if aprobar else "rechazada", decidida_por=ctx.nombre_usuario,
                                                      decidida_en=timezone.now(), motivo=motivo)
     registrar("TRANSICION_APROBADA" if aprobar else "TRANSICION_RECHAZADA",

@@ -27,6 +27,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.db.models import Sum
 from django.utils import timezone
 
@@ -179,6 +180,26 @@ def parece_instruccion(texto):
 ALERTA_INYECCION = "El documento trae texto con forma de instrucción: se trató como dato (V-41)."
 
 
+def _textos(v):
+    if isinstance(v, str):
+        yield v
+    elif isinstance(v, dict):
+        for x in v.values():
+            yield from _textos(x)
+    elif isinstance(v, (list, tuple)):
+        for x in v:
+            yield from _textos(x)
+
+
+def alerta_de(caso):
+    """La alerta del caso: cualquier texto de los datos que viajan al modelo (concepto, proveedor, referencia del banco, motivo
+    de la aclaración, conceptos parecidos…) con forma de instrucción. Los nombres del catálogo propio no cuentan."""
+    if caso.alerta:
+        return caso.alerta
+    datos = {k: v for k, v in caso.datos.items() if k not in ("candidatas", "filtros_permitidos")}
+    return ALERTA_INYECCION if any(parece_instruccion(t) for t in _textos(datos)) else ""
+
+
 # ══════════════════════════════════════════════════════════════════════════════ Caso y verificación común (RQ-26)
 @dataclass
 class Caso:
@@ -210,17 +231,45 @@ def existe(tipo, ident):
 
 def _dec(v):
     try:
-        return Decimal(str(v).replace(",", "").strip()).quantize(CENT)
+        d = Decimal(str(v).replace(",", "").strip())
+        return d.quantize(CENT) if d.is_finite() else None    # «NaN» e «Infinity» no son cifras
     except (InvalidOperation, ValueError):
         return None
 
 
-_DINERO = re.compile(r"\d[\d,]*\.\d{2}(?!\d)|\d{1,3}(?:,\d{3})+(?![\d.])")
+# Un importe en la redacción: con decimales (1160.5 · 1,234.56), con miles (12,000), con signo de pesos ($98500) o seguido
+# de su moneda (300 pesos). El signo cuenta: «-750.00» y «(750.00)» son negativos. No son importes los folios (D-5), las
+# cuentas (601-07-000), las fechas ni las versiones (v1.3): van pegados a una letra, un guion o una diagonal.
+_NUM = r"\d[\d,]*(?:\.\d+)?"
+_DINERO = re.compile(
+    rf"(?<![\w.,/$-])(?P<neg>[-−(]\s?)?(?P<peso>\$\s?)?(?P<n>{_NUM})(?![\d/]|-\d)(?P<cola>\s?(?:pesos|mxn|usd|d[oó]lares|m\.n\.)(?![a-zñ]))?",
+    re.IGNORECASE)
+_ESCALA = re.compile(rf"{_NUM}\s?(?:mil(?:es)?|mill[oó]n(?:es)?|mdp|k)(?![a-zñ0-9])", re.IGNORECASE)
+_EUROPEO = re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3})+,\d{1,2}(?!\d)")
 
 
 def cifras_del_texto(texto):
-    """Los importes escritos en un texto (1,234.56 · 1234.56 · 1,234): cada uno debe ser una cifra calculada por el servidor."""
-    return [d for d in (_dec(t) for t in _DINERO.findall(texto)) if d is not None]
+    """Los importes escritos en un texto, con su signo: cada uno debe ser una cifra calculada por el servidor (RQ-26).
+    Una cifra abreviada («1.2 millones», «12 mil») o en otro formato («1.160,00») no se puede cotejar: descarta la salida."""
+    texto = str(texto or "")
+    m = _ESCALA.search(texto) or _EUROPEO.search(texto)
+    if m:
+        raise Descartada(f"cifra que no se puede cotejar: «{m.group(0)[:30]}»")
+    out = []
+    for m in _DINERO.finditer(texto):
+        n = m.group("n").rstrip(",")
+        if re.match(r"\s?%", texto[m.end("n"):]):               # un porcentaje no es un importe
+            continue
+        es_importe = "." in n or m.group("peso") or m.group("cola") or re.fullmatch(r"\d{1,3}(?:,\d{3})+", n)
+        d = _dec(n) if es_importe else None
+        if d is not None:
+            out.append(-d if m.group("neg") else d)
+    return out
+
+
+def _cuadra(d, valores):
+    """Un importe con signo debe ser esa cifra; sin signo puede ser la magnitud de una cifra negativa («pérdida de 750.00»)."""
+    return d in valores or (d >= 0 and -d in valores)
 
 
 def _citas_verificadas(caso, citas, obligatorias=True):
@@ -247,13 +296,18 @@ def verificar_comentario(caso, salida):
     """Texto con citas y cifras: cada cita está en el universo entregado y existe; cada cifra coincide con la calculada."""
     if set(salida) != {"abstencion", "texto", "citas", "cifras"}:
         raise Descartada("la salida no tiene la forma pedida")
+    valores = {_dec(v) for v in caso.hechos.values()} - {None}
     if salida["abstencion"]:
-        return dict(abstencion=_texto(salida["abstencion"], 300))
+        motivo = _texto(salida["abstencion"], 300)
+        try:                                                  # el motivo también se muestra: no puede traer cifras propias
+            libre = all(_cuadra(d, valores) for d in cifras_del_texto(motivo))
+        except Descartada:
+            libre = False
+        return dict(abstencion=motivo if libre else "El modelo no opina de este caso.")
     texto = _texto(salida["texto"])
     if len(texto) < 10:
         raise Descartada("sin texto")
     citas = _citas_verificadas(caso, salida["citas"])
-    valores = {_dec(v) for v in caso.hechos.values()} - {None}
     cifras = []
     for f in salida["cifras"] if isinstance(salida["cifras"], list) else [None]:
         if not isinstance(f, dict) or f.get("nombre") not in caso.hechos:
@@ -262,7 +316,7 @@ def verificar_comentario(caso, salida):
             raise Descartada(f"cifra que no cuadra: {f['nombre']} = {f.get('valor')} (el sistema calcula {caso.hechos[f['nombre']]})")
         cifras.append(dict(nombre=f["nombre"], valor=caso.hechos[f["nombre"]]))
     for d in cifras_del_texto(texto):
-        if d not in valores:
+        if not _cuadra(d, valores):
             raise Descartada(f"cifra en el texto que no cuadra con ninguna calculada: {fm(d)}")
     base = dict(caso.determinista or {})
     base.update(texto=texto, citas=citas, cifras=cifras)
@@ -344,9 +398,20 @@ def modo_de(agente):
     return e.estado if e else "observacion"
 
 
+def evaluacion_vigente(agente):
+    """¿La evaluación con que se activó el agente es del modelo y del prompt de hoy? Si cambió cualquiera de los dos, lo que
+    proponga el agente ya no está evaluado (§13.5): deja de mostrarse hasta que el contador lo evalúe y lo active de nuevo."""
+    e = AgenteEstado.objects.filter(agente=agente).order_by("-id").select_related("evaluacion").first()
+    if e is None or e.estado != "activa":
+        return False
+    a, ev = AGENTES[agente], e.evaluacion
+    return ev is not None and (ev.modelo, ev.prompt_version) == (_modelo_actual(a), f"{a.prompt}/{a.reglas}")
+
+
 def activo(agente):
-    """¿La sugerencia de este agente se muestra a quien trabaja la pantalla? Sólo con la IA encendida y el agente activo."""
-    return ia.encendida() and modo_de(agente) == "activa"
+    """¿La sugerencia de este agente se muestra a quien trabaja la pantalla? Sólo con la IA encendida, el agente activo y su
+    evaluación vigente (mismo modelo, mismo prompt)."""
+    return ia.encendida() and modo_de(agente) == "activa" and evaluacion_vigente(agente)
 
 
 def _umbrales(hoy=None):
@@ -748,6 +813,9 @@ def _llamar(prov, a, entrada):
             salida = json.loads(texto)
             if not isinstance(salida, dict):
                 raise ValueError("la respuesta no es un objeto JSON")
+            json.dumps(salida, ensure_ascii=False).encode("utf-8")     # un sustituto suelto no se puede guardar
+            if "\\u0000" in json.dumps(salida):
+                raise ValueError("la respuesta trae un carácter nulo")
             return salida, intento, "", modelo
         except Exception as e:                                # cualquier fallo del proveedor: el flujo determinista sigue
             error = _texto(f"{type(e).__name__}: {e}", 200)
@@ -783,6 +851,10 @@ def _resolver(a, caso, prov):
             return r("determinista", motivo + " Se publica la versión determinista.", caso.determinista, modelo, salida, intentos)
         return r("descartada", motivo, None, modelo, salida, intentos)
     if "abstencion" in contenido:
+        if caso.determinista is not None and a.en_informe:
+            # Lo detectaron las reglas, no el modelo: su «no sé» sólo deja sin redacción propia a la observación (RQ-39).
+            return r("determinista", "El modelo no opinó de este caso: se publica la versión determinista.", caso.determinista,
+                     modelo, salida, intentos)
         return r("abstencion", contenido["abstencion"] or "El modelo no opina.", None, modelo, salida, intentos)
     return r("mostrada", "", contenido, modelo, salida, intentos)
 
@@ -810,10 +882,10 @@ def _guardar(a, caso, disparador, modo, r, huellas):
     p = PropuestaIA.objects.create(
         agente=a.clave, clave=caso.clave, entrada_hash=huella, disparador=disparador, modo=modo, modelo=r["modelo"],
         prompt_version=a.prompt, reglas_version=a.reglas, entrada=_entrada(a, caso), salida=r["salida"], intentos=r["intentos"],
-        verificada=r["verificada"], resultado=r["resultado"], motivo=r["motivo"], contenido=r["contenido"], alerta=caso.alerta,
+        verificada=r["verificada"], resultado=r["resultado"], motivo=r["motivo"], contenido=r["contenido"], alerta=alerta_de(caso),
         creado_por=ctx.nombre_usuario, creado_en=timezone.now())
     registrar("IA_PROPUESTA", {"propuesta": p.id, "agente": a.clave, "clave": caso.clave, "modelo": r["modelo"], "resultado": r["resultado"],
-                               "verificada": r["verificada"], "alerta": bool(caso.alerta)})
+                               "verificada": r["verificada"], "alerta": bool(p.alerta)})
     return p, True
 
 
@@ -821,8 +893,10 @@ def _procesar(a, caso, prov, disparador, modo):
     huellas = _huellas(a, caso, prov)
     previa = _previa(a, caso, huellas)
     if previa is not None:
+        previa.es_nueva = False
         return previa
-    return _guardar(a, caso, disparador, modo, _resolver(a, caso, prov), huellas)[0]
+    p, p.es_nueva = _guardar(a, caso, disparador, modo, _resolver(a, caso, prov), huellas)
+    return p
 
 
 def correr(agente, periodo=None, disparador="manual", hoy=None):
@@ -841,7 +915,31 @@ def correr(agente, periodo=None, disparador="manual", hoy=None):
     with como_agente():
         casos = LECTORES[agente](periodo=periodo, hoy=hoy)
     prov = _proveedor() if a.usa_modelo else None
-    return [_procesar(a, caso, prov, disparador, modo) for caso in casos]
+    tope = int(getattr(settings, "IA_MAX_CASOS", 200) or 0)
+    out, sin_analizar = [], 0
+    for caso in casos:
+        llama = prov is not None and a.usa_modelo and caso.usa_modelo and not caso.abstencion
+        nuevo = _previa(a, caso, _huellas(a, caso, prov)) is None
+        if llama and nuevo and (not ia.encendida() or modo_de(agente) == "suspendido"):
+            break                                             # apagaron la IA o suspendieron al agente a media corrida
+        if llama and nuevo and tope and tope <= sum(1 for p in out if p.es_nueva and p.intentos):
+            sin_analizar += 1                                 # lo que falta se ve: queda dicho en la bitácora y en pantalla
+            continue
+        try:
+            out.append(_procesar(a, caso, prov, disparador, modo))
+        except ErrorAgente:
+            raise
+        except Exception as e:                                # un caso que no se puede guardar no detiene a los demás
+            registrar_fallo(agente, f"{caso.clave}: {type(e).__name__}: {e}")
+    if sin_analizar:
+        registrar_fallo(agente, f"{sin_analizar} caso(s) quedaron sin analizar: la corrida llegó al tope de {tope} consultas al modelo.",
+                        evento="IA_TOPE")
+    return out
+
+
+@transaccion_empresa
+def registrar_fallo(agente, error, evento="IA_FALLO"):
+    registrar(evento, {"agente": agente, "error": _texto(error, 300)})
 
 
 def _proveedor():
@@ -864,7 +962,7 @@ def analizar(periodo=None, disparador="manual", hoy=None):
             raise
         except Exception as e:
             resumen[agente] = Counter(error=1)
-            registrar("IA_FALLO", {"agente": agente, "error": _texto(f"{type(e).__name__}: {e}", 200)})
+            registrar_fallo(agente, f"{type(e).__name__}: {e}")
     return resumen
 
 
@@ -901,6 +999,10 @@ def observaciones():
             continue
         for p in vigentes(agente):
             p.titulo = p.contenido.get("titulo") or p.contenido.get("texto", "")[:120]
+            p.anterior = None
+            if p.decision is None:                            # ¿ya se había decidido este mismo caso con otros datos?
+                p.anterior = (PropuestaIA.objects.filter(agente=agente, clave=p.clave, decision__isnull=False, id__lt=p.id)
+                              .order_by("-id").first())
             if p.resultado == "abstencion":
                 abstenciones.append(p)
             elif p.resultado in ("mostrada", "determinista"):
@@ -941,7 +1043,11 @@ def _decidir(propuesta_id, procede, motivo, asignado_a):
     ctx, hallazgo = actual(), None
     if procede and AGENTES[p.agente].en_informe:
         c = p.contenido
-        hallazgo, _ = Hallazgo.objects.get_or_create(clave=f"OBS|{p.clave}", defaults=dict(
+        clave = f"OBS|{p.clave}"
+        previo = Hallazgo.objects.filter(clave=clave).first()
+        if previo is not None and previo.estado in ("verificado", "descartado"):
+            clave = f"{clave}|{p.id}"                         # el anterior ya terminó su recorrido: éste es otro hallazgo
+        hallazgo, _ = Hallazgo.objects.get_or_create(clave=clave, defaults=dict(
             tipo="OBS", severidad=c.get("severidad", "media"), titulo=c.get("titulo") or c.get("texto", "")[:200],
             creado_por=ctx.nombre_usuario,
             detalle=dict(evidencia=c.get("texto", ""), expuesto=c.get("expuesto"), accion=c.get("accion", "Resolver y verificar"),
@@ -988,43 +1094,74 @@ def anotar_nota(propuesta_id, editada, paquete_version):
 
 
 # ══════════════════════════════════════════════════════════════════════════════ AG-07 · Búsqueda en español (M08)
+TOPE_CONSULTA = 2000                                           # registros que una consulta revisa; con más, pide acotar (no responde a medias)
+
+
 def _ejecutar_filtros(f):
-    """Ejecuta los filtros ya validados. Devuelve (citas, total, descripción de los filtros)."""
+    """Ejecuta los filtros ya validados. Devuelve (citas, resumen) o (None, aviso) si el periodo trae más registros de los
+    que la consulta revisa: una respuesta parcial no se da (regla 7)."""
     desde, _ = consultas.limites(f["desde"])
     _, hasta = consultas.limites(f["hasta"])
     lo, hi = _dec(f.get("importe_min")), _dec(f.get("importe_max"))
-    citas, total = [], CERO
+    citas = []
     if f["tipo"] == "facturas":
         qs = DocumentoFiscal.objects.filter(fecha_economica__range=(desde, hasta)).exclude(tipo="P").order_by("fecha_economica", "id")
         if f.get("tercero"):
             qs = qs.filter(emisor_nombre__icontains=f["tercero"]) | qs.filter(receptor_nombre__icontains=f["tercero"])
-        for d in qs[:500]:
-            if (lo is not None and d.total < lo) or (hi is not None and d.total > hi):
-                continue
+        if lo is not None:
+            qs = qs.filter(total__gte=lo)
+        if hi is not None:
+            qs = qs.filter(total__lte=hi)
+        docs = list(qs[:TOPE_CONSULTA + 1])
+        if len(docs) > TOPE_CONSULTA:
+            return None, f"Hay más de {TOPE_CONSULTA:,} facturas con esos filtros: acota el periodo o agrega un filtro."
+        grupos = {}
+        for d in docs:
             if f.get("texto") and _norm(f["texto"]) not in _norm(json.dumps(d.conceptos, ensure_ascii=False) + d.referencia):
                 continue
-            total += d.total
+            # Cada cosa por su nombre: emitidas y recibidas, notas de crédito, canceladas y cada moneda van por separado.
+            que = ("cancelada(s)" if d.estado_sat == "cancelado" else
+                   f"{'nota(s) de crédito' if d.tipo == 'E' else 'factura(s)'} {'emitida(s)' if d.rol == 'emitido' else 'recibida(s)'}")
+            g = grupos.setdefault((d.estado_sat == "cancelado", d.rol, d.tipo == "E", d.moneda), [que, 0, CERO])
+            g[1] += 1
+            g[2] += d.total
             citas.append(dict(tipo="documento", id=str(d.id), etiqueta=d.referencia, fecha=d.fecha_economica.isoformat(), importe=_s(d.total),
-                              detalle=f"{d.rol} · {d.emisor_nombre if d.rol == 'recibido' else d.receptor_nombre}"))
-    else:
-        qs = Poliza.objects.filter(fecha_economica__range=(desde, hasta)).prefetch_related("lineas__tercero").order_by("fecha_economica", "id")
-        if f.get("cuenta"):
-            qs = qs.filter(lineas__cuenta_id=f["cuenta"]).distinct()
-        for p in qs[:2000]:
-            lineas = list(p.lineas.all())
-            importe = sum((l.debe for l in lineas if not f.get("cuenta") or l.cuenta_id == f["cuenta"]), CERO)
-            if f.get("cuenta"):
-                importe = abs(sum((l.debe - l.haber for l in lineas if l.cuenta_id == f["cuenta"]), CERO))
-            if (lo is not None and importe < lo) or (hi is not None and importe > hi):
+                              detalle=f"{d.rol} · {d.emisor_nombre if d.rol == 'recibido' else d.receptor_nombre}"
+                                      + (" · cancelada" if d.estado_sat == "cancelado" else "") + (f" · {d.moneda}" if d.moneda != "MXN" else "")))
+        resumen = "; ".join(f"{n} {que} por {fm(total)}{'' if k[3] == 'MXN' else ' ' + k[3]}" for k, (que, n, total) in sorted(grupos.items()))
+        return citas, resumen
+    qs = Poliza.objects.filter(fecha_economica__range=(desde, hasta)).prefetch_related("lineas__tercero").order_by("fecha_economica", "id")
+    if f.get("cuenta"):
+        qs = qs.filter(lineas__cuenta_id=f["cuenta"]).distinct()
+    polizas = list(qs[:TOPE_CONSULTA + 1])
+    if len(polizas) > TOPE_CONSULTA:
+        return None, f"Hay más de {TOPE_CONSULTA:,} pólizas en ese periodo: acota el periodo o agrega un filtro."
+    total = cargos = abonos = CERO
+    for p in polizas:
+        lineas = list(p.lineas.all())
+        if f.get("tercero"):                                   # sólo las líneas de ese tercero: su cargo y su abono, sin mezclarlos
+            suyas = [l for l in lineas if l.tercero and _norm(f["tercero"]) in _norm(l.tercero.nombre)
+                     and (not f.get("cuenta") or l.cuenta_id == f["cuenta"])]
+            if not suyas:
                 continue
-            if f.get("tercero") and not any(l.tercero and _norm(f["tercero"]) in _norm(l.tercero.nombre) for l in lineas):
-                continue
-            if f.get("texto") and _norm(f["texto"]) not in _norm(p.concepto + " " + " ".join(l.concepto for l in lineas)):
-                continue
-            total += importe
-            citas.append(dict(tipo="poliza", id=str(p.id), etiqueta=p.folio, fecha=p.fecha_economica.isoformat(), importe=_s(importe),
-                              detalle=_texto(p.concepto, 80)))
-    return citas, total
+            debe, haber = sum((l.debe for l in suyas), CERO), sum((l.haber for l in suyas), CERO)
+            importe = max(debe, haber)
+        elif f.get("cuenta"):
+            importe = abs(sum((l.debe - l.haber for l in lineas if l.cuenta_id == f["cuenta"]), CERO))
+        else:
+            importe = sum((l.debe for l in lineas), CERO)
+        if (lo is not None and importe < lo) or (hi is not None and importe > hi):
+            continue
+        if f.get("texto") and _norm(f["texto"]) not in _norm(p.concepto + " " + " ".join(l.concepto for l in lineas)):
+            continue
+        if f.get("tercero"):
+            cargos, abonos = cargos + debe, abonos + haber
+        total += importe
+        citas.append(dict(tipo="poliza", id=str(p.id), etiqueta=p.folio, fecha=p.fecha_economica.isoformat(), importe=_s(importe),
+                          detalle=_texto(p.concepto, 80)))
+    if f.get("tercero"):
+        return citas, f"{len(citas)} póliza(s) con movimientos de ese tercero: cargos por {fm(cargos)} y abonos por {fm(abonos)}"
+    return citas, f"{len(citas)} póliza(s) por {fm(total)}"
 
 
 def describir_filtros(f):
@@ -1074,11 +1211,11 @@ def preguntar(pregunta):
             estado, respuesta = "acotar", "Acota el periodo: ¿de qué mes a qué mes?"
         else:
             with como_agente():
-                citas, total = _ejecutar_filtros(filtros)
-            if citas:
-                estado = "respondida"
-                respuesta = (f"{len(citas)} {'factura(s)' if filtros['tipo'] == 'facturas' else 'póliza(s)'} por {fm(total)}. "
-                             f"{describir_filtros(filtros)}.")
+                citas, resumen = _ejecutar_filtros(filtros)
+            if citas is None:
+                citas, estado, respuesta = [], "acotar", resumen
+            elif citas:
+                estado, respuesta = "respondida", f"{resumen}. {describir_filtros(filtros)}."
             else:
                 estado, respuesta = "sin_cita", f"Ningún registro respalda una respuesta con estos filtros: {describir_filtros(filtros)}."
     elif p.resultado == "descartada":
@@ -1090,16 +1227,20 @@ def preguntar(pregunta):
 
 
 # ══════════════════════════════════════════════════════════════════════════════ F08.5 · Evaluación continua
-def _medir_ag01(prov, limite=200):
+def _casos_ag01(limite=200):
     """Dejar uno fuera: cada concepto ya validado por una persona se propone como si fuera nuevo, sin su propio documento."""
     a, candidatas = AGENTES["AG-01"], _candidatas()
     filas = list(ClasificacionLinea.objects.filter(propuesta__in=clasificacion.validadas_en_pie(), cuenta__isnull=False,
                                                    propuesta__documento__rol="recibido", cuenta_id__in=list(candidatas))
                  .select_related("propuesta__documento").order_by("-id")[:limite])
+    pares = [(l, caso_ag01(f"EVAL|{l.id}", l.descripcion, l.clave_prod_serv, l.propuesta.documento.emisor_nombre,
+                           excepto_documento=l.propuesta.documento_id, candidatas=candidatas)) for l in filas]
+    return a, pares
+
+
+def _medir_ag01(prov, a, pares):
     casos, respondidos, aciertos, detalle = 0, 0, 0, []
-    for l in filas:
-        doc = l.propuesta.documento
-        caso = caso_ag01(f"EVAL|{l.id}", l.descripcion, l.clave_prod_serv, doc.emisor_nombre, excepto_documento=doc.id, candidatas=candidatas)
+    for l, caso in pares:
         r = _resolver(a, caso, prov)
         resultado = r["resultado"]
         casos += 1
@@ -1113,7 +1254,11 @@ def _medir_ag01(prov, limite=200):
 
 def _medir_decisiones(agente):
     """Los demás agentes se miden con lo que el contador ya dictaminó de sus propuestas."""
-    decididas = list(PropuestaIA.objects.filter(agente=agente, decision__isnull=False).order_by("-id")[:500])
+    a = AGENTES[agente]
+    decididas = PropuestaIA.objects.filter(agente=agente, decision__isnull=False, prompt_version=a.prompt, reglas_version=a.reglas)
+    if a.usa_modelo:                                          # lo que redactó este modelo, no la versión determinista ni otro modelo
+        decididas = decididas.filter(modelo=_modelo_actual(a), resultado="mostrada")
+    decididas = list(decididas.order_by("-id")[:500])
     aceptadas = sum(1 for p in decididas if p.decision == "aceptada")
     n = len(decididas)
     return n, n, aceptadas, dict(metodo="decisiones del contador sobre propuestas mostradas",
@@ -1130,8 +1275,13 @@ def evaluar(agente, conjunto="dictaminados"):
     if not ia.encendida():
         raise ErrorAgente("AGE-10", "La IA está apagada: enciéndela para evaluar un agente.")
     prov = _proveedor() if a.usa_modelo else None
-    with como_agente():
-        casos, respondidos, aciertos, resultado = _medir_ag01(prov) if agente == "AG-01" else _medir_decisiones(agente)
+    if agente == "AG-01":
+        with como_agente():
+            a01, pares = _casos_ag01(int(getattr(settings, "IA_MAX_CASOS", 200) or 200))
+        casos, respondidos, aciertos, resultado = _medir_ag01(prov, a01, pares)       # el modelo, fuera de toda transacción
+    else:
+        with como_agente():
+            casos, respondidos, aciertos, resultado = _medir_decisiones(agente)
     return _guardar_evaluacion(a, conjunto, casos, respondidos, aciertos, resultado)
 
 

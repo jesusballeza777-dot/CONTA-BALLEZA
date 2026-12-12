@@ -320,6 +320,10 @@ def original_ver(request, rfc, periodo, fuente_id):
     fa = FuenteArchivo.objects.filter(pk=fuente_id).first()
     if fa is None:
         raise Http404("El original no existe en esta empresa.")
+    # N3 (auditoría 4) · V-16: el resumen de una nómina externa es de acceso restringido; su original también.
+    if fa.origen == "nomina_resumen" and not puede(request.contexto.rol, "ver_nomina"):
+        registrar("PERMISO_DENEGADO", {"permiso": "ver_nomina", "fuente": fa.id})
+        return render(request, "despacho/sin_permiso.html", {"permiso": "ver_nomina"}, status=403)
     try:
         contenido = ruta_absoluta(request.contexto.empresa, fa.ruta).read_bytes()
     except OSError:

@@ -30,6 +30,12 @@ def _fecha(texto):
         return None
 
 
+def _entero(texto):
+    """Un identificador que llega del formulario: dígitos ASCII o 0 (que no existe), nunca un 500."""
+    t = str(texto or "").strip()
+    return int(t) if t.isascii() and t.isdigit() and len(t) <= 18 else 0
+
+
 def _permisos(request):
     rol = request.contexto.rol
     return {f"puede_{k}": puede(rol, p) for k, p in (
@@ -100,6 +106,7 @@ def accion(request, rfc, periodo):
                                       f"{' · complementaria' if e.tipo_envio == 'C' else ''}. La aplicación no lo envía: una persona lo descarga y lo "
                                       "presenta en el portal del SAT; después se registra su acuse.")
         elif que == "acuse":
+            envios.exigir_acuse()                    # X4 · antes de guardar el archivo: quien no puede registrar no deja originales
             fuente = None
             f = request.FILES.get("archivo")
             if f is not None:
@@ -107,13 +114,16 @@ def accion(request, rfc, periodo):
                 if contenido is None:
                     raise ErrorEnvio("ENV-ACUSE", "El archivo del acuse excede 50 MB.")
                 fuente, _ = guardar_original(f.name, contenido, origen="acuse")
-            a = envios.registrar_acuse(P.get("envio") or 0, P.get("folio", ""), _fecha(P.get("fecha")), P.get("presento", ""), fuente)
+            a = envios.registrar_acuse(_entero(P.get("envio")), P.get("folio", ""), _fecha(P.get("fecha")), P.get("presento", ""), fuente)
             messages.success(request, f"Acuse {a.folio} registrado: el archivo queda «Presentado». La aplicación no presentó nada: dejó constancia de "
                                       f"lo que presentó {a.presento}.")
         elif que == "clasificar":
-            t = diot.clasificar_tercero(P.get("tercero") or 0, P.get("tipo_tercero", ""), P.get("tipo_operacion", ""))
+            t = diot.clasificar_tercero(_entero(P.get("tercero")), P.get("tipo_tercero", ""), P.get("tipo_operacion", ""))
             messages.success(request, f"{t.nombre}: {diot.TIPOS_TERCERO[t.diot_tipo_tercero].lower()}, {diot.TIPOS_OPERACION[t.diot_tipo_operacion].lower()}. "
                                       "Se reutiliza en las DIOT siguientes.")
+        elif que == "residencia":
+            t = diot.capturar_residencia(_entero(P.get("tercero")), P.get("pais", ""), P.get("id_fiscal", ""))
+            messages.success(request, f"{t.nombre}: residencia {t.residencia}{' · id. fiscal ' + t.id_fiscal if t.id_fiscal else ''}. Queda en el tercero.")
         elif que == "resolver":
             r = diot.resolver(periodo, P.get("clave", ""), P.get("decision", ""), P.get("motivo", ""))
             messages.success(request, f"Faltante de la DIOT resuelto por {r.por}: queda su decisión y su motivo.")

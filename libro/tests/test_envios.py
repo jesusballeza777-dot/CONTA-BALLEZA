@@ -384,6 +384,11 @@ class DiotDicV4(Base, TestCase):
             self.assertEqual((e.resumen["iva"], e.resumen["en_pesos"], e.resumen["redondeo"]), ("1591.45", 1591, "-0.45"))
             self.assertEqual(envios.generar("diot", PER).id, e.id)
             self.assertEqual(envios.estado("diot", PER)["marca"], "Generado v1")
+            # X1 (auditoría 4) · Con diciembre abierto el acuse no se registra: lo que sale del despacho sale de un periodo cerrado.
+            x = self.assertError("ENV-ACUSE", envios.registrar_acuse, e.id, "DIOT-2701-0099", date(2027, 1, 17), "Lic. Robles")
+            self.assertIn("no tiene un cierre liberado", x.mensaje)
+        libera(self)
+        with self.con("fiscalista"):
             # El acuse de la presentación humana: efecto externo «declaración presentada» (DEC-40).
             a = envios.registrar_acuse(e.id, "DIOT-2701-0099", date(2027, 1, 17), "Lic. Robles")
             self.assertEqual((a.registrado_por, EnvioSat.objects.get(pk=e.pk).estado, EfectoExterno.objects.get().clase), ("fiscal", "presentado", "declaracion_presentada"))
@@ -398,7 +403,11 @@ class DiotDicV4(Base, TestCase):
             real = diot._partidas
 
             def incompleta(*a, **k):
-                return real(*a, **k)[1:]                                   # un renglón del papel se queda fuera de la DIOT
+                # Un renglón del papel se queda fuera de la DIOT. Es uno con tercero: quitar uno «sin tercero» cambiaría el
+                # importe que ampara la decisión del fiscalista y la DIOT se detendría antes, por ese faltante (F8, auditoría 4).
+                todas = real(*a, **k)
+                fuera = next(p for p in todas if p["tercero"] is not None)
+                return [p for p in todas if p is not fuera]
 
             with mock.patch.object(diot, "_partidas", incompleta):
                 d = diot.preparar(PER)

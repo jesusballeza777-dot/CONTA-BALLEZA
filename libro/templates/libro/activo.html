@@ -22,6 +22,7 @@
 <td class="r mono">{{ f.fiscal|dinero }}</td><td class="r mono">{{ f.fiscal_acumulada|dinero }}</td><td class="r mono">{{ f.diferencia|contable }}</td></tr>{% endfor %}
 <tr><td colspan="2"><b>Total</b></td><td class="r mono" id="total_plan"><b>{{ total_plan|dinero }}</b></td><td colspan="2"></td><td class="r mono"><b>{{ total_fiscal|dinero }}</b></td><td colspan="2"></td></tr></table>
 <p class="small">Contable: línea recta por vida útil; el último mes absorbe el residual de centavos. {{ aviso_fiscal }}</p>
+{% if mejoras %}<p class="small" id="aviso_mejoras_fiscal">⚠ El papel fiscal de esta ficha <b>no incluye las mejoras</b>: fiscalmente cada mejora es una inversión con su propio monto deducible y por ciento. El fiscalista las lleva aparte en su papel.</p>{% endif %}
 
 {% if a.estado == "confirmado" and not baja and puede_mantener %}
 <h2 id="baja_venta">Baja o venta</h2>

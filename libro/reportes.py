@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
 from despacho.bitacora import registrar, transaccion_empresa
@@ -110,6 +110,8 @@ class Reporte:
                 return str(x)
             if col.tipo == "fecha":
                 return x.isoformat()
+            if isinstance(x, Decimal):                         # un conteo o una fórmula: entero si lo es, texto si no
+                return int(x) if x == x.to_integral_value() else str(x)
             return x
         return dict(
             clave=self.clave, titulo=self.titulo, iva=self.iva, periodo=self.periodo, corte=self.corte.isoformat(), version=self.version,
@@ -170,7 +172,10 @@ def version_de(periodo):
 
 
 def _total(filas, columnas):
-    return {c.clave: sum((f.get(c.clave) or CERO for f in filas), CERO if c.tipo == "importe" else 0) for c in columnas if c.total}
+    # El neutro va con el tipo de la columna: un conteo en cero sumado como Decimal no se puede congelar en el paquete (R1).
+    def cero(c):
+        return CERO if c.tipo == "importe" else 0
+    return {c.clave: sum((f.get(c.clave) or cero(c) for f in filas), cero(c)) for c in columnas if c.total}
 
 
 def _renglon_contraste(texto, reporte, mayor):
@@ -260,11 +265,17 @@ def antiguedad(tipo, periodo, tercero=None, nivel="resumen"):
 
 
 # ══════════════════════════════════════════════════════════════════════════════ F11.2 · Ventas y cobros · Compras y pagos
-def _aplicado_del_mes(tipo, clases, ini, fin):
-    """{documento: importe aplicado en el periodo}, sin lo revertido: la misma regla del paquete (F07)."""
-    q = (Aplicacion.objects.filter(documento__tipo=tipo, clase__in=clases, fecha_efecto__range=(ini, fin), reversiones__isnull=True)
+def aplicado_del_mes(tipo, clases, ini, fin):
+    """{documento: importe aplicado en el periodo}, **por fecha** (como la cartera a una fecha): lo aplicado en el mes menos
+    lo que una reversión fechada en el mes devolvió. La reversión de enero no borra lo cobrado en diciembre —las cifras de
+    un mes cerrado no cambian por lo que pasó después—: resta en enero. La misma regla usa el paquete (F07)."""
+    q = (Aplicacion.objects.filter(documento__tipo=tipo, fecha_efecto__range=(ini, fin))
+         .filter(Q(clase__in=clases) | Q(clase__in=cartera.DEVUELVEN, revierte_a__clase__in=clases))
          .values("documento_id").annotate(t=Sum("importe")))
-    return {x["documento_id"]: x["t"] for x in q}
+    return {x["documento_id"]: x["t"] for x in q if x["t"]}
+
+
+_aplicado_del_mes = aplicado_del_mes
 
 
 def _netos_por_poliza(ini, fin, cuentas=None, excluir=None):
@@ -296,7 +307,7 @@ def ventas_cobros(periodo, tercero=None, nivel="resumen"):
         if not (del_mes or venta or c or f.abierto):
             continue
         detalle.append(dict(tercero=d.tercero.nombre, rfc=d.tercero.rfc, folio=d.folio, fecha=d.fecha, ventas=venta,
-                            facturado=d.total if del_mes else CERO, cobrado_mes=c if del_mes else CERO,
+                            facturado=d.total - f.cancelado if del_mes else CERO, cobrado_mes=c if del_mes else CERO,
                             cobrado_previos=CERO if del_mes else c, por_cobrar=f.saldo,
                             _tercero=d.tercero_id, _doc=d.id, _enlace=("poliza", d.poliza_id)))
     # Ingresos del mes que no nacieron con una factura de la cartera: notas de crédito, cancelaciones, ajustes. Se ven.
@@ -335,7 +346,8 @@ def ventas_cobros(periodo, tercero=None, nivel="resumen"):
     else:
         r.contraste = [_renglon_contraste("Por cobrar = cuenta de control del cliente en el mayor", r.totales["por_cobrar"],
                                           _control("CXC", fin, tercero))]
-    r.notas.append("Una factura cuenta una vez, tenga uno o varios cobros. «Sin IVA» es lo que llegó a ingresos; «con IVA», el total del documento.")
+    r.notas.append("Una factura cuenta una vez, tenga uno o varios cobros. «Sin IVA» es lo que llegó a ingresos; «con IVA», el total del documento "
+                   "menos lo cancelado. Cobrado es por fecha: una reversión resta en el mes en que se registró.")
     return r
 
 
@@ -371,9 +383,22 @@ def compras_pagos(periodo, tercero=None, nivel="resumen"):
         vencido = f.saldo if f.dias_vencido > 0 else CERO
         en_plazo = f.saldo if not vencido and d.vence is not None and d.vence <= en_30 else CERO
         detalle.append(dict(tercero=d.tercero.nombre, rfc=d.tercero.rfc, folio=d.folio, fecha=d.fecha, vence=d.vence, compras=compra,
-                            facturado=d.total if del_mes else CERO, pagado_mes=p if del_mes else CERO, pagado_previos=CERO if del_mes else p,
+                            facturado=d.total - f.cancelado if del_mes else CERO, pagado_mes=p if del_mes else CERO,
+                            pagado_previos=CERO if del_mes else p,
                             por_pagar=f.saldo, vencido=vencido, vence_30=en_plazo, vence_despues=f.saldo - vencido - en_plazo,
                             _tercero=d.tercero_id, _doc=d.id, _enlace=("poliza", d.poliza_id)))
+    # R2 · Lo que en el mes redujo la compra sin ser una factura: notas de crédito y cancelaciones de proveedores. Se ven,
+    # con su póliza, igual que en ventas; sin ellas la compra del mes y la concentración salían infladas.
+    for a in (Aplicacion.objects.filter(documento__tipo="CXP", clase__in=("nota", "cancelacion"), fecha_efecto__range=(ini, fin))
+              .select_related("documento", "documento__tercero", "poliza").order_by("fecha_efecto", "id")):
+        d = a.documento
+        if a.poliza_id in vistas or not por_poliza.get(a.poliza_id) or (tercero is not None and d.tercero_id != tercero):
+            continue
+        vistas.add(a.poliza_id)
+        detalle.append(dict(tercero=d.tercero.nombre, rfc=d.tercero.rfc, folio=f"Póliza {a.poliza.folio} ({cartera.CLASES[a.clase].lower()} de {d.folio})",
+                            fecha=a.fecha_efecto, vence=None, compras=por_poliza[a.poliza_id], facturado=CERO, pagado_mes=CERO, pagado_previos=CERO,
+                            por_pagar=CERO, vencido=CERO, vence_30=CERO, vence_despues=CERO, _tercero=d.tercero_id, _doc=None,
+                            _enlace=("poliza", a.poliza_id)))
     detalle.sort(key=lambda x: (x["tercero"], x["fecha"], x["folio"]))
     if nivel == "detalle":
         columnas = [Col("tercero", "Proveedor"), Col("folio", "Folio"), Col("fecha", "Fecha", "fecha"), Col("vence", "Vence", "fecha")] + cifras
@@ -387,6 +412,9 @@ def compras_pagos(periodo, tercero=None, nivel="resumen"):
                                       _control("CXP", fin, tercero))]
     r.notas.append("«Sin IVA» es lo que la póliza de provisión cargó fuera de impuestos y de la cuenta del proveedor (gasto, inventario o "
                    "activo). El calendario parte el saldo por pagar según su vencimiento; sin fecha de vencimiento va en «vence después».")
+    r.notas.append("Las compras sin IVA no tienen un rubro único en el mayor contra el cual cuadrar (van a gasto, inventario o activo): "
+                   "su contraste es el saldo por pagar. Las notas de crédito y cancelaciones del mes restan, con su póliza; «facturado» "
+                   "no incluye lo cancelado.")
     return r
 
 
@@ -608,9 +636,16 @@ def _c_cartera(periodo, _filas):
 
 def _f_aplicaciones(periodo):
     ini, fin = consultas.limites(periodo)
-    q = (Aplicacion.objects.filter(fecha_efecto__range=(ini, fin), reversiones__isnull=True, documento__tipo__in=("CXC", "CXP"))
-         .exclude(clase__in=cartera.DEVUELVEN).select_related("documento", "documento__tercero", "poliza").order_by("fecha_efecto", "id"))
+    # R4 · Por fecha: el par aplicación–reversión dentro del periodo no se lista (se anulan); la aplicación cuya reversión
+    # es de un mes posterior sí cuenta en éste, y la reversión de una aplicación de un mes anterior resta en éste.
+    q = (Aplicacion.objects.filter(fecha_efecto__range=(ini, fin), documento__tipo__in=("CXC", "CXP"))
+         .select_related("documento", "documento__tercero", "poliza", "revierte_a").prefetch_related("reversiones").order_by("fecha_efecto", "id"))
     for a in q:
+        if a.clase in cartera.DEVUELVEN:
+            if a.revierte_a.fecha_efecto >= ini:
+                continue
+        elif any(x.fecha_efecto <= fin for x in a.reversiones.all()):
+            continue
         d = a.documento
         yield dict(tipo="Por cobrar" if d.tipo == "CXC" else "Por pagar", tercero=d.tercero.nombre, rfc=d.tercero.rfc, folio=d.folio,
                    uuid=str(d.uuid_cfdi or ""), fecha_documento=d.fecha, fecha=a.fecha_efecto, clase=cartera.CLASES.get(a.clase, a.clase),
@@ -664,6 +699,7 @@ FUENTES = {
         "neto": Campo("Abonos − cargos", I, True), "movimientos": Campo("Movimientos", E, True)}),
 }
 LLAVES = ("fuente", "columnas", "filtros", "agrupar", "formulas", "orden")
+TOPE_CIFRA = Decimal("1e12")                                # constantes de fórmula y valores de filtro: menores que un billón
 OPERADORES = {"=": "es", "!=": "no es", ">": "mayor que", ">=": "mayor o igual que", "<": "menor que", "<=": "menor o igual que",
               "contiene": "contiene", "empieza": "empieza con"}
 OPERACIONES = {"+": "más", "-": "menos", "*": "por", "/": "entre", "%": "% de"}
@@ -683,10 +719,12 @@ def _valor_filtro(campo, op, crudo):
     try:
         if campo.tipo == I:
             v = Decimal(crudo.replace(",", ""))
-            if not v.is_finite():
+            if not v.is_finite() or abs(v) >= TOPE_CIFRA or v.as_tuple().exponent < -6:
                 raise InvalidOperation
-            return str(v)
+            return f"{v:f}"
         if campo.tipo == E:
+            if not (crudo.lstrip("+-").isascii() and len(crudo) <= 12):
+                raise ValueError
             return str(int(crudo))
         if campo.tipo == F:
             return date.fromisoformat(crudo).isoformat()
@@ -729,7 +767,7 @@ def validar(definicion):
         if not isinstance(f, dict) or set(f) - {"titulo", "a", "op", "b", "clave"}:        # «clave» la pone el sistema (f1, f2…)
             raise ErrorReporte("REP-FORMULA", "Una fórmula lleva título, primer término, operación y segundo término.")
         titulo = _texto(f.get("titulo"))[:60]
-        if not titulo or f.get("op") not in OPERACIONES:
+        if not titulo or not isinstance(f.get("op"), str) or f.get("op") not in OPERACIONES:
             raise ErrorReporte("REP-FORMULA", "Una fórmula lleva título y una operación: +, −, ×, ÷ o %.")
         terminos = []
         for t in (f.get("a"), f.get("b")):
@@ -744,11 +782,12 @@ def validar(definicion):
             else:
                 try:
                     k = Decimal(t.removeprefix("#").replace(",", ""))                  # «#n» es un número ya normalizado
-                    if not k.is_finite():
+                    # R6 · Una constante es una cifra de trabajo, no «1e999999»: acotada y con a lo más seis decimales.
+                    if not k.is_finite() or abs(k) >= TOPE_CIFRA or k.as_tuple().exponent < -6:
                         raise InvalidOperation
                 except InvalidOperation:
                     raise ErrorReporte("REP-FORMULA", f"«{t[:40]}» no es una cifra del reporte ni un número.") from None
-                terminos.append(f"#{k}")
+                terminos.append(f"#{k:f}")
         clave = f"f{n}"
         claves.add(clave)
         formulas.append(dict(clave=clave, titulo=titulo, a=terminos[0], op=f["op"], b=terminos[1]))
@@ -762,7 +801,7 @@ def validar(definicion):
             raise ErrorReporte("REP-FILTRO", "Un filtro lleva campo, operador y valor.")
         c, op, v = f
         c = campo(c, "filtros")
-        if op not in OPERADORES:
+        if not isinstance(op, str) or op not in OPERADORES:
             raise ErrorReporte("REP-FILTRO", f"«{_texto(op)[:20]}» no es un operador: usa es, no es, mayor que, menor que, contiene o empieza con.")
         filtros.append([c, op, _valor_filtro(campos[c], op, v)])
     agrupar = [campo(c, "agrupación") for c in lista("agrupar")]
@@ -781,7 +820,7 @@ def validar(definicion):
                                                  "sume ni parte de la agrupación.")
     orden = definicion.get("orden") or []
     if orden:
-        if not isinstance(orden, (list, tuple)) or len(orden) != 2 or orden[1] not in ("asc", "desc") \
+        if not isinstance(orden, (list, tuple)) or len(orden) != 2 or not isinstance(orden[0], str) or orden[1] not in ("asc", "desc") \
                 or (orden[0] not in columnas and orden[0] not in claves):
             raise ErrorReporte("REP-ORDEN", "El orden es por una columna del reporte, ascendente o descendente.")
         orden = [orden[0], orden[1]]
@@ -795,8 +834,8 @@ def _cumple(fila, campos, filtros):
             a, b = str(x or "").casefold(), v.casefold()
             ok = {"=": a == b, "!=": a != b, "contiene": b in a, "empieza": a.startswith(b)}[op]
         else:
-            if x is None:
-                ok = op == "!="
+            if x is None or v == "":
+                ok = (x is None and v == "") == (op == "=")   # «(vacío)» sólo es igual a lo que no tiene valor (R7)
             else:
                 b = Decimal(v) if tipo == I else int(v) if tipo == E else date.fromisoformat(v)
                 ok = {"=": x == b, "!=": x != b, ">": x > b, ">=": x >= b, "<": x < b, "<=": x <= b}[op]
@@ -826,11 +865,16 @@ def _operar(f, valores):
     if a is None or b is None:
         return None
     a, b = Decimal(a), Decimal(b)
-    if f["op"] == "%":
-        return porcentaje(a, b)                           # denominador cero → None → «n/a»
-    if f["op"] == "/":
-        return (a / b).quantize(CERO, rounding=ROUND_HALF_UP) if b else None
-    return {"+": a + b, "-": a - b, "*": (a * b).quantize(CERO, rounding=ROUND_HALF_UP)}[f["op"]]
+    try:
+        if f["op"] == "%":
+            r = porcentaje(a, b)                          # denominador cero → None → «n/a»
+        elif f["op"] == "/":
+            r = (a / b).quantize(CERO, rounding=ROUND_HALF_UP) if b else None
+        else:
+            r = {"+": a + b, "-": a - b, "*": (a * b).quantize(CERO, rounding=ROUND_HALF_UP)}[f["op"]]
+    except ArithmeticError:                               # fórmulas encadenadas que desbordan la precisión: no hay cifra que mostrar
+        return None
+    return r if r is None or abs(r) < Decimal("1e18") else None
 
 
 def ejecutar(definicion, periodo, titulo="Reporte del generador", clave="generador", abrir=None, version=""):

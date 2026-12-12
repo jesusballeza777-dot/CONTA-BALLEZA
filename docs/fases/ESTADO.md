@@ -22,6 +22,7 @@
 | F10 · DIOT y contabilidad electrónica | ✅ Terminada (12/12/2026) · **esquemas y formato por cotejar contra la versión oficial** | `make test`: 596 pruebas en verde (585 anteriores + 11 nuevas) · `make demo-f10`: 48 de 48 comprobaciones · las catorce demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · El portal del SAT no es alcanzable desde el entorno de construcción: los XSD del Anexo 24 son copias de un paquete público, guardadas con su huella; el fiscalista las coteja contra la versión oficial |
 | F11 · Reportes y paquete del dueño | ✅ Terminada (12/12/2026) | `make test`: 614 pruebas en verde (596 anteriores + 18 nuevas) · `make demo-f11`: 58 de 58 comprobaciones · las quince demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 |
 | F12 · Paralelo con CONTPAQi, migración y nómina externa | ✅ Terminada (12/12/2026) · **formatos de CONTPAQi probados con exportaciones sintéticas** | `make test`: 635 pruebas en verde (614 anteriores + 21 nuevas) · `make demo-f12`: 51 de 51 comprobaciones · las dieciséis demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · Acta de transición firmada (propone el contador, aprueba el socio) |
+| Auditoría F06A–F12 | ✅ Aprobada con correcciones (12/12/2026) | `make test`: 694 pruebas en verde (635 anteriores + 59 de regresión de la auditoría) · las diecisiete demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51 · barreras nuevas en `0021_auditoria_4.sql` |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -1140,10 +1141,10 @@ y la cifra se mueve al aprobarlo (siguen siendo 54 comprobaciones).
 ## F07 · Qué quedó construido
 - **F07.1 · Lista de cierre (M13 · §10.6)** — `libro/cierre.py`. `cierre.lista(periodo)` se calcula del libro cada vez que se
   abre; nada de lo que muestra está guardado salvo la documentación del contador. Cuatro categorías: **bloqueo de integridad**
-  (balanza descuadrada, saldos guardados ≠ líneas, cartera ≠ mayor RQ-19, aplicación ≠ layout RQ-29, propuestas sin validar,
+  (balanza descuadrada, saldos guardados ≠ líneas, cartera ≠ mayor RQ-19, aplicación ≠ layout RQ-29,
   conciliación que no cuadra, CFDI que el SAT reporta y no está, activos con cuota o ficha pendiente o sin declaración HZ-19, mes
   anterior sin cerrar), **pendiente fiscal** (REP faltante, perfil preliminar: no impiden cerrar y dejan lo fiscal «preliminar»),
-  **seguimiento** (partidas en tránsito, estado bancario provisional, conciliación sin revisar, días sin metadatos del SAT, XML que
+  **seguimiento** (propuestas del periodo sin validar —cerrado el mes, sólo entran con reapertura o en el periodo abierto—, partidas en tránsito, estado bancario provisional, conciliación sin revisar, días sin metadatos del SAT, XML que
   los metadatos no traen, depósitos por identificar, cartera vencida, hallazgos sin cerrar, emisión que ya no coincide, cierre
   anual) y **aviso** (concentración de cartera y variación atípica por parámetro, estados sin emitir, póliza de un mes posterior que
   le corresponde). Un seguimiento se cierra **documentado por el contador** (`pendiente_cierre`: nota, evidencia, quién y cuándo) y
@@ -1709,6 +1710,135 @@ comparación y firma desde la pantalla; «Nómina» sólo para contador y socio.
 - **Pendiente desde F05:** la medición con personas de «≤ 4 clics y 60 s» (sólo existe el instrumento).
 - **Pendiente desde F08 y F10:** el proveedor real de IA sin probar contra la API y los esquemas del Anexo 24 y el formato de
   la DIOT por cotejar contra la versión oficial.
+
+## Auditoría F06A–F12 · Qué se revisó y qué se corrigió
+Revisión completa de F06A a F12 (código, SQL, permisos, pantallas y demostraciones) con cinco revisores independientes de
+sólo lectura (agentes de IA · activos y cierre · informe, paquete y reportes · fiscal y SAT · paralelo, nómina y salida);
+cada hallazgo se verificó contra el código antes de tocar nada. **Ninguna cifra aceptada cambió.** Cada corrección tiene
+su prueba en `libro/tests/test_auditoria_4.py` (59); las barreras nuevas de la base están en
+`despacho/sql/empresa/0021_auditoria_4.sql`. Cuatro pruebas existentes, dos atajos de prueba y un paso de la demostración F10 se ajustaron al
+comportamiento corregido (se dice cuáles abajo). Sin hallazgos en escritor único, validación individual, aislamiento por
+empresa ni aritmética `Decimal`; la IA sigue sin escribir y todo funciona con ella apagada.
+
+**Agentes de IA (F08)**
+- **La abstención del modelo no borra lo que las reglas vieron (G1):** si el modelo se abstiene sobre un caso que las reglas
+  ya detectaron, la observación queda como «determinista»; el motivo de la abstención no puede traer cifras propias.
+- **Las cifras de la redacción se cotejan en cualquier formato (G2, G11):** signo, «$N», «N pesos», «mil/millones» y
+  «1.160,00»; lo que no cuadra se descarta. NaN, caracteres de control y un caso que falla no detienen a los demás.
+- **Un agente activo deja de mostrarse si cambia el modelo o el prompt (G3, G4):** la evaluación aprobada vale para ese
+  modelo y ese prompt (`evaluacion_vigente()`); la medición de decisiones filtra por ambos.
+- **El modelo se consulta fuera del rol de lectura y de toda transacción (G5)**, también en la evaluación de AG-01.
+- **Un proveedor mal configurado no tira ninguna pantalla (G6).** **Tope por corrida y tiempo máximo (G7):** ajustes nuevos
+  `DESPACHO_IA_TIEMPO_MAXIMO` (120 s), `DESPACHO_IA_REINTENTOS` (0) y `DESPACHO_IA_MAX_CASOS` (200); `informe_d1` hace primero
+  todos los informes y después el comentario de los agentes, y una empresa que falla no detiene a las demás (I5).
+- **Una observación ya decidida vuelve con su explicación (G8)** y aceptarla otra vez abre otro hallazgo si el anterior se cerró.
+- **AG-07 no responde a medias (G9):** sin cortes silenciosos, separa emitidas, recibidas, egresos, canceladas y dólares, y
+  suma sólo la parte del tercero.
+- **La alerta «texto como dato» (V-41) mira todo lo que viaja al modelo (G10)** y se ve en la bandeja y en el movimiento bancario.
+- **En observación sólo el contador ve y dictamina la propuesta (G12, G13)**; AG-02, AG-08 y AG-10 tienen su formulario.
+
+**Activos fijos (F06A)**
+- **La baja espera a las cuotas anteriores (A1):** con una cuota sin validar, la baja sacaba un valor en libros que no era y
+  la cuota ya no se podía validar (cierre detenido). Se detiene en la propuesta y en `contabilizar()`.
+- **El doble clic no duplica la ficha sin CFDI ni la mejora (A2).**
+- **La primera cuota no cae en un periodo que no puede recibirla (A3):** se dice al confirmar la ficha, no en el cierre.
+- **Importes enormes («1e30») y dígitos que no son ASCII** se rechazan con su código, no con error 500 (A4).
+- **Catálogo y cuadre a una fecha (A5)** respetan la fecha de adquisición y la fecha de la reversión de una cuota.
+- **Mejoras (A6, A7):** la baja no puede fecharse antes de una mejora registrada; el papel fiscal avisa cuando hay mejoras
+  capitalizadas (las calcula aparte el fiscalista: el papel no las incorpora).
+
+**Cierre (F07)**
+- **Un mes anterior que nunca cerró no recibe pólizas detrás de un cierre (K1, C03):** con diciembre cerrado, una póliza en
+  octubre cambiaría su apertura.
+- **El efecto externo de un mes posterior cerrado también pide al socio (K2, DEC-40)**, y el disparador `reapertura_control`
+  lo mira aunque la solicitud no lo traiga.
+- **La decisión sobre un documento tardío avanza si su fecha cerró antes de validarse (K3, §10.7 opción B)**; la pantalla lo dice.
+- **La huella de la lista cubre el texto de las notas (K5):** si otra persona cambia una nota, la liberación se detiene.
+- **ESTADO.md decía que las propuestas sin validar eran bloqueo de integridad (K4);** el código las trata como seguimiento
+  (cerrado el mes sólo entran con reapertura o en el periodo abierto). Se corrigió la frase de F07.
+
+**Informe D+1, paquete y reportes (F07 · F11)**
+- **Un hallazgo verificado que la regla vuelve a observar nace otra vez (I1)** con su clave `|R2`; lo descartado no reaparece.
+- **Un estado definitivo no tapa el mes que falta antes de él (I2).**
+- **Lo publicado en el portal lo acusa el dueño, no el despacho (I3, EXP-9).**
+- **No se entrega un paquete cuyos estados ya no son la emisión vigente (I4, EXP-RET).**
+- **La fecha de emisión del PDF es la de Monterrey (I6).**
+- **Un conteo en cero no rompe la copia congelada del paquete (R1):** antes, error 500 al preparar.
+- **Compras, facturado y concentración (R2, R3):** las notas de crédito y cancelaciones del mes restan, con su póliza;
+  «facturado» no incluye lo cancelado.
+- **Lo cobrado y pagado es por fecha (R4):** la reversión de enero resta en enero; diciembre —y el paquete que ya salió— no cambia.
+- **Un texto que empieza con «=» no es fórmula en el Excel (R5).**
+- **El generador rechaza constantes desmedidas y formas que no son texto (R6, R7)**, con código; una nota base que no es número
+  también (antes, error 500).
+- **Un dueño con el acceso retirado sigue siendo externo (R9):** no ve el interruptor de la IA.
+
+**Papeles fiscales y SAT (F09 · F10)**
+- **El ISR resta todos los pagos del año con acuse (F1)**, aunque el papel de ese mes se haya revisado de nuevo.
+- **Moneda extranjera (F2):** los totales de control se suman en pesos (tipo contable de la fecha o el del CFDI; lo que no
+  tiene tipo se lista aparte), el REP se compara en la moneda del documento (papel y cartera) y la DIOT prorratea con el total
+  en esa moneda.
+- **Claves por documento (F3):** dos documentos con el mismo folio no comparten la clave de su faltante.
+- **Pago con cheque de una factura a plazo (F4):** entra a «sin REP» en el mes en que el banco refleja el cobro.
+- **Flujo del 626 (F5):** resta lo que una reversión devolvió y no mete el IVA del cheque.
+- **Umbral del Capítulo X (F7):** si los libros empiezan con la apertura, el acumulado de doce meses se rotula parcial y se avisa.
+- **Las decisiones del fiscalista amparan lo que vio (F8):** cada resolución guarda la huella del faltante (`resolucion_fiscal.huella`);
+  si las cifras cambian, se decide de nuevo. Igual en la DIOT.
+- **Un parámetro firmado se sustituye dentro del ejercicio (F9):** el nuevo empieza después y cubre hasta el final; al firmarlo,
+  la vigencia del anterior se acorta a la víspera (la base sólo permite acortar, `parametro_fiscal_control`).
+- **La contrapartida de una provisión no es un entero (F10):** el papel de retenciones la muestra como «reversión».
+- **Opciones y textos (F12):** un parámetro de opción sólo admite sus valores; «$50 millones» ya no está en el código, se dice
+  «umbral del Capítulo X»; la Decisión 4 exige su parámetro firmado.
+- **La DIOT y su acuse (X1, X2):** el acuse de la DIOT exige el periodo cerrado (generarla desde el papel revisado sigue
+  permitido); un RFC genérico nacional pide decidir «proveedor global» y un extranjero sin país pide su residencia
+  (`diot.capturar_residencia`, acción «residencia» en la pantalla SAT).
+- **Entradas raras (X3):** NaN en el acuse, «1e30» en un parámetro, identificadores no numéricos y caracteres de control en
+  el XML se rechazan o se limpian, sin error 500. **El archivo del acuse no se guarda si quien lo sube no puede registrarlo (X4).**
+
+**Paralelo, migración, nómina y salida (F12)**
+- **El resumen de nómina sólo trae totales en todo el archivo (N1, V-16):** una segunda hoja o una columna sin encabezado se
+  rechazan (`NOM-PERSONA`) y no se guarda nada. Un CSV de Windows-1252 se lee como tal (M3: «Peña» ya no se vuelve «Pe�a»).
+- **El pasivo de nómina sólo se mueve con la clave de una nómina registrada (N2, C10)**, también desde una póliza manual.
+- **El original del resumen es de acceso restringido (N3):** el auxiliar no lo descarga (403) ni lo encuentra en la búsqueda.
+- **La cuenta de «nomina.por_pagar» no cambia con nóminas por dispersar (N4, CAT-2).**
+- **La apertura migrada no se revierte (M1, C10):** antes se rechazaba con un C05 que no decía por qué. Los ajustes a saldos
+  iniciales los hace el contador con una póliza de ajuste.
+- **Lo que se firma es lo que se vio (M2):** la pantalla muestra las líneas que publicaría la apertura y, si el catálogo o las
+  equivalencias cambiaron desde la carga, la firma se detiene (`MIG-HUELLA`).
+- **Sin errores 500 (M4):** un tercero que no se puede dar de alta (`MIG-TERCERO`), un identificador no numérico y una falla de
+  `pg_dump` en el panel de respaldos (`RESPALDO_FALLIDO`) se explican. **Una partida que vence antes de su fecha no entra (M5).**
+- **El comparador mensual (P1):** las cuentas en otra moneda, inactivas o de anticipos se comparan con su saldo (toda cuenta de
+  control se acumula en su padre) y un documento en USD se compara en sus unidades; antes daban diferencias fijas con texto de
+  la apertura o rechazaban el archivo.
+- **Lo firmado no se sustituye mientras el cierre no cambie (P2, PAR-FIRMADA)**, ni nada después del acta de transición.
+- **El respaldo restaurado debe ser posterior a la última firma de la racha (P3)**, y al decidir se revisan otra vez el número
+  de cierres que exige el parámetro y la restauración del acta.
+- **El número de cierres es el del parámetro (P4):** la base exigía seis aunque `paralelo.cierres_conciliados` dijera otra cosa;
+  ahora exige al menos uno y el servicio aplica el parámetro.
+- **Expediente de salida (S1, S2):** sin firma válida no es «ok», el respaldo del manifiesto debe ser uno de sus archivos
+  listados, se verifica al armarse (si no pasa, no queda archivo) y sus CSV no abren texto como fórmula.
+
+**Pruebas y demostración que cambiaron con las correcciones** (el comportamiento anterior era el defecto):
+`test_reportes` — el atajo que activa AG-08 registra la evaluación del modelo vigente (G4); `test_agentes` — su atajo de
+activación, igual; `test_expediente.InformeD1` — el recorrido trae cinco hallazgos, uno renacido con `|R2` (I1);
+`test_fiscal.test_rq36…` — sustituir un parámetro firmado ya no se rechaza si empieza después y cubre hasta el final (F9);
+`test_envios.DiotDicV4.test_v09…` — el acuse de la DIOT con diciembre abierto da `ENV-ACUSE` y se libera antes (X1);
+`test_envios.test_diot_distinta_del_papel_no_se_genera` y `demo_f10` paso 6 — el defecto simulado quita un renglón con
+tercero, porque quitar uno «sin tercero» cambiaba lo que la resolución del fiscalista amparaba (F8). La demostración F10
+sigue con 48 comprobaciones. La huella de los papeles fiscales cambia (claves nuevas `huella`, `en_moneda_extranjera`,
+`sin_tipo`, `parcial`, `aviso`); sus cifras, no.
+
+**Límites conocidos que no se corrigieron** (se dicen para que no sorprendan):
+- **Retención de ISR acreditable (F6):** el papel toma el saldo neto de la cuenta; si el acreditamiento se registra de otra
+  forma, el fiscalista lo ajusta en su revisión.
+- **Base del papel de IVA (F11):** es importe − IVA del libro; la DIOT usa la base del CFDI. Pueden diferir por redondeo.
+- **Cuentas de impuestos en «compras sin IVA» (R8):** se reconocen por su función (`iva.`, `isr.`, `ieps.`); una cuenta de
+  impuesto sin función ligada se contaría como compra.
+- **Acuse del portal (I3):** lo da cualquier usuario «dueño» con acceso vigente a la empresa, no necesariamente la persona
+  nombrada como destinataria.
+- **Mejoras en el papel fiscal de activos (A6):** se avisan, no se calculan.
+- **Un hallazgo descartado no reaparece** aunque la regla lo vuelva a observar (sólo uno verificado renace).
+- **La apertura migrada no se rehace:** revertirla y volver a cargarla chocaría con sus propios documentos y su evento; por
+  eso se rechaza la contrapartida (M1).
 
 ## Con F12 termina el plan
 Las fases F00 a F12 de la biblia están construidas, cada una con su demostración y sus pruebas. Lo que sigue ya no es

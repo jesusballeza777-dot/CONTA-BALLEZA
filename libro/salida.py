@@ -21,6 +21,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import shutil
 import tempfile
 import zipfile
@@ -38,7 +39,7 @@ from despacho.models import Asignacion, PruebaRestauracion
 from . import consultas
 from .models import (Aplicacion, Bitacora, Cierre, Cuenta, DocumentoCartera, DocumentoFiscal, FuenteArchivo, Periodo, Poliza, PolizaLinea,
                      Tercero, TerceroRol)
-from .originales import ruta_absoluta
+from .originales import celda_csv, ruta_absoluta
 
 CERO = Decimal("0.00")
 LEEME = """EXPEDIENTE DE SALIDA · {razon} · {rfc}
@@ -76,6 +77,18 @@ def _firma(crudo):
     return hmac.new(llave, b"expediente-salida-v1|" + crudo, hashlib.sha256).hexdigest()
 
 
+_NUMERO = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+
+
+def _celda(v):
+    """S2 · un texto que empieza con =, +, -, @ no se abre como fórmula en la hoja de cálculo del dueño; las cifras quedan tal cual."""
+    if v is None:
+        return ""
+    if isinstance(v, (int, Decimal)) or (isinstance(v, str) and _NUMERO.fullmatch(v)):
+        return v
+    return celda_csv(v)
+
+
 def _csv(ruta, encabezado, filas):
     ruta.parent.mkdir(parents=True, exist_ok=True)
     n = 0
@@ -83,7 +96,7 @@ def _csv(ruta, encabezado, filas):
         w = csv.writer(f, lineterminator="\r\n")
         w.writerow(encabezado)
         for fila in filas:
-            w.writerow(["" if v is None else v for v in fila])
+            w.writerow([_celda(v) for v in fila])
             n += 1
     return n
 
@@ -205,6 +218,11 @@ def expediente_de_salida(empresa, usuario, destino=None, rol="socio"):
                 if p.is_file():
                     z.write(p, str(p.relative_to(raiz)).replace(os.sep, "/"))
         os.chmod(salida, 0o600)
+    # «Armado y verificado»: el ZIP que se entrega se abre de nuevo y se comprueban huellas, firma, cuadre y conteos.
+    comprobado = verificar_expediente(salida, restaurar=False)
+    if not comprobado["ok"]:
+        salida.unlink(missing_ok=True)
+        raise SalidaInvalida("El expediente armado no pasó su verificación: " + "; ".join(comprobado["errores"][:3]))
     registrar_despacho("EXPEDIENTE_SALIDA", {"rfc": empresa.rfc, "archivo": salida.name, "huella": _sha(salida), "archivos": len(archivos),
                                              "conteos": conteos, "bitacora_cabeza": v["bitacora"]["cabeza"]}, usuario=nombre_usuario)
     return salida
@@ -215,9 +233,13 @@ def _filas(ruta):
         return list(csv.DictReader(f))
 
 
-def verificar_expediente(archivo):
+def verificar_expediente(archivo, restaurar=True):
     """Comprueba un expediente de salida sin tocar la base de trabajo: huellas, firma, cuadre del diario y restauración
-    aislada del respaldo que trae dentro. Devuelve dict(ok, errores, rfc, archivos, conteos, firma)."""
+    aislada del respaldo que trae dentro. Devuelve dict(ok, errores, rfc, archivos, conteos, firma).
+
+    Un expediente sin firma o con firma inválida no es «ok»: nadie puede decir que lo generó esta instalación.
+    `restaurar=False` lo usa quien lo acaba de armar con un respaldo que ya restauró: se comprueba todo menos repetir la
+    restauración."""
     errores = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -236,7 +258,15 @@ def verificar_expediente(archivo):
         except Exception as e:
             raise SalidaInvalida(f"El expediente es ilegible o está incompleto ({type(e).__name__}).")
         f = tmp / "firma.txt"
-        firma = "ausente" if not f.exists() else ("valida" if hmac.compare_digest(f.read_text(encoding="ascii").strip(), _firma(crudo)) else "invalida")
+        try:
+            firma = "ausente" if not f.exists() else ("valida" if hmac.compare_digest(f.read_text(encoding="ascii").strip(), _firma(crudo))
+                                                      else "invalida")
+        except (UnicodeDecodeError, TypeError):
+            firma = "invalida"
+        if firma != "valida":
+            errores.append(f"La firma del expediente es {firma}: no se puede afirmar que lo generó esta instalación ni que nadie lo alteró.")
+        if man["respaldo"]["archivo"] not in listados or not str(man["respaldo"]["archivo"]).startswith("respaldo/"):
+            errores.append("El manifiesto señala un respaldo que no es uno de sus archivos listados en «respaldo/».")
         presentes = {str(p.relative_to(tmp)).replace(os.sep, "/") for p in tmp.rglob("*") if p.is_file()} - {"manifiesto.json", "firma.txt"}
         for ruta in sorted(set(listados) - presentes):
             errores.append(f"Falta el archivo {ruta}.")
@@ -246,7 +276,7 @@ def verificar_expediente(archivo):
             if _sha(tmp / ruta) != listados[ruta]["sha256"]:
                 errores.append(f"La huella de {ruta} no coincide con el manifiesto.")
         conteos = {}
-        if not errores:
+        if not [x for x in errores if not x.startswith("La firma del expediente")]:
             lineas = _filas(tmp / "contabilidad" / "polizas_lineas.csv")
             debe = sum((Decimal(l["debe"]) for l in lineas), CERO)
             haber = sum((Decimal(l["haber"]) for l in lineas), CERO)
@@ -260,7 +290,7 @@ def verificar_expediente(archivo):
                 if man["conteos"].get(k) != n:
                     errores.append(f"El manifiesto dice {man['conteos'].get(k)} en «{k}» y el archivo trae {n}.")
             # Restauración aislada del respaldo: cuadran diario, documentos y originales contra lo exportado.
-            v = respaldo.verificar_respaldo(tmp / man["respaldo"]["archivo"])
+            v = respaldo.verificar_respaldo(tmp / man["respaldo"]["archivo"]) if restaurar else dict(ok=False, errores=[])
             errores += v["errores"]
             if v["ok"]:
                 for k, tabla in (("polizas", "poliza"), ("lineas", "poliza_linea"), ("comprobantes", "documento_fiscal"),

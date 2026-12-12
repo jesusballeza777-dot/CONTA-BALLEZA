@@ -177,7 +177,10 @@ def buscar(q, rol=None):
             _agrega(r.movimientos, mov, m, "descripción del banco")
     r.terceros = buscar_terceros(q, limite=LIMITE + 1)
     r.cuentas = buscar_cuentas(q, limite=LIMITE + 1)
-    r.originales = list(FuenteArchivo.objects.filter(Q(nombre__icontains=q) | Q(huella__startswith=q.lower())).order_by("-id")[:LIMITE + 1])
+    originales = FuenteArchivo.objects.filter(Q(nombre__icontains=q) | Q(huella__startswith=q.lower()))
+    if rol is None or not puede(rol, "ver_nomina"):
+        originales = originales.exclude(origen="nomina_resumen")           # V-16 · el resumen de nómina es de acceso restringido
+    r.originales = list(originales.order_by("-id")[:LIMITE + 1])
     if rol is not None and puede(rol, "ver_bitacora"):
         r.eventos = list(Bitacora.objects.filter(Q(evento__icontains=q) | Q(usuario__icontains=q)).order_by("-id")[:LIMITE + 1])
     for nombre, vistos in (("Pólizas", pol), ("Facturas", doc), ("Documentos de cartera", car), ("Movimientos bancarios", mov)):

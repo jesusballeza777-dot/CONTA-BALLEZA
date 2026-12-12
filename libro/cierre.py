@@ -176,8 +176,11 @@ class Lista:
 
     @property
     def huella(self):
-        """Lo que el contador vio al liberar: cada control con su categoría efectiva y su resultado, y la balanza."""
-        return _h([[c.clave, c.efectiva, c.resultado, c.documentado] for c in self.controles] + [self.hash_balanza])
+        """Lo que el contador vio al liberar: cada control con su categoría efectiva, su resultado y la nota con la que se
+        documentó (si otra persona la cambia entre que la vio y firma, la huella ya no es la misma), y la balanza."""
+        return _h([[c.clave, c.efectiva, c.resultado, c.documentado]
+                   + ([c.documentacion.nota, c.documentacion.evidencia] if c.documentacion is not None else [])
+                   for c in self.controles] + [self.hash_balanza])
 
     @property
     def conteo(self):
@@ -600,6 +603,16 @@ def efectos_externos(periodo):
     return out
 
 
+def efectos_para_reabrir(periodo):
+    """DEC-40 · Lo que ya salió con las cifras del periodo **o con las de un mes posterior cerrado**: reabrir cambia los saldos
+    con los que ese mes abrió, así que su declaración, su balanza enviada o su paquete publicado también piden al socio."""
+    out = efectos_externos(periodo)
+    for x in salidas_posteriores(periodo):
+        for e in efectos_externos(x["periodo"]):
+            out.append(dict(e, referencia=f"{e['referencia']} · {nombre_periodo(x['periodo'])}", periodo=x["periodo"]))
+    return out
+
+
 def salidas_posteriores(periodo):
     """Cierres vigentes de meses posteriores: su saldo de apertura cambia si este periodo se reabre; su salida se retiene."""
     return [dict(periodo=c.periodo, version=c.version, publicado=Paquete.objects.filter(periodo=c.periodo, estado="publicado").exists())
@@ -663,7 +676,7 @@ def solicitar_reapertura(periodo, motivo, evidencia, diferencia_esperada):
         raise ErrorCierre("REA-2", "La solicitud lleva motivo, evidencia (el documento que llegó) y la diferencia esperada en las cifras.")
     if Reapertura.objects.filter(periodo=periodo, estado__in=("solicitada", "por_cofirmar", "reabierta")).exists():
         raise ErrorCierre("REA-3", f"{nombre_periodo(periodo).capitalize()} ya tiene una solicitud de reapertura en curso.")
-    efectos = efectos_externos(periodo)
+    efectos = efectos_para_reabrir(periodo)
     ctx = actual()
     r = Reapertura.objects.create(periodo=periodo, cierre=c, motivo=motivo, evidencia=evidencia, diferencia_esperada=diferencia_esperada,
                                   efectos=efectos + [dict(clase="cierre_posterior", nombre="Cierre posterior con saldo de apertura afectado",
@@ -709,7 +722,7 @@ def autorizar_reapertura(reapertura_id):
     """El contador autoriza. Sin efecto externo, con su firma basta y el periodo se reabre; con él, queda en espera del socio."""
     _exigir("autorizar_reapertura", "La reapertura la autoriza el contador.")
     r = _viva(reapertura_id, ("solicitada",))
-    efectos = efectos_externos(r.periodo)
+    efectos = efectos_para_reabrir(r.periodo)
     dos = r.requiere_socio or _requiere_socio(efectos)
     firma = dict(autorizada_por=actual().nombre_usuario, autorizada_en=timezone.now(), requiere_socio=dos,
                  efectos=efectos + [e for e in r.efectos if e["clase"] == "cierre_posterior"])
@@ -751,6 +764,11 @@ def rechazar_reapertura(reapertura_id, motivo):
 
 
 # ══════════════════════════════════════════════════════════════════════════════ §10.7 opción B · registrar en el periodo abierto
+def _tardio_vencido(t):
+    """La fecha decidida cae en un periodo que ya no está abierto: la póliza recibiría C03 y la decisión no serviría."""
+    return not Periodo.objects.filter(anio_mes=f"{t.fecha:%Y-%m}", estado="abierto").exists()
+
+
 def tardios(periodo):
     """Comprobantes con fecha en el periodo (cerrado) que no tienen póliza: llegaron tarde. Cada uno con su propuesta viva."""
     ini, fin = consultas.limites(periodo)
@@ -758,6 +776,7 @@ def tardios(periodo):
     for p in (Propuesta.objects.filter(estado__in=PROPUESTAS_VIVAS, documento__isnull=False, documento__fecha_economica__range=(ini, fin))
               .select_related("documento").order_by("documento__fecha_economica", "id")):
         p.tardio = DocumentoTardio.objects.filter(documento=p.documento).first()
+        p.tardio_vencido = p.tardio is not None and _tardio_vencido(p.tardio)
         out.append(p)
     return out
 
@@ -786,10 +805,22 @@ def registrar_en_periodo_actual(documento_id, fecha, motivo, reapertura_id=None)
         raise ErrorCierre("TAR-3", f"{nombre_periodo(f'{fecha:%Y-%m}').capitalize()} no está abierto: elige una fecha del periodo abierto.")
     if not motivo:
         raise ErrorCierre("TAR-4", "Indica por qué se registra en el periodo abierto y no se reabre: la decisión queda con su motivo.")
-    if DocumentoTardio.objects.filter(documento=doc).exists():
-        raise ErrorCierre("TAR-5", f"{doc.referencia} ya tiene la decisión de registrarse en un periodo posterior.")
     if Propuesta.objects.filter(documento=doc, estado="validada").exists():
         raise ErrorCierre("TAR-5", f"{doc.referencia} ya tiene póliza.")
+    previa = DocumentoTardio.objects.select_for_update().filter(documento=doc).first()
+    if previa is not None:
+        if not _tardio_vencido(previa):
+            raise ErrorCierre("TAR-5", f"{doc.referencia} ya tiene la decisión de registrarse en un periodo posterior.")
+        # El periodo decidido se cerró antes de validar la póliza: la decisión se mueve al periodo abierto, con su rastro.
+        ctx = actual()
+        DocumentoTardio.objects.filter(pk=previa.pk).update(fecha=fecha, motivo=motivo, decidido_por=ctx.nombre_usuario,
+                                                            decidido_en=timezone.now())
+        registrar("DOCUMENTO_TARDIO_MOVIDO", {"documento": doc.referencia, "uuid": str(doc.uuid), "periodo_origen": origen,
+                                              "fecha_anterior": previa.fecha.isoformat(), "fecha": fecha.isoformat(), "motivo": motivo,
+                                              "decidio_antes": previa.decidido_por})
+        t = DocumentoTardio.objects.get(pk=previa.pk)
+        t.propuesta = preparacion.preparar(doc)
+        return t
     reap = None
     if reapertura_id is not None:
         reap = _viva(reapertura_id, ("solicitada", "por_cofirmar"))

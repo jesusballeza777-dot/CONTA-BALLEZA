@@ -16,7 +16,7 @@ fecha de consulta, vigencia y firma (regla 9). Nada se presenta desde la aplicac
 """
 import hashlib
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.db import connection
@@ -28,10 +28,10 @@ from despacho.contexto import actual
 from despacho.permisos import puede
 from despacho.servicios import perfil_en
 
-from . import cartera, catalogo, consultas, estados
+from . import cartera, catalogo, consultas, dolares, estados
 from .contabilidad import fm, nombre_periodo
 from .models import (AcuseFiscal, Aplicacion, Cierre, CuentaFuncion, DocumentoCartera, DocumentoFiscal, EfectoExterno, Hallazgo,
-                     PapelFiscal, ParametroFiscal, Propuesta, ResolucionFiscal)
+                     PapelFiscal, ParametroFiscal, Poliza, Propuesta, ResolucionFiscal)
 
 CERO = Decimal("0.00")
 CLASES = {"iva": "IVA por flujo", "retenciones": "Retenciones", "isr": "ISR provisional"}
@@ -52,6 +52,8 @@ CLAVES = {
     "lisr.capx.alerta_2": ("Segundo aviso del umbral, en por ciento del umbral", "porciento"),
     "lisr.capx.factor": ("Factor del Capítulo X sobre el coeficiente de utilidad (arts. 78-A a 78-F LISR)", "factor"),
 }
+OPCIONES = {"isr.fuente_ingresos": (1,)}                 # las demás decisiones son 0 o 1
+TOPE_VALOR = Decimal("1e12")
 REGIMENES = {"601": ("General de Ley Personas Morales", "coeficiente"), "626": ("Régimen Simplificado de Confianza", "flujo")}
 ORIGEN = {"COBRO": "Cobro", "PAGO": "Pago", "COMISION": "Comisión bancaria", "TARJETA": "Tarjeta de crédito", "CAJA": "Caja chica",
           "CONSUMO_CAJA": "Caja chica", "ANTICIPO": "Anticipo recibido", "IVA_CHEQUE": "Cheque cobrado", "PROVISION": "Comprobante de contado"}
@@ -100,9 +102,11 @@ def _periodo(periodo):
 
 # ══════════════════════════════════════════════════════════════════════════════ F09.1 · Parámetros con fuente y vigencia
 def parametro(clave, fecha):
-    """El renglón cuya vigencia contiene la fecha (firmado o no), o None."""
-    return (ParametroFiscal.objects.filter(clave=clave, vigente_desde__lte=fecha)
-            .filter(Q(vigente_hasta__isnull=True) | Q(vigente_hasta__gte=fecha)).order_by("-vigente_desde").first())
+    """El renglón cuya vigencia contiene la fecha, o None. Si hay uno firmado, es ése: una propuesta posterior sin firma
+    no le quita el valor al que rige (lo sustituye cuando el fiscalista la firma)."""
+    filas = list(ParametroFiscal.objects.filter(clave=clave, vigente_desde__lte=fecha)
+                 .filter(Q(vigente_hasta__isnull=True) | Q(vigente_hasta__gte=fecha)).order_by("-vigente_desde"))
+    return next((x for x in filas if x.firmado_por), filas[0] if filas else None)
 
 
 def valor(clave, fecha):
@@ -136,8 +140,16 @@ def proponer_parametro(clave, valor_, fuente, consultado_el, desde, hasta=None):
         v = Decimal(str(valor_).strip())
     except (InvalidOperation, ValueError):
         raise ErrorFiscal("FIS-PAR", "Indica el valor como número.")
-    if not v.is_finite() or v < 0 or v != v.quantize(Decimal("0.000001")):
-        raise ErrorFiscal("FIS-PAR", "El valor es un número no negativo con hasta seis decimales.")
+    if not v.is_finite() or v < 0 or v >= TOPE_VALOR or v != v.quantize(Decimal("0.000001")):
+        raise ErrorFiscal("FIS-PAR", "El valor es un número no negativo, menor de un billón y con hasta seis decimales.")
+    unidad = CLAVES[clave][1]
+    if clave == "perfil.regimen":
+        if v != v.to_integral_value() or not 600 <= v <= 699:
+            raise ErrorFiscal("FIS-PAR", "El régimen se indica con su clave del catálogo del SAT (tres dígitos: 601, 626…).")
+    elif unidad == "opcion" and v not in OPCIONES.get(clave, (0, 1)):
+        raise ErrorFiscal("FIS-PAR", f"«{clave}» es una decisión: su valor es {' o '.join(str(x) for x in OPCIONES.get(clave, (0, 1)))}.")
+    elif unidad == "porciento" and v > 100:
+        raise ErrorFiscal("FIS-PAR", "Un porcentaje no pasa de 100.")
     if len(fuente) < 5 or not isinstance(consultado_el, date) or not isinstance(desde, date):
         raise ErrorFiscal("FIS-PAR", "Indica la fuente (ley, regla, declaración), la fecha en que se consultó y desde cuándo rige.")
     hasta = hasta or date(desde.year, 12, 31)
@@ -146,9 +158,14 @@ def proponer_parametro(clave, valor_, fuente, consultado_el, desde, hasta=None):
     choca = (ParametroFiscal.objects.filter(clave=clave, vigente_desde__lte=hasta)
              .filter(Q(vigente_hasta__isnull=True) | Q(vigente_hasta__gte=desde)).order_by("vigente_desde"))
     for previo in choca:
-        if previo.firmado_por or previo.vigente_desde >= desde:
+        if previo.vigente_desde >= desde:
             raise ErrorFiscal("FIS-PAR", f"Ya hay un valor de «{clave}» del {previo.vigente_desde:%d/%m/%Y} al {previo.vigente_hasta:%d/%m/%Y}"
                                          f"{' firmado por ' + previo.firmado_por if previo.firmado_por else ''}: el nuevo rige desde una fecha posterior.")
+        # F9 · Un valor firmado sí se sustituye dentro del ejercicio (una reforma, un error): el nuevo empieza después y
+        # cubre lo que le quedaba al anterior; cuando el fiscalista lo firme, la vigencia del anterior se acorta al día previo.
+        if previo.firmado_por and previo.vigente_hasta is not None and hasta < previo.vigente_hasta:
+            raise ErrorFiscal("FIS-PAR", f"El valor firmado de «{clave}» rige hasta el {previo.vigente_hasta:%d/%m/%Y}: el que lo sustituye "
+                                         "llega al menos a esa fecha, para no dejar días sin valor.")
     ctx = actual()
     p = ParametroFiscal.objects.create(clave=clave, valor=v, unidad=CLAVES[clave][1], fuente=fuente, consultado_el=consultado_el,
                                        vigente_desde=desde, vigente_hasta=hasta, propuesto_por=ctx.nombre_usuario, propuesto_en=timezone.now())
@@ -168,8 +185,17 @@ def firmar_parametro(parametro_id):
         return p
     ctx = actual()
     ParametroFiscal.objects.filter(pk=p.pk).update(firmado_por=ctx.nombre_usuario, firmado_en=timezone.now())
+    # F9 · El firmado anterior que alcanzaba esta fecha deja de regir la víspera: no se borra ni se edita su valor.
+    vispera = p.vigente_desde - timedelta(days=1)
+    anteriores = list(ParametroFiscal.objects.select_for_update().filter(clave=p.clave, firmado_por__isnull=False, vigente_desde__lt=p.vigente_desde)
+                      .filter(Q(vigente_hasta__isnull=True) | Q(vigente_hasta__gte=p.vigente_desde)).exclude(pk=p.pk))
+    for previo in anteriores:
+        ParametroFiscal.objects.filter(pk=previo.pk).update(vigente_hasta=vispera)
     registrar("PARAMETRO_FISCAL_FIRMADO", {"parametro": p.id, "clave": p.clave, "valor": str(p.valor), "fuente": p.fuente,
-                                          "desde": p.vigente_desde.isoformat(), "hasta": p.vigente_hasta.isoformat() if p.vigente_hasta else None})
+                                          "desde": p.vigente_desde.isoformat(), "hasta": p.vigente_hasta.isoformat() if p.vigente_hasta else None,
+                                          **({"sustituye": [dict(parametro=x.id, valor=str(x.valor), regia_hasta=x.vigente_hasta.isoformat()
+                                                                 if x.vigente_hasta else None, rige_hasta=vispera.isoformat()) for x in anteriores]}
+                                             if anteriores else {})})
     p.refresh_from_db()
     return p
 
@@ -192,9 +218,15 @@ def perfil_preliminar(fecha):
 
 
 # ══════════════════════════════════════════════════════════════════════════════ Piezas comunes de los papeles
-def _faltante(clave, texto, bloquea, importe=None, opciones=(), liga="", nota=""):
-    return dict(clave=clave, texto=texto, bloquea=bool(bloquea), importe=_s(importe) if importe is not None else None,
-                opciones=[list(o) for o in opciones], liga=liga, nota=nota, resolucion=None)
+def huella_faltante(clave, importe, visto=""):
+    """F8 · Lo que una resolución ampara: la clave, su importe y, si el faltante lo trae, lo que se tuvo a la vista."""
+    return hashlib.sha256(f"{clave}|{importe if importe is not None else ''}|{visto}".encode()).hexdigest()[:16]
+
+
+def _faltante(clave, texto, bloquea, importe=None, opciones=(), liga="", nota="", visto=""):
+    importe = _s(importe) if importe is not None else None
+    return dict(clave=clave, texto=texto, bloquea=bool(bloquea), importe=importe, opciones=[list(o) for o in opciones], liga=liga, nota=nota,
+                resolucion=None, huella=huella_faltante(clave, importe, visto))
 
 
 def _usa(clave, fin, usados, faltantes, bloquea=True, para=""):
@@ -264,12 +296,21 @@ def _puente(texto, papel, libros):
 
 
 def _resuelve(clase, periodo, faltantes):
-    """Pone en cada faltante la última resolución del fiscalista. Uno resuelto ya no detiene el papel."""
+    """Pone en cada faltante la última resolución del fiscalista. Uno resuelto ya no detiene el papel.
+
+    F8 · La resolución ampara lo que el fiscalista vio (clave, importe y lo que el faltante declare): si el faltante cambió
+    después —el conflicto creció, el umbral subió de nivel—, vuelve a pedir su decisión. Las anteriores a esta regla no
+    traen huella y siguen valiendo."""
     ultimas = {}
     for r in ResolucionFiscal.objects.filter(periodo=periodo, clase=clase).order_by("id"):
         ultimas[r.clave] = r
     for f in faltantes:
         r = ultimas.get(f["clave"])
+        if r is not None and r.huella and r.huella != f["huella"]:
+            f["nota"] = (f["nota"] + " " if f["nota"] else "") + (f"Cambió desde la decisión de {r.por} del "
+                                                                  f"{timezone.localtime(r.en):%d/%m/%Y}: se decide de nuevo.")
+            ultimas.pop(f["clave"])
+            continue
         if r is not None and f["opciones"] and r.decision in [o[0] for o in f["opciones"]]:
             f["resolucion"] = dict(decision=r.decision, etiqueta=dict(map(tuple, f["opciones"]))[r.decision], motivo=r.motivo, por=r.por,
                                    en=timezone.localtime(r.en).strftime("%d/%m/%Y %H:%M"))
@@ -303,31 +344,52 @@ def _bases(doc):
     return b
 
 
+def _tipo_del_comprobante(d, registro):
+    """Con qué tipo entra en pesos un CFDI: 1 si viene en la moneda de registro; si no, el contable de su fecha y, a falta
+    de éste, el que declara el propio comprobante. None: no hay con qué convertirlo."""
+    if not d.moneda or d.moneda == registro:
+        return Decimal(1)
+    tc = dolares.tipo(d.moneda, d.fecha_economica)
+    if tc is not None:
+        return tc.valor
+    return d.tipo_cambio if d.tipo_cambio and d.tipo_cambio > 0 else None
+
+
 def documentos_del_mes(ini, fin, tasa_general=None):
     """Totales de control del mes, sumados comprobante por comprobante (RQ-41 · HZ-25 · V-45)."""
     out, publicados = {}, set(Propuesta.objects.filter(estado="validada", documento__isnull=False).values_list("documento_id", flat=True))
+    registro = actual().empresa.moneda_registro
     for rol, nombre in (("emitido", "ventas"), ("recibido", "compras")):
         t = dict(n=0, subtotal=CERO, base_gravada=CERO, base_cero=CERO, exento=CERO, sin_impuestos=CERO, iva=CERO, isr_retenido=CERO,
-                 iva_retenido=CERO, total=CERO, sin_poliza=0, iva_sin_poliza=CERO, cancelados=0, otra_tasa=[])
+                 iva_retenido=CERO, total=CERO, sin_poliza=0, iva_sin_poliza=CERO, cancelados=0, otra_tasa=[], en_moneda_extranjera=0, sin_tipo=[])
         for d in DocumentoFiscal.objects.filter(rol=rol, tipo__in=("I", "E"), fecha_economica__range=(ini, fin)).order_by("fecha_economica", "id"):
             if d.estado_sat != "vigente":
                 t["cancelados"] += 1
                 continue
+            # Un comprobante en moneda extranjera entra en pesos, al tipo con que el libro lo reconoce (el contable de su
+            # fecha; si aún no está registrado, el del propio comprobante). Sin tipo no se suma: se dice.
+            tc = _tipo_del_comprobante(d, registro)
+            if tc is None:
+                t["sin_tipo"].append(d.referencia)
+                continue
+            if tc != 1:
+                t["en_moneda_extranjera"] += 1
             s = -1 if d.tipo == "E" else 1
+            pesos = lambda x: s * (x if tc == 1 else _dos(x * tc))
             b = _bases(d)
             t["n"] += 1
-            t["subtotal"] += s * (d.subtotal - d.descuento)
-            t["base_gravada"] += s * b["base16"]
-            t["base_cero"] += s * b["base0"]
-            t["exento"] += s * b["exento"]
-            t["sin_impuestos"] += s * b["otras"]
-            t["iva"] += s * d.iva_trasladado
-            t["isr_retenido"] += s * d.isr_retenido
-            t["iva_retenido"] += s * d.iva_retenido
-            t["total"] += s * d.total
+            t["subtotal"] += pesos(d.subtotal - d.descuento)
+            t["base_gravada"] += pesos(b["base16"])
+            t["base_cero"] += pesos(b["base0"])
+            t["exento"] += pesos(b["exento"])
+            t["sin_impuestos"] += pesos(b["otras"])
+            t["iva"] += pesos(d.iva_trasladado)
+            t["isr_retenido"] += pesos(d.isr_retenido)
+            t["iva_retenido"] += pesos(d.iva_retenido)
+            t["total"] += pesos(d.total)
             if d.id not in publicados:
                 t["sin_poliza"] += 1
-                t["iva_sin_poliza"] += s * d.iva_trasladado
+                t["iva_sin_poliza"] += pesos(d.iva_trasladado)
             if tasa_general is not None and any(x != tasa_general for x in b["tasas"]):
                 t["otra_tasa"].append(d.referencia)
         out[nombre] = {k: (_s(v) if isinstance(v, Decimal) else v) for k, v in t.items()}
@@ -342,6 +404,14 @@ def _filas_iva(ini, fin, cuenta_cobrado, cuenta_pagado):
     apps = {}
     for a in Aplicacion.objects.filter(poliza_id__in=ids).exclude(iva_trasladado=0).select_related("documento__tercero").order_by("id"):
         apps.setdefault(a.poliza_id, []).append(a)
+    # El renglón «iva_cheque» lleva importe 0.00 (el cheque ya liquidó el documento): su base es la del cheque que se cobró.
+    cheques = {}
+    de_cheque = [a for grupo in apps.values() for a in grupo if a.clase == "iva_cheque"]
+    if de_cheque:
+        for c in Aplicacion.objects.filter(clase="cheque", reversiones__isnull=True, mov_id__in={a.mov_id for a in de_cheque},
+                                           documento_id__in={a.documento_id for a in de_cheque}):
+            cheques[(c.documento_id, c.mov_id)] = c.importe
+    importe_de = lambda a: cheques.get((a.documento_id, a.mov_id), a.importe) if a.clase == "iva_cheque" else a.importe
     filas = []
     for pid, folio, fecha, concepto, cuenta, debe, haber in movs:
         lado = "trasladado" if cuenta == cuenta_cobrado else "acreditable"
@@ -355,8 +425,8 @@ def _filas_iva(ini, fin, cuenta_cobrado, cuenta_pagado):
         if propias and sum((a.iva_trasladado for a in propias), CERO) == neto:
             for a in propias:
                 d = a.documento
-                filas.append(dict(comunes, origen=ORIGEN.get(evento, "Aplicación"), iva=_s(a.iva_trasladado), base=_s(a.importe - a.iva_trasladado),
-                                  importe=_s(a.importe), documento=d.folio, doc_id=d.id, uuid=str(d.uuid_cfdi or ""), tercero=d.tercero.nombre,
+                filas.append(dict(comunes, origen=ORIGEN.get(evento, "Aplicación"), iva=_s(a.iva_trasladado), base=_s(importe_de(a) - a.iva_trasladado),
+                                  importe=_s(importe_de(a)), documento=d.folio, doc_id=d.id, uuid=str(d.uuid_cfdi or ""), tercero=d.tercero.nombre,
                                   rfc=d.tercero.rfc, metodo=d.metodo or "", detalle=""))
             continue
         cfdi = prop.documento if prop is not None else None
@@ -379,21 +449,38 @@ def _rep_de(filas):
     return out
 
 
-def _rep_del_periodo(cobros, en_rep, ini, fin):
+def _referencias(docs):
+    """{documento: cómo se le nombra en la clave de un faltante}. Es su folio; si dos documentos del papel traen el mismo
+    (dos proveedores con la serie A, una venta y una compra con igual folio), lleva además el documento: «A-100#57»."""
+    veces = {}
+    for d in docs:
+        veces[d.folio] = veces.get(d.folio, 0) + 1
+    return {d.id: d.folio if veces[d.folio] < 2 else f"{d.folio}#{d.id}" for d in docs}
+
+
+def _rep_del_periodo(cobros, en_rep, ini, fin, unidades=None, al_flujo=None):
     """El REP ampara los cobros o pagos del documento en su orden. Dice qué pasa con los de este periodo: cuánto quedó sin
-    REP y cuánto está en conflicto (el REP corta un cobro a la mitad o ampara más de lo aplicado). No depende de la fecha de hoy."""
+    REP y cuánto está en conflicto (el REP corta un cobro a la mitad o ampara más de lo aplicado). No depende de la fecha de hoy.
+
+    `unidades(a)`: lo aplicado en la moneda del documento, que es en la que habla el REP (por omisión, el importe en pesos).
+    `al_flujo(a)`: la fecha en que el IVA de esa aplicación llegó al flujo; la de un cheque es la de su cobro en el banco
+    (DEC-25), y None mientras siga en tránsito. Por omisión, la fecha de la aplicación."""
+    unidades = unidades or (lambda a: a.importe)
+    al_flujo = al_flujo or (lambda a: a.fecha_efecto)
     acumulado, aplicado, sin_rep, conflicto = CERO, CERO, CERO, CERO
     for a in cobros:
-        antes, acumulado = acumulado, acumulado + a.importe
+        u = unidades(a)
+        antes, acumulado = acumulado, acumulado + u
         if a.fecha_efecto > fin:
             continue
-        aplicado += a.importe
-        if en_rep >= acumulado or a.fecha_efecto < ini:
+        aplicado += u
+        flujo = al_flujo(a)
+        if en_rep >= acumulado or flujo is None or not (ini <= flujo <= fin):
             continue
         if en_rep > antes:
             conflicto += acumulado - en_rep
         else:
-            sin_rep += a.importe
+            sin_rep += u
     if cobros and en_rep > acumulado and ini <= cobros[-1].fecha_efecto <= fin:
         conflicto += en_rep - acumulado
     return dict(aplicado=aplicado, sin_rep=sin_rep, conflicto=conflicto)
@@ -417,6 +504,14 @@ def papel_iva(periodo):
 
     # ── REP frente a lo aplicado (A10): el layout gobierna cartera y banco; el REP, el efecto fiscal.
     reps, disputa, sin_rep_cxp, vistos = _rep_de(filas), CERO, {}, set()
+    registro = actual().empresa.moneda_registro
+    # F3 · Dos terceros pueden traer el mismo folio: la clave del faltante lleva el documento cuando el folio se repite.
+    refs = _referencias([x.doc for x in reps.values()])
+    ref = lambda d: refs[d.id]
+    # F4 · El IVA de un cheque llega al flujo el día que el banco refleja su cobro (DEC-25), no el día en que se entregó.
+    cobro_de_cheque = {(a.documento_id, a.mov_id): a.fecha_efecto
+                       for a in Aplicacion.objects.filter(documento_id__in=list(reps), clase="iva_cheque", reversiones__isnull=True)}
+    al_flujo = lambda a: cobro_de_cheque.get((a.documento_id, a.mov_id)) if a.clase == "cheque" and a.iva_transito else a.fecha_efecto
     for f in filas:
         fila = reps.get(f["doc_id"])
         if fila is None:
@@ -424,20 +519,26 @@ def papel_iva(periodo):
         d = fila.doc
         cobros = [e.aplicacion for e in fila.efectos if e.aplicacion.clase in cartera.PAGOS and not e.revertida]
         en_rep = fila.rep.get("en_rep", CERO)
-        r = _rep_del_periodo(cobros, en_rep, ini, fin)
+        # F2 · El REP habla en la moneda del documento: lo aplicado se compara en esas unidades, no en su valor en libros.
+        extranjera = d.total_original is not None and d.moneda != registro
+        unidades = (lambda a: a.importe_original if a.importe_original is not None else a.importe) if extranjera else (lambda a: a.importe)
+        total_doc = d.total_original if extranjera else d.total
+        en = (lambda x: f"{d.moneda} {fm(x)}") if extranjera else fm
+        r = _rep_del_periodo(cobros, en_rep, ini, fin, unidades, al_flujo)
         f["rep"] = "REP en conflicto" if r["conflicto"] else ("Sin REP" if r["sin_rep"] else "Completo")
         if d.id in vistos or not (r["conflicto"] or r["sin_rep"]):
             continue
         vistos.add(d.id)
         propias = [x for x in filas if x["doc_id"] == d.id]
-        iva_periodo, importe_periodo = (sum((Decimal(x[k]) for x in propias), CERO) for k in ("iva", "importe"))
-        proporcion = lambda importe: iva_periodo if importe == importe_periodo else (_dos(importe * d.iva / d.total) if d.total else CERO)
+        iva_periodo = sum((Decimal(x["iva"]) for x in propias), CERO)
+        del_periodo = sum((unidades(a) for a in cobros if (al_flujo(a) or date.max) >= ini and (al_flujo(a) or date.max) <= fin), CERO)
+        proporcion = lambda importe: iva_periodo if importe == del_periodo else (_dos(importe * d.iva / total_doc) if total_doc else CERO)
         if r["conflicto"]:
-            iva_dif = _dos(r["conflicto"] * d.iva / d.total) if d.total else CERO
+            iva_dif = _dos(r["conflicto"] * d.iva / total_doc) if total_doc else CERO
             disputa += iva_dif
             que = "cobro" if d.tipo == "CXC" else "pago"
             faltantes.append(_faltante(
-                f"rep|{d.folio}", f"REP en conflicto en {d.folio} de {d.tercero.nombre}: el layout aplica {fm(r['aplicado'])} y el REP ampara {fm(en_rep)}. "
+                f"rep|{ref(d)}", f"REP en conflicto en {d.folio} de {d.tercero.nombre}: el layout aplica {en(r['aplicado'])} y el REP ampara {en(en_rep)}. "
                 f"Se publicó la aplicación del layout (cartera y banco correctos); el IVA de la diferencia queda en disputa.", True, importe=iva_dif,
                 opciones=(("falta_rep", f"Falta un REP por la diferencia: se pide al {'emisor' if d.tipo == 'CXP' else 'área que factura del cliente'}"),
                           ("sobra_aplicacion", f"Sobra {que} aplicado: el contador rectifica la aplicación con el cliente")), liga="cartera"))
@@ -445,11 +546,11 @@ def papel_iva(periodo):
             continue
         if d.tipo == "CXC":
             limite = fila.rep.get("limite")
-            faltantes.append(_faltante(f"sin_rep|{d.folio}", f"Cobro a plazo sin REP: {d.folio} de {d.tercero.nombre} lleva {fm(r['sin_rep'])} cobrados en el "
+            faltantes.append(_faltante(f"sin_rep|{ref(d)}", f"Cobro a plazo sin REP: {d.folio} de {d.tercero.nombre} lleva {en(r['sin_rep'])} cobrados en el "
                                        f"periodo sin REP{f'; debe existir a más tardar el {limite:%d/%m/%Y}' if limite else ''}. El IVA ya se causó al "
                                        "cobro (art. 1-B LIVA).", False, importe=proporcion(r["sin_rep"]), liga="cartera"))
         else:
-            sin_rep_cxp[d.folio] = (proporcion(r["sin_rep"]), d.tercero.nombre, d.id)
+            sin_rep_cxp[ref(d)] = (proporcion(r["sin_rep"]), d.tercero.nombre, d.id)
     sin_rep = sum((v[0] for v in sin_rep_cxp.values()), CERO)
     diferido = CERO
     if sin_rep_cxp:
@@ -474,7 +575,10 @@ def papel_iva(periodo):
     if tarjeta or transito:
         partes = ([f"{fm(tarjeta)} de IVA de tarjeta tomado en la fecha del cargo (DEC-24)"] if tarjeta else []) + \
                  ([f"{fm(transito)} de IVA de cheques en tránsito que sigue pendiente hasta su cobro (DEC-25)"] if transito else [])
-        _usa("iva.tarjeta_y_cheque", fin, usados, faltantes, para="Decisión 4 pendiente: " + " y ".join(partes) + ".")
+        d4 = _usa("iva.tarjeta_y_cheque", fin, usados, faltantes, para="Decisión 4 pendiente: " + " y ".join(partes) + ".")
+        if d4 is not None and d4 != 1:
+            faltantes.append(_faltante("dec4", "El fiscalista firmó que el tratamiento del IVA de tarjeta y de cheque no está validado: "
+                                       + " y ".join(partes) + ". El papel no se revisa con ese criterio pendiente.", True, liga="fiscal"))
     sin_doc = [f for f in filas if not f["uuid"] and not f["documento"]]
     if sin_doc:
         faltantes.append(_faltante("sin_comprobante", f"{len(sin_doc)} póliza(s) llevan IVA al flujo sin comprobante enlazado: "
@@ -541,6 +645,8 @@ def papel_retenciones(periodo):
     cuentas = list(grupos["practicadas"]) + list(grupos["sufridas"])
     movs = _movimientos(cuentas, ini, fin)
     props = _de_polizas(sorted({m[0] for m in movs}))
+    # F10 · La contrapartida de una póliza no es un entero ni un acreditamiento: deshace la retención (o el entero) que revierte.
+    contras = set(Poliza.objects.filter(pk__in={m[0] for m in movs}, revierte_a__isnull=False).values_list("id", flat=True))
     saldos = _saldos(cuentas, ini, fin)
     filas, cifras, puente = [], {}, []
     for grupo, signo in (("practicadas", -1), ("sufridas", 1)):
@@ -554,6 +660,15 @@ def papel_retenciones(periodo):
                 prop = props.get(pid)
                 cfdi = prop.documento if prop is not None else None
                 comunes = dict(grupo=grupo, impuesto=impuesto, cuenta=cta, poliza=pid, folio=folio, fecha=fecha.isoformat())
+                if pid in contras:
+                    if baja:                                   # deshace una retención: baja lo retenido del mes y lo que dicen los CFDI
+                        retenido -= baja
+                        cfdi_total -= baja
+                    if sube:                                   # deshace un entero o un acreditamiento
+                        aplicado -= sube
+                    filas.append(dict(comunes, movimiento="reversión", importe=_s(sube - baja), documento="", uuid="", tercero="", rfc="",
+                                      en_cfdi=None, detalle=_texto(concepto, 120)))
+                    continue
                 if sube:
                     retenido += sube
                     en_cfdi = (cfdi.isr_retenido if impuesto == "ISR" else cfdi.iva_retenido) if cfdi is not None and impuesto in ("ISR", "IVA") else None
@@ -611,7 +726,17 @@ def umbral(periodo):
     ejercicio = _ingresos(date(fin.year, 1, 1), fin)
     tope, a1, a2 = valor("lisr.capx.umbral", fin), valor("lisr.capx.alerta_1", fin), valor("lisr.capx.alerta_2", fin)
     fuente = valor("isr.fuente_ingresos", fin)
+    # F7 · Si los libros empezaron dentro de la ventana, los ingresos anteriores no están aquí: el acumulado es parcial y se dice.
+    doce_ini = date(m // 12, m % 12 + 1, 1)
+    apertura = Poliza.objects.filter(tipo="apertura").order_by("fecha_economica").values_list("fecha_economica", flat=True).first()
+    parcial = apertura is not None and apertura >= doce_ini
+    aviso = ""
+    if parcial:
+        cuales = "los últimos 12 meses" + (" y el ejercicio" if apertura > date(fin.year, 1, 1) and apertura.year == fin.year else "")
+        aviso = (f"Los libros de esta empresa empiezan con la apertura del {apertura:%d/%m/%Y}: los ingresos anteriores no están en el sistema y el "
+                 f"acumulado de {cuales} es parcial. El fiscalista suma lo de antes para vigilar el umbral (DEC-35).")
     out = dict(doce=_s(doce), ejercicio=_s(ejercicio), umbral=_s(tope) if tope is not None else None, avance=None, nivel="sin_parametro",
+               parcial=parcial, aviso=aviso,
                alerta_1=_n(a1) if a1 is not None else None, alerta_2=_n(a2) if a2 is not None else None,
                fuente="ingresos contables (rubro «Ventas netas»)" + ("" if fuente is not None else "; la fuente oficial de los ingresos acumulables "
                                                                      "la define el fiscalista (decisión 8)"),
@@ -644,7 +769,7 @@ def papel_isr(periodo):
     u = umbral(periodo)
     if u["nivel"] == "sin_parametro":
         for clave in ("lisr.capx.umbral", "lisr.capx.alerta_1", "lisr.capx.alerta_2"):
-            _usa(clave, fin, usados, faltantes, para="Sin él no se vigila el umbral de $50 millones (DEC-35).")
+            _usa(clave, fin, usados, faltantes, para="Sin él no se vigila el umbral del Capítulo X (DEC-35).")
     else:
         for clave in ("lisr.capx.umbral", "lisr.capx.alerta_1", "lisr.capx.alerta_2"):
             _usa(clave, fin, usados, faltantes)
@@ -658,12 +783,15 @@ def papel_isr(periodo):
     fun = _funciones()
     c_ret = fun.get("venta.isr_retenido")
     retenido = sum((d - h for _, _, _, _, _, d, h in _movimientos([c_ret], ejercicio_ini, fin)), CERO) if c_ret else CERO
-    anteriores = list(AcuseFiscal.objects.filter(papel__clase="isr", papel__estado="presentado", papel__periodo__gte=f"{fin.year}-01",
-                                                 papel__periodo__lt=periodo).select_related("papel").order_by("papel__periodo"))
+    # F1 · Todo acuse cuenta: el de un papel que después se revisó de nuevo (y quedó «sustituido») sigue siendo un pago hecho.
+    anteriores = list(AcuseFiscal.objects.filter(papel__clase="isr", papel__periodo__gte=f"{fin.year}-01", papel__periodo__lt=periodo)
+                      .select_related("papel").order_by("papel__periodo", "papel__version"))
     pagos = sum((a.importe for a in anteriores), CERO)
     cifras = dict(regimen=regimen, regimen_nombre=REGIMENES.get(regimen, ("sin regla de cálculo en el sistema",))[0], metodo=metodo,
                   ingresos_mes=_s(ingresos_mes), ingresos=_s(ingresos), retenido=_s(retenido), pagos_anteriores=_s(pagos),
                   pagos_detalle=[dict(periodo=a.papel.periodo, importe=_s(a.importe), operacion=a.numero_operacion) for a in anteriores])
+    if u["parcial"]:
+        faltantes.append(_faltante("ingresos_previos", u["aviso"], False, liga="fiscal"))
     calculos = []
 
     def provisional(base, etiqueta, coef=None):
@@ -691,7 +819,7 @@ def papel_isr(periodo):
                 faltantes.append(_faltante("capx", f"Umbral del Capítulo X: {u['texto']} "
                                            + ("La decisión de aplicar o no el factor se documenta antes de revisar el papel."
                                               if obliga else "Conviene dejar documentada la revisión de la proyección."), obliga,
-                                           opciones=OPCIONES_CAPX, liga="fiscal"))
+                                           opciones=OPCIONES_CAPX, liga="fiscal", visto=u["nivel"]))
                 factor = valor("lisr.capx.factor", fin)
                 if factor is not None:
                     _usa("lisr.capx.factor", fin, usados, faltantes)
@@ -699,16 +827,22 @@ def papel_isr(periodo):
                     calculos.append(provisional(max(_dos(ingresos * coef_f) - perdidas, CERO), f"Con factor del Capítulo X ({_n(factor)})", _n(coef_f)))
     elif metodo == "flujo":
         cobrado = pagado = CERO
-        for a in Aplicacion.objects.filter(clase__in=("cobro", "pago", "cheque"), fecha_efecto__range=(ejercicio_ini, fin)).select_related("documento"):
+        # F5 · Por fecha: lo aplicado en el ejercicio menos lo que una reversión o una rectificación fechada en él devolvió
+        # (sus renglones traen el signo contrario). El IVA sale siempre, también el que un cheque dejó en tránsito.
+        q = (Aplicacion.objects.filter(fecha_efecto__range=(ejercicio_ini, fin))
+             .filter(Q(clase__in=cartera.PAGOS) | Q(clase__in=cartera.DEVUELVEN, revierte_a__clase__in=cartera.PAGOS)).select_related("documento"))
+        for a in q:
+            sin_iva = a.importe - a.iva_trasladado - a.iva_transito
             if a.documento.tipo == "CXC":
-                cobrado += a.importe - a.iva_trasladado
+                cobrado += sin_iva
             elif a.documento.tipo == "CXP":
-                pagado += a.importe - a.iva_trasladado
+                pagado += sin_iva
         cifras.update(ingresos_cobrados=_s(cobrado), deducciones_pagadas=_s(pagado))
         calculos.append(provisional(max(cobrado - pagado, CERO), "Flujo: ingresos cobrados − deducciones pagadas"))
         faltantes.append(_faltante("flujo", "El flujo sólo considera cobros y pagos aplicados a documentos de cartera: nómina, gastos sin documento "
                                    "y deducciones autorizadas los agrega el fiscalista antes de revisar.", True,
-                                   opciones=(("completo", "Revisado: el flujo del papel está completo para este periodo"),), liga="cartera"))
+                                   opciones=(("completo", "Revisado: el flujo del papel está completo para este periodo"),), liga="cartera",
+                                   visto=f"{_s(cobrado)}|{_s(pagado)}"))
     else:
         faltantes.append(_faltante("regimen", f"El régimen «{regimen or 'sin perfil'}» no tiene regla de cálculo de ISR provisional en el sistema: "
                                    "el papel lo arma el fiscalista fuera de la aplicación.", True, liga="inicio"))
@@ -783,9 +917,9 @@ def resolver(clase, periodo, clave, decision, motivo):
         raise ErrorFiscal("FIS-MOTIVO", "Escribe el motivo o la evidencia de la decisión.")
     ctx = actual()
     r = ResolucionFiscal.objects.create(periodo=periodo, clase=clase, clave=clave, decision=decision, motivo=motivo, por=ctx.nombre_usuario,
-                                        rol=ctx.rol, en=timezone.now())
+                                        rol=ctx.rol, en=timezone.now(), huella=f["huella"])
     registrar("FALTANTE_FISCAL_RESUELTO", {"periodo": periodo, "clase": clase, "clave": clave, "decision": decision, "motivo": motivo,
-                                          "importe": f["importe"]})
+                                          "importe": f["importe"], "huella": f["huella"]})
     return r
 
 
@@ -835,12 +969,21 @@ def devolver(clase, periodo, motivo):
 
 
 @transaccion_empresa
+def exigir_acuse():
+    """X4 · Quién registra un acuse. La pantalla lo pregunta antes de guardar el archivo que se adjunta."""
+    _exigir("registrar_acuse", "El acuse de la presentación lo registra el contador o el fiscalista.")
+
+
+@transaccion_empresa
 def registrar_acuse(clase, periodo, numero_operacion, fecha, presento, importe, fuente=None):
     """Una persona presentó fuera de la aplicación; aquí queda su acuse y el papel pasa a «Presentado»."""
-    _exigir("registrar_acuse", "El acuse de la presentación lo registra el contador o el fiscalista.")
+    exigir_acuse()
     numero_operacion, presento = _texto(numero_operacion, 80), _texto(presento, 120)
     try:
-        importe = _dos(Decimal(str(importe).replace(",", "").strip()))
+        importe = Decimal(str(importe).replace(",", "").strip())
+        if not importe.is_finite() or abs(importe) >= TOPE_VALOR:
+            raise InvalidOperation
+        importe = _dos(importe)
     except (InvalidOperation, ValueError):
         raise ErrorFiscal("FIS-ACUSE", "Indica el importe pagado (0.00 si no hubo pago).")
     if not numero_operacion or not presento or not isinstance(fecha, date) or importe < 0:
@@ -896,7 +1039,7 @@ def pendientes_de_cierre(periodo):
                                       "disputa; el papel de IVA queda preliminar hasta que el fiscalista resuelva."))
         u = umbral(periodo)
         if u["nivel"] in ("alerta_1", "alerta_2", "rebasado"):
-            out.append(dict(clave="fiscal|umbral", control="Umbral de $50 millones", categoria="fiscal", liga="fiscal", evidencia="Vigilancia DEC-35",
+            out.append(dict(clave="fiscal|umbral", control="Umbral del Capítulo X", categoria="fiscal", liga="fiscal", evidencia="Vigilancia DEC-35",
                             resultado=u["texto"]))
     except ErrorFiscal:
         pass
