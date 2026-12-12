@@ -1,0 +1,51 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Paralelo de {{ periodo_nombre }}{% endblock %}{% block m_par %}on{% endblock %}{% block contenido %}
+<div class="kick">M17 · A27 · Comparación mensual con CONTPAQi · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>Paralelo de {{ periodo_nombre }}</h1>
+<p class="small"><a href="{% url 'libro:paralelo' empresa.rfc ctx.periodo %}">← Paralelo</a> · <b>Libro oficial:</b> {{ etapa.oficial }}</p>
+{% if fuera %}<div class="box" id="fuera_del_paralelo">{{ periodo_nombre|capfirst }} no es un mes del paralelo: va del inicio en el sistema al mes anterior a la transición.</div>
+{% elif not cierre %}<div class="box warn" id="sin_cierre">{{ periodo_nombre|capfirst }} todavía no tiene cierre liberado en el sistema: el paralelo compara dos cierres. <a href="{% url 'libro:cierre' empresa.rfc ctx.periodo %}">Lista de cierre</a></div>
+{% else %}
+<div class="box {% if estado.conciliado %}ok{% elif comp %}warn{% endif %}" id="comparacion">
+{% if comp %}<b>Comparación v{{ comp.version }}</b> <span class="st {% if estado.conciliado %}ok{% elif estado.firmable %}rev{% else %}blq{% endif %}" id="marca">{{ estado.marca }}</span>
+<div class="small">Contra el cierre v{{ comp.cierre_version }} <span class="mono">{{ comp.cierre_hash|slice:":12" }}…</span> · {{ comp.resumen.cuentas }} cuentas · {{ comp.resumen.documentos }} documentos · <b id="n_diferencias">{{ estado.total }}</b> diferencia(s){% if estado.total %}: {% for k, n in estado.por_clase.items %}{% if n %}{{ clases|de:k|lower }} {{ n }} · {% endif %}{% endfor %}sin clasificar {{ estado.sin_clasificar }}{% endif %} · cargada por {{ comp.cargada_por }} el {{ comp.cargada_en|date:"d/m/Y H:i" }}</div>
+{% if comp.estado == "firmada" %}<div id="firmado" style="margin-top:4px">Firmado por <b>{{ comp.firmada_por }}</b> el {{ comp.firmada_en|date:"d/m/Y H:i" }} · huella de la firma <span class="mono" title="{{ comp.hash_firma }}">{{ comp.hash_firma|slice:":12" }}…</span></div>
+{% elif estado.firmable and puede_firmar_mes %}<form method="post" action="{% url 'libro:paralelo_accion' empresa.rfc ctx.periodo %}" style="margin-top:6px" id="form_firmar_mes">{% csrf_token %}<input type="hidden" name="comparacion" value="{{ comp.id }}"><input type="hidden" name="huella" value="{{ estado.huella }}"><button class="p" name="accion" value="firmar_mes">Firmar el cierre del paralelo de {{ periodo_nombre }}</button></form>
+{% elif estado.firmable %}<p class="small" id="firma_el_contador">Todo clasificado y nada por corregir: lo firma el contador.</p>{% endif %}
+{% else %}<b>Sin comparar.</b> <span class="small">El cierre v{{ cierre.version }} del sistema está liberado; falta cargar el cierre de CONTPAQi.</span>{% endif %}
+{% if puede_cargar and comp.estado != "firmada" or puede_cargar and not estado.al_dia %}<form method="post" enctype="multipart/form-data" action="{% url 'libro:paralelo_accion' empresa.rfc ctx.periodo %}" style="margin-top:8px" id="form_comparar">{% csrf_token %}
+<label>Balanza del mes en CONTPAQi <input type="file" name="balanza" required accept=".csv,.xlsx"></label> <label>Documentos abiertos al cierre <input type="file" name="documentos" required accept=".csv,.xlsx"></label>
+<button name="accion" value="comparar">{% if comp %}Comparar de nuevo{% else %}Comparar{% endif %}</button>
+<span class="small">Columnas: <a href="{% url 'libro:paralelo_plantilla' empresa.rfc ctx.periodo 'balanza' %}">balanza</a> · <a href="{% url 'libro:paralelo_plantilla' empresa.rfc ctx.periodo 'documentos' %}">documentos</a></span></form>{% endif %}
+</div>
+
+{% if comp %}
+<h2 id="diferencias">Diferencias</h2>
+{% if not diferencias %}<p class="small" id="sin_diferencias">Los dos cierres coinciden por cuenta y por documento.</p>{% else %}
+<table id="tabla_diferencias"><thead><tr><th>Referencia</th><th>Qué difiere</th><th class="r">CONTPAQi</th><th class="r">Sistema</th><th class="r">Diferencia</th><th>Clasificación</th></tr></thead><tbody>
+{% for d in diferencias %}<tr id="dif_{{ forloop.counter }}"><td class="mono">{{ d.referencia }}</td><td>{{ d.descripcion }}</td><td class="r mono">{{ d.contpaqi|dinero }}</td><td class="r mono">{{ d.sistema|dinero }}</td><td class="r mono">{{ d.diferencia|dinero }}</td>
+<td>{% if d.clasificacion %}<span class="st {% if d.clasificacion.clase == 'error_propio' or d.clasificacion.clase == 'dato_faltante' %}blq{% else %}ok{% endif %}">{{ d.clase_nombre }}</span> <span class="small">«{{ d.clasificacion.nota }}» · {{ d.clasificacion.por }} ({{ d.clasificacion.rol }})</span>{% else %}<span class="st rev">por clasificar</span>{% endif %}
+{% if puede_clasificar and comp.estado == "en_revision" %}<form method="post" action="{% url 'libro:paralelo_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:3px">{% csrf_token %}<input type="hidden" name="comparacion" value="{{ comp.id }}"><input type="hidden" name="clave" value="{{ d.clave }}">
+<select name="clase" required aria-label="Clase de la diferencia"><option value="">Clase…</option>{% for k, v in clases.items %}{% if k not in solo_contador or ctx.rol == "contador" %}<option value="{{ k }}" title="{{ ayuda|de:k }}"{% if d.clasificacion.clase == k %} selected{% endif %}>{{ v }}</option>{% endif %}{% endfor %}</select>
+<input type="text" name="nota" required minlength="10" size="34" placeholder="Explica la diferencia" aria-label="Nota" value="{{ d.clasificacion.nota|default:'' }}"> <button name="accion" value="clasificar">{% if d.clasificacion %}Cambiar{% else %}Clasificar{% endif %}</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+<p class="small" id="ayuda_clases">{% for k, v in clases.items %}<b>{{ v }}:</b> {{ ayuda|de:k }} {% endfor %}«Error propio» y «dato faltante» se corrigen y se compara de nuevo: no se firma un mes con un error conocido.</p>{% endif %}
+
+<h2 id="por_cuenta">Por cuenta</h2>
+<table id="tabla_cuentas"><thead><tr><th>Cuenta</th><th>Nombre</th><th class="r">CONTPAQi</th><th class="r">Sistema</th><th class="r">Diferencia</th></tr></thead><tbody>
+{% for c in comp.cuentas %}<tr{% if c.4 != "0.00" %} class="warn"{% endif %}><td class="mono">{{ c.0 }}</td><td>{{ c.1 }}</td><td class="r mono">{{ c.2|saldo }}</td><td class="r mono">{{ c.3|saldo }}</td><td class="r mono">{% if c.4 != "0.00" %}<b>{{ c.4|saldo }}</b>{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+<p class="small">D = saldo deudor, A = saldo acreedor. Las subcuentas por tercero se comparan en su cuenta de control; el detalle es el documento.</p>
+
+<h2 id="por_documento">Por documento</h2>
+<p class="small" id="resumen_documentos">{{ comp.documentos|length }} documentos abiertos al cierre en alguno de los dos libros: <b>{{ docs_distintos|length }}</b> con diferencia y {{ docs_iguales|length }} con el mismo saldo. Se emparejan por UUID; sin UUID, por tipo, RFC y folio.</p>
+{% if docs_distintos %}<table id="tabla_documentos"><thead><tr><th>Tipo</th><th>RFC</th><th>Folio</th><th>UUID</th><th class="r">CONTPAQi</th><th class="r">Sistema</th><th class="r">Diferencia</th><th></th></tr></thead><tbody>
+{% for d in docs_distintos %}<tr{% if d.6 != "0.00" %} class="warn"{% endif %}><td>{{ d.0 }}</td><td class="mono">{{ d.1 }}</td><td>{{ d.2 }}</td><td class="mono small">{{ d.3|slice:":13" }}{% if d.3 %}…{% else %}<i>sin UUID</i>{% endif %}</td><td class="r mono">{{ d.4|dinero }}</td><td class="r mono">{{ d.5|dinero }}</td><td class="r mono">{% if d.6 != "0.00" %}<b>{{ d.6|dinero }}</b>{% else %}—{% endif %}</td><td class="small">{{ d.7 }}</td></tr>{% endfor %}
+</tbody></table>{% endif %}
+{% if docs_iguales %}<details id="documentos_iguales"><summary class="small">Ver los {{ docs_iguales|length }} documentos con el mismo saldo en los dos libros</summary>
+<table id="tabla_documentos_iguales"><thead><tr><th>Tipo</th><th>RFC</th><th>Folio</th><th>UUID</th><th class="r">CONTPAQi</th><th class="r">Sistema</th><th class="r">Diferencia</th><th></th></tr></thead><tbody>
+{% for d in docs_iguales %}<tr{% if d.6 != "0.00" %} class="warn"{% endif %}><td>{{ d.0 }}</td><td class="mono">{{ d.1 }}</td><td>{{ d.2 }}</td><td class="mono small">{{ d.3|slice:":13" }}{% if d.3 %}…{% else %}<i>sin UUID</i>{% endif %}</td><td class="r mono">{{ d.4|dinero }}</td><td class="r mono">{{ d.5|dinero }}</td><td class="r mono">{% if d.6 != "0.00" %}<b>{{ d.6|dinero }}</b>{% else %}—{% endif %}</td><td class="small">{{ d.7 }}</td></tr>{% endfor %}
+</tbody></table></details>{% endif %}
+{% if historial|length > 1 %}<details id="versiones"><summary class="small">Versiones de la comparación ({{ historial|length }})</summary><table><tbody>{% for h in historial %}<tr><td>v{{ h.version }}</td><td>{{ h.estado }}</td><td>{{ h.resumen.diferencias }} diferencia(s)</td><td>{{ h.cargada_por }} · {{ h.cargada_en|date:"d/m/Y H:i" }}</td><td class="mono small">{{ h.hash|slice:":12" }}…</td></tr>{% endfor %}</tbody></table></details>{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

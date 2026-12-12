@@ -1942,3 +1942,106 @@ class PlantillaReporte(models.Model):
         managed = False
         db_table = "plantilla_reporte"
         ordering = ["clave", "-version"]
+
+
+# ════════════════════════════════════════════════════════════════════ F12 · Paralelo, migración y nómina externa (M17 · M33)
+class ActaApertura(models.Model):
+    """F12.1 · M17 · A52 · Lo exportado de CONTPAQi, conciliado: borrador | con_diferencias → firmada → sustituida."""
+    version = models.IntegerField()
+    estado = models.TextField()
+    fecha_corte = models.DateField()
+    periodo_inicio = models.CharField(max_length=7)
+    balanza = models.JSONField()
+    partidas = models.JSONField()
+    conciliacion = models.JSONField()
+    diferencias = models.JSONField(default=list)
+    resumen = models.JSONField(default=dict)
+    sin_uuid = models.IntegerField(default=0)
+    fuente_balanza = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, related_name="+")
+    fuente_partidas = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, related_name="+")
+    hash = models.CharField(max_length=64)
+    cargada_por = models.TextField()
+    cargada_en = models.DateTimeField()
+    firmada_por = models.TextField(null=True)
+    firmada_en = models.DateTimeField(null=True)
+    nota_sin_uuid = models.TextField(default="")
+    poliza = models.ForeignKey(Poliza, null=True, on_delete=models.DO_NOTHING, related_name="+")
+
+    class Meta:
+        managed = False
+        db_table = "acta_apertura"
+        ordering = ["-version"]
+
+
+class Comparacion(models.Model):
+    """F12.2 · M17 · A27 · Un mes del paralelo: CONTPAQi contra el cierre liberado, por cuenta y por documento."""
+    periodo = models.CharField(max_length=7)
+    version = models.IntegerField()
+    estado = models.TextField(default="en_revision")       # en_revision | firmada | sustituida
+    cierre = models.ForeignKey(Cierre, on_delete=models.DO_NOTHING, related_name="+")
+    cierre_version = models.IntegerField()
+    cierre_hash = models.CharField(max_length=64)
+    cuentas = models.JSONField()
+    documentos = models.JSONField()
+    diferencias = models.JSONField()
+    clasificaciones = models.JSONField(default=dict)
+    resumen = models.JSONField(default=dict)
+    fuente_balanza = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, related_name="+")
+    fuente_documentos = models.ForeignKey(FuenteArchivo, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    hash = models.CharField(max_length=64)
+    cargada_por = models.TextField()
+    cargada_en = models.DateTimeField()
+    firmada_por = models.TextField(null=True)
+    firmada_en = models.DateTimeField(null=True)
+    hash_firma = models.CharField(max_length=64, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "comparacion"
+        ordering = ["periodo", "-version"]
+
+
+class ActaTransicion(models.Model):
+    """F12.2 · §17.2 · DEC-01 · La propone el contador con seis cierres conciliados y la decide el socio."""
+    version = models.IntegerField()
+    estado = models.TextField(default="propuesta")         # propuesta | aprobada | rechazada
+    oficial_desde = models.CharField(max_length=7)
+    cierres = models.JSONField()
+    restauracion = models.JSONField()
+    acta_apertura = models.ForeignKey(ActaApertura, on_delete=models.DO_NOTHING, related_name="+")
+    hash = models.CharField(max_length=64)
+    propuesta_por = models.TextField()
+    propuesta_en = models.DateTimeField()
+    decidida_por = models.TextField(null=True)
+    decidida_en = models.DateTimeField(null=True)
+    motivo = models.TextField(default="")
+
+    class Meta:
+        managed = False
+        db_table = "acta_transicion"
+        ordering = ["-version"]
+
+
+class NominaExterna(models.Model):
+    """F12.4 · M33 · V-16 · Resumen con totales de una nómina calculada fuera. Nunca datos por persona."""
+    clave = models.TextField(unique=True)
+    periodo = models.CharField(max_length=7)
+    fecha = models.DateField()
+    descripcion = models.TextField()
+    percepciones = models.DecimalField(max_digits=18, decimal_places=2)
+    cuotas_patronales = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    isr_retenido = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    cuotas_obreras = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    otras_deducciones = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    neto = models.DecimalField(max_digits=18, decimal_places=2)
+    fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, related_name="+")
+    hash = models.CharField(max_length=64)
+    estado = models.TextField(default="registrada")        # registrada | retirada
+    motivo_retiro = models.TextField(default="")
+    registrada_por = models.TextField()
+    registrada_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "nomina_externa"
+        ordering = ["-fecha", "-id"]

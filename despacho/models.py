@@ -104,3 +104,22 @@ class InterruptorIA(models.Model):
 
     def __str__(self):
         return f"IA {'encendida' if self.encendida else 'apagada'} por {self.por}"
+
+
+class PruebaRestauracion(models.Model):
+    """F12.3 · M18 · Constancia de una restauración de prueba: el respaldo de UN RFC restaurado en una base aislada y cuadrado
+    contra su manifiesto. «Restauración con diferencias → no se da por exitosa». Sólo se agregan renglones."""
+    empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name="pruebas_restauracion")
+    archivo = models.CharField(max_length=200)
+    huella = models.CharField(max_length=64)
+    ok = models.BooleanField()
+    firma = models.CharField(max_length=10)
+    errores = models.JSONField(default=list)
+    conteos = models.JSONField(default=dict)
+    bitacora_cabeza = models.CharField(max_length=64, blank=True, default="")
+    originales = models.IntegerField(default=0)
+    por = models.CharField(max_length=150)
+    en = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]

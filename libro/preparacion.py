@@ -79,7 +79,12 @@ def nombre_funcion(funcion):
             "isr.retenido": "ISR retenido por pagar", "iva.retenido": "IVA retenido por pagar",
             "venta.isr_retenido": "ISR que retienen los clientes", "venta.iva_retenido": "IVA que retienen los clientes",
             "venta.devolucion": "Devoluciones y descuentos sobre ventas", "iva.trasladado.cobrado": "IVA trasladado cobrado",
-            "iva.acreditable.pagado": "IVA acreditable pagado", "anticipo.banco": "Banco donde se reciben los anticipos"}.get(funcion, funcion)
+            "iva.acreditable.pagado": "IVA acreditable pagado", "anticipo.banco": "Banco donde se reciben los anticipos",
+            # F12 · M33: cuentas de la póliza de nómina externa (las define el contador; la plantilla no las trae)
+            "nomina.sueldos": "Sueldos y salarios (gasto)", "nomina.cuotas_patronales": "Cuotas patronales (gasto)",
+            "nomina.isr_retenido": "ISR retenido por salarios", "nomina.cuotas_por_pagar": "Cuotas de seguridad social por pagar",
+            "nomina.otras_deducciones": "Otras deducciones de nómina por pagar",
+            "nomina.por_pagar": "Sueldos por pagar (se liquida con la dispersión)"}.get(funcion, funcion)
 
 
 def funciones():
@@ -408,6 +413,10 @@ def evento_de(doc):
     if doc.tipo == "I":
         if es_anticipo(doc):
             return "ANTICIPO" if doc.rol == "emitido" else None
+        # F12 · M17: «CFDI de una partida de apertura vuelve a entrar → no se provisiona de nuevo: ya existe el documento».
+        from .migracion import partida_de_apertura
+        if partida_de_apertura(doc) is not None:
+            return None
         return "PROVISION"
     if doc.tipo == "E":
         if es_aplicacion_de_anticipo(doc):
@@ -641,6 +650,12 @@ def rol_de_tercero(doc):
 def por_que_sin_propuesta(doc):
     if preparable(doc):
         return ""
+    if doc.tipo == "I":
+        from .migracion import partida_de_apertura
+        migrada = partida_de_apertura(doc)
+        if migrada is not None:
+            return (f"Partida de apertura: {migrada.folio} ya existe en la cartera desde {migrada.poliza.folio} "
+                    f"(saldo {migrada.insoluto:,.2f}). No se provisiona de nuevo (M17).")
     if doc.tipo == "P":
         return "Un REP no genera póliza: confirma el efecto fiscal de un cobro (F03A)."
     if doc.tipo == "N":
@@ -690,6 +705,10 @@ def preparar(doc):
     ctx = actual()
     tipo_evento = evento_de(doc)
     if tipo_evento is None:
+        if doc.tipo == "I":
+            # F12 · M17: el comprobante resultó ser una partida de apertura; si tenía un borrador vivo, se detiene.
+            for v in Propuesta.objects.filter(evento_tipo="PROVISION", evento_origen=str(doc.uuid), estado__in=VIVAS):
+                detener(v, f"Partida de apertura: {doc.referencia} ya existe en la cartera. No se provisiona de nuevo (M17).")
         return None
     clave = clave_idempotente(ctx.rfc, tipo_evento, doc.uuid, 1)
     # El mismo candado que usa contabilizar(): preparar y validar el mismo evento nunca se cruzan.

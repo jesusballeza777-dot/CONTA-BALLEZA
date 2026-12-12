@@ -1,16 +1,19 @@
 """Pantallas comunes del despacho: entrada, portafolio, nueva empresa (B-19) y confirmación del perfil."""
 from datetime import date
+from pathlib import Path
 
 from django import forms
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django.http import FileResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
 from . import ia
 from .bitacora import registrar_despacho
-from .models import Asignacion, Empresa, InterruptorIA
+from .models import Asignacion, Empresa, InterruptorIA, PruebaRestauracion
 from .permisos import rol_vigente
 from .servicios import REGIMENES, ErrorAcceso, ErrorAlta, accesos_dueno, confirmar_perfil, crear_empresa, dar_acceso_dueno, quitar_acceso_dueno
 
@@ -144,3 +147,69 @@ def acceso_dueno(request, rfc):
             messages.error(request, f"{e.codigo} · {e.mensaje}")
         return redirect("acceso_dueno", rfc=empresa.rfc)
     return render(request, "despacho/acceso_dueno.html", {"empresa": empresa, "accesos": accesos_dueno(empresa)})
+
+
+def _solo_socio(request, permiso):
+    """None si quien pide es el socio; si no, la respuesta 403 (con su rastro en la bitácora del despacho)."""
+    if es_socio(request.user):
+        return None
+    registrar_despacho("PERMISO_DENEGADO", {"permiso": permiso, "ruta": request.path}, usuario=request.user.username)
+    return render(request, "despacho/sin_permiso.html", {"permiso": permiso}, status=403)
+
+
+@login_required
+def respaldos(request):
+    """F12 · M18 · Panel de respaldos y restauraciones de prueba: el socio respalda un RFC, prueba que ese respaldo se
+    restaura y cuadra (sin tocar la base de trabajo) y arma el expediente de salida de un cliente que se va (RQ-38)."""
+    negado = _solo_socio(request, "respaldos")
+    if negado is not None:
+        return negado
+    from libro import salida                              # (lo del libro se carga al usarlo: el despacho no depende de él al arrancar)
+    from .respaldo import RespaldoInvalido, respaldar
+    if request.method == "POST":
+        empresa = Empresa.objects.filter(rfc=str(request.POST.get("rfc", "")).upper()).first()
+        que = request.POST.get("accion", "")
+        if empresa is None:
+            messages.error(request, "La empresa no existe.")
+            return redirect("respaldos")
+        try:
+            if que == "respaldar":
+                archivo = respaldar(empresa)
+                messages.success(request, f"Respaldo de {empresa.rfc} creado: «{archivo.name}». Todavía no está probado: «respaldado» no es "
+                                          "«restaurable» hasta que su restauración de prueba cuadra.")
+            elif que == "probar":
+                p = salida.probar_restauracion(empresa, request.user)
+                if p.ok:
+                    messages.success(request, f"Restauración de prueba de {empresa.rfc} exitosa: «{p.archivo}» se restauró en una base aislada "
+                                              f"y cuadran {p.conteos.get('poliza')} pólizas, {p.originales} originales y la bitácora.")
+                else:
+                    messages.error(request, f"La restauración de prueba de {empresa.rfc} tiene diferencias y no se da por exitosa: "
+                                            + "; ".join(p.errores[:3]))
+            elif que == "expediente":
+                archivo = salida.expediente_de_salida(empresa, request.user)
+                messages.success(request, f"Expediente de salida de {empresa.rfc} armado y verificado: «{archivo.name}», con manifiesto y "
+                                          "huellas. Entrégalo por un medio seguro: trae toda la contabilidad de la empresa.")
+            else:
+                messages.error(request, "Acción desconocida.")
+        except (salida.SalidaInvalida, RespaldoInvalido) as e:
+            messages.error(request, f"No se pudo: {e}")
+        return redirect("respaldos")
+    filas = []
+    for e in Empresa.objects.order_by("razon_social"):
+        pruebas = list(PruebaRestauracion.objects.filter(empresa=e)[:5])
+        filas.append(dict(empresa=e, pruebas=pruebas, ultima=pruebas[0] if pruebas else None, archivos=salida.archivos_de(e)[:8]))
+    return render(request, "despacho/respaldos.html", {"filas": filas})
+
+
+@login_required
+def descargar_respaldo(request, nombre):
+    """El socio descarga un respaldo o un expediente de salida de la carpeta de respaldos. Queda quién y qué."""
+    negado = _solo_socio(request, "descargar_respaldo")
+    if negado is not None:
+        return negado
+    from libro import salida
+    for e in Empresa.objects.all():
+        if any(a["nombre"] == nombre for a in salida.archivos_de(e)):       # sólo nombres que el propio sistema generó: sin rutas
+            registrar_despacho("RESPALDO_DESCARGADO", {"rfc": e.rfc, "archivo": nombre}, usuario=request.user.username)
+            return FileResponse(open(Path(settings.RESPALDOS_DIR) / nombre, "rb"), as_attachment=True, filename=nombre)
+    return render(request, "despacho/no_existe.html", status=404)

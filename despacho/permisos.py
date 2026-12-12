@@ -98,6 +98,16 @@ PERMISOS = {
     "publicar_reporte": {"contador"},
     "ver_paquete_publicado": {"dueno", "contador", "socio"},
     "acusar_recibo": {"dueno"},
+    # F12 · M17 paralelo: el auxiliar carga lo exportado de CONTPAQi y clasifica; el contador firma la apertura y cada mes,
+    # y propone la transición; la decide el socio (§17.2). M33 nómina externa: sólo totales y acceso restringido (V-16).
+    "cargar_migracion": {"auxiliar", "contador"},
+    "firmar_apertura": {"contador"},
+    "clasificar_diferencia": {"auxiliar", "contador"},
+    "firmar_paralelo": {"contador"},
+    "proponer_transicion": {"contador"},
+    "decidir_transicion": {"socio"},
+    "ver_nomina": {"contador", "socio"},
+    "registrar_nomina": {"contador"},
 }
 
 # Quién puede entrar según el estado de la empresa.

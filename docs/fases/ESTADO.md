@@ -21,7 +21,7 @@
 | F09 · Papeles fiscales | ✅ Terminada (12/12/2026) | `make test`: 585 pruebas en verde (570 anteriores + 15 nuevas) · `make demo-f09`: 51 de 51 comprobaciones · las trece demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 |
 | F10 · DIOT y contabilidad electrónica | ✅ Terminada (12/12/2026) · **esquemas y formato por cotejar contra la versión oficial** | `make test`: 596 pruebas en verde (585 anteriores + 11 nuevas) · `make demo-f10`: 48 de 48 comprobaciones · las catorce demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · El portal del SAT no es alcanzable desde el entorno de construcción: los XSD del Anexo 24 son copias de un paquete público, guardadas con su huella; el fiscalista las coteja contra la versión oficial |
 | F11 · Reportes y paquete del dueño | ✅ Terminada (12/12/2026) | `make test`: 614 pruebas en verde (596 anteriores + 18 nuevas) · `make demo-f11`: 58 de 58 comprobaciones · las quince demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 |
-| F12 | ⏳ Siguiente | — |
+| F12 · Paralelo con CONTPAQi, migración y nómina externa | ✅ Terminada (12/12/2026) · **formatos de CONTPAQi probados con exportaciones sintéticas** | `make test`: 635 pruebas en verde (614 anteriores + 21 nuevas) · `make demo-f12`: 51 de 51 comprobaciones · las dieciséis demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · Acta de transición firmada (propone el contador, aprueba el socio) |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -1622,9 +1622,94 @@ cinco comprobaciones de huella (la quinta es la de los reportes): ninguna cifra 
 - **El portal no notifica:** el dueño ve el paquete cuando entra. «Publicado» sigue sin ser «recibido» hasta su acuse.
 - **Pendiente desde F05:** la medición con personas de «≤ 4 clics y 60 s» (sólo existe el instrumento).
 
-## Notas para F12
-- F12 es el paralelo con CONTPAQi, la migración y la nómina externa (§17.2, A27, A30, A52; M17, M18, M33; V-40): importador de
-  catálogo, balanza y partidas abiertas por UUID con acta de apertura; comparador mensual por cuenta y documento con
-  clasificación de diferencias; expediente de salida de un RFC (RQ-38); póliza de nómina externa que se liquida una vez con la
-  dispersión. `reportes.py` ya da la balanza y la cartera por documento como fuentes; `respaldo.py` el respaldo y la
-  restauración del RFC; `cartera.py` el saldo por documento con su UUID.
+## F12 · Qué quedó construido
+- **F12.1 · Importador y acta de apertura (M17 · A52 · V-40)** — `libro/migracion.py`. Entra lo que el despacho exporta de
+  CONTPAQi al corte: la **balanza** (CSV o Excel; el catálogo ya se importaba desde F01 con `catalogo.importar_contpaqi` y sus
+  equivalencias) y la **relación de partidas abiertas** de clientes y proveedores, una por CFDI (tipo, RFC, nombre, folio,
+  UUID, fechas, total, saldo, IVA, IVA pendiente, método). Los dos archivos se guardan como originales con su huella.
+  `conciliar()` exige al centavo: Σ partidas = saldo de la cuenta de control, Σ IVA pendiente = su cuenta y la balanza
+  cuadrada. Si algo no coincide el resultado es un **acta de diferencias** que nadie puede firmar: se corrige en CONTPAQi y se
+  carga una versión nueva (`acta_apertura` vN; lo cargado no se edita). Con todo cuadrado **el contador firma** (el auxiliar
+  carga, no firma) y, en la misma transacción, `contabilizar()` publica la póliza de apertura `AP-00` con **un documento de
+  cartera por partida, cada uno con su UUID**, su tercero (se crea si no existía) y su subcuenta. Las partidas sin UUID se
+  identifican por tipo, RFC y folio y exigen una constancia escrita. No hay segunda apertura (`MIG-APERTURA`).
+- **La partida migrada vive como cualquier documento** — `migracion.partida_de_apertura()`, que consulta
+  `preparacion.py`: cuando el CFDI de una partida migrada vuelve a entrar se guarda, pero **no se provisiona de nuevo** (la
+  propuesta queda detenida con su motivo). Su cobro sigue el camino de F03A/F04: banco contra cliente y el IVA de «no cobrado»
+  a «cobrado». **No crea venta.**
+- **F12.2 · Comparador mensual (A27 · A52)** — `libro/paralelo.py`. Con el cierre del mes **ya liberado** en el sistema
+  (`PAR-CIERRE` si no) se cargan la balanza y la relación de documentos abiertos de CONTPAQi y se comparan **por cuenta** (a
+  nivel afectable; las subcuentas de tercero suben a su control) y **por documento** (UUID; sin UUID, tipo + RFC + folio). Cada
+  diferencia la **clasifica una persona**, una por una y con nota: *error propio*, *criterio aprobado* (sólo el contador),
+  *fecha* o *dato faltante*. Un mes con algo sin clasificar no se firma (`PAR-SIN-CLASIFICAR`); con un error propio o un dato
+  faltante tampoco (`PAR-PENDIENTE`): se corrige y se compara de nuevo (la versión anterior queda «sustituida», a la vista).
+  **El contador firma cada mes** con la huella de lo que vio. No existe «clasificar todas» ni «firmar todos».
+- **Transición (§17.2 · DEC-01)** — con los cierres conciliados que pide el parámetro `paralelo.cierres_conciliados` (6, con
+  fuente y vigencia), **consecutivos desde el inicio**, y **un respaldo de la empresa restaurado con éxito** después del último,
+  el contador propone el acta de transición y **el socio la decide** (quien propone no decide: `PAR-FIRMAS`). El acta congela
+  los seis cierres con su huella, la comparación de cada uno, el respaldo probado y las dos firmas; se descarga en texto.
+  Hasta entonces la pantalla dice que **el libro oficial sigue en CONTPAQi**; aprobada, ya no se comparan meses (`PAR-ETAPA`).
+- **F12.3 · Expediente de salida y restauración de prueba (M18 · RQ-38)** — `libro/salida.py`. `expediente_de_salida()` arma
+  un ZIP de **un solo RFC** en formatos abiertos: catálogo, pólizas, líneas, balanza por periodo y cierres; cartera con UUID y
+  aplicaciones; comprobantes; terceros, permisos y bitácora en CSV; cada original tal como llegó, con su índice; y el respaldo
+  técnico. Lleva manifiesto con la huella de cada archivo y firma. `verificar_expediente()` recalcula las huellas, restaura el
+  respaldo **en una base aislada** y cuadra diario, documentos y permisos contra el manifiesto. `probar_restauracion()` deja
+  constancia (`PruebaRestauracion`) de una restauración de prueba: es la que exige la transición. El panel **«Respaldos»**
+  del socio (`/despacho/respaldos/`) respalda, prueba la restauración, arma el expediente y lo descarga; todo queda en la
+  bitácora del despacho.
+- **F12.4 · Nómina externa (M33 · A30 · V-16)** — `libro/nomina.py`. Entra un **resumen con totales** (percepciones, cuotas
+  patronales, ISR retenido, cuotas obreras, otras deducciones, neto): un archivo con cualquier otro renglón —un nombre, un RFC
+  de persona— se rechaza y **no se guarda** (`NOM-PERSONA`). El resumen no mueve saldos: respalda la **póliza de provisión**
+  que el contador ve antes de aprobar y que publica `contabilizar()`. La **dispersión** se identifica en el banco con la clave
+  de la nómina: el egreso **liquida el pasivo**, no repite el gasto. Sin provisión aprobada el egreso se queda en conciliación
+  (`NOM-SIN-PROVISION`); con el pasivo ya liquidado, otro egreso igual no entra (`NOM-LIQUIDADA`, `NOM-EXCEDE`), y
+  `contabilizar()` lo impide aunque alguien lo capture a mano (**C10**). «Nómina» sólo la ven el contador y el socio.
+- **Pantallas** — «Paralelo» (`/e/<RFC>/<AAAA-MM>/paralelo/`): etapa, acta de apertura con su conciliación, los meses con
+  su estado y su firma, requisitos de la transición y el acta; el mes (`…/paralelo/mes/`) con las diferencias primero y los
+  documentos que coinciden plegados; «Nómina» (`…/nomina/`); en el movimiento bancario, la naturaleza «nómina» con su clave.
+- **Base de datos** — `0020_paralelo.sql`: `acta_apertura`, `comparacion`, `acta_transicion` y `nomina_externa`, con
+  disparadores que impiden cambiar un acta firmada, las clasificaciones de un mes firmado, un acta de transición decidida,
+  retirar una nómina provisionada o borrar comparaciones. El respaldo de la empresa ya las incluye.
+- **Ni la migración ni la nómina escriben por su cuenta:** las dos pasan por `contabilizar()`. El paralelo y la salida no
+  escriben en el diario.
+
+## F12 · Resultados de aceptación
+| Prueba obligatoria | Esperado | Obtenido |
+|---|---|---|
+| Σ partidas = saldo de control | al centavo | clientes **211,682.60** = 180 partidas; proveedores **160,341.58** = 120 partidas; IVA pendiente 29,197.60 y 22,116.08. Con la balanza en 211,682.61 → acta de diferencias (0.01) que no se firma |
+| El cobro de una partida migrada no crea venta | sólo baja el saldo | A-1000 (1,160.00): cobro de 580.00 → saldo 580.00; póliza I-01 banco contra cliente y 80.00 de IVA de «no cobrado» a «cobrado»; ingresos sin movimiento. Su CFDI vuelve a entrar y no se provisiona |
+| Apertura de 300 partidas sin perder UUID (V-40) | 300 UUID | 300 documentos de cartera, 300 UUID distintos, los mismos del archivo; 20 subcuentas de tercero = Σ documentos |
+| Restauración completa de un RFC (RQ-38) | cuadra y no toca a otra empresa | respaldo de SNO2001019X1 restaurado en una base aislada: 7 pólizas, 306 documentos, 17 originales y la bitácora cuadran; la base de trabajo y Cumbres, intactas. Expediente de salida: 47 archivos, verificado; con un importe cambiado se detecta |
+| Paralelo | seis cierres conciliados, cada uno firmado por el contador | diciembre 2026 a mayo 2027: 0 · 2 (fecha) · 0 en v2 (error propio corregido) · 2 (criterio aprobado) · 0 · 0 diferencias; seis firmas del contador |
+| Transición (criterio de cierre) | acta de transición firmada | acta v1: propone `contador`, aprueba `francisco` (socio); libro oficial en el sistema desde junio 2027. Con cinco cierres o sin respaldo restaurado, no hay acta |
+| Nómina externa (A30) | una dispersión de 25,000 liquida el pasivo una vez | provisión D-06 (gasto 36,000.00; neto por pagar 25,000.00); dispersión E-01 → por pagar 0.00 y el gasto sigue en 30,000.00 + 6,000.00; el segundo egreso de 25,000.00 no entra (`NOM-LIQUIDADA`; a mano, C10) |
+| Cifras anteriores | sin cambio | las dieciséis demostraciones anteriores con sus mismas cuentas |
+
+## F12 · Pruebas nuevas (21, en `libro/tests/test_paralelo.py`)
+Apertura: Σ partidas = control al centavo y acta de diferencias por un centavo; 300 partidas sin perder UUID; partidas sin UUID
+con constancia; el cobro de una partida migrada no crea venta y su CFDI no se provisiona de nuevo; lo que no se puede cargar se
+explica (moneda, anticipo, cuenta sin equivalencia…); la apertura es de su empresa. Paralelo: compara dos cierres; uno idéntico
+se firma; cada diferencia se clasifica y el contador firma; seis cierres, respaldo y decisión del socio (con rechazo y v2).
+Nómina: sólo totales y acceso por rol; sin provisión queda en conciliación; una dispersión de 25,000 liquida el pasivo una sola
+vez (C10); dispersión parcial y exceso; cuenta de función faltante. Salida: restauración completa de un RFC; expediente
+verificable y alterado detectado; panel de respaldos del socio; el respaldo trae las tablas del paralelo. Pantallas: apertura,
+comparación y firma desde la pantalla; «Nómina» sólo para contador y socio.
+
+## F12 · Lo que quedó fuera y por qué
+- **La apertura migra partidas en pesos.** Una partida en moneda extranjera o un anticipo de cliente abierto se reporta como
+  diferencia con su código (`MIG-MONEDA`, `MIG-ANTICIPO`) para capturarlo aparte: no se inventó un tipo de cambio histórico.
+- **El comparador necesita los dos archivos de CONTPAQi** (balanza y documentos abiertos) y compara a nivel afectable; no lee
+  pólizas de CONTPAQi ni su base de datos. Los formatos se probaron con exportaciones **sintéticas**: la primera carga real
+  puede pedir ajustar encabezados (los que admite están en `migracion.ENCABEZADOS`).
+- **Respaldos y expediente de salida sin cifrar** (firmados, no cifrados; viene de F00). El panel no programa respaldos ni
+  lleva retención: un respaldo se pide a mano o con `manage.py respaldar_empresa`. El expediente sólo lo descarga el socio.
+- **La dispersión se identifica desde el movimiento** (campo «Clave» de la naturaleza «nómina»), no desde un archivo de
+  dispersión del banco. El sistema no calcula nómina, no timbra y no recibe datos por persona (regla 10).
+- **Fechas de firma:** las firmas llevan la hora real del reloj; la demostración ocurre en fechas simuladas (junio de 2027).
+- **Pendiente desde F05:** la medición con personas de «≤ 4 clics y 60 s» (sólo existe el instrumento).
+- **Pendiente desde F08 y F10:** el proveedor real de IA sin probar contra la API y los esquemas del Anexo 24 y el formato de
+  la DIOT por cotejar contra la versión oficial.
+
+## Con F12 termina el plan
+Las fases F00 a F12 de la biblia están construidas, cada una con su demostración y sus pruebas. Lo que sigue ya no es
+construcción: es el piloto con datos reales (§17), que empieza por la apertura de una empresa y sus seis cierres en paralelo.

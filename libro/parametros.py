@@ -56,7 +56,9 @@ NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (P
            "ia.evaluacion.acierto_minimo": "Por ciento mínimo de acierto de un agente para activarlo o mantenerlo activo",
            # F11 · reportes
            "reportes.concentracion_aviso": "Por ciento de las ventas o compras del mes en un solo tercero desde el cual el reporte de "
-                                           "concentración avisa"}
+                                           "concentración avisa",
+           # F12 · paralelo con CONTPAQi
+           "paralelo.cierres_conciliados": "Cierres mensuales conciliados y firmados que exige la transición desde CONTPAQi (DEC-01)"}
 
 
 def vigente(clave, fecha):

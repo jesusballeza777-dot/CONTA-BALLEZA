@@ -699,6 +699,13 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
         _exigir_dentro_del_contrato(h, pr, desg)
     if naturaleza == "pendiente":
         desg = desg or [(_funcion("deposito.por_identificar"), h.importe, "Movimiento por identificar, aprobado por el contador")]
+    if naturaleza == "nomina":
+        # F12 · M33: la dispersión liquida el pasivo de SU nómina; sin provisión aprobada el egreso se queda en conciliación.
+        from . import nomina
+        try:
+            clave, desg = nomina.desglose_de_dispersion(h, clave, desg, publicado)
+        except nomina.ErrorNomina as e:
+            raise ErrorBanco(e.codigo, e.mensaje)
     # F04FX · con moneda extranjera el layout guarda el tipo del movimiento; sus renglones van en la moneda del documento.
     try:
         tc, tc_fuente = dolares.reglas_de_layout(h, naturaleza, apls, desg, publicado, tc, tc_fuente)
@@ -851,6 +858,8 @@ def _lineas_de(h, lay, referencia_banco=None):
         aplicaciones = base["aplicaciones"]
     for cuenta, importe, concepto in desg:
         ref = referencia_banco if CuentaBancaria.objects.filter(cuenta_id=cuenta).exists() else None
+        if lay.naturaleza == "nomina" and lay.clave:
+            ref = lay.clave                              # F12 · M33: el cargo al pasivo lleva la clave de su nómina
         lineas.append(linea(cuenta, concepto=concepto, **({"documento": ref} if ref else {}), **{contra: f"{importe:.2f}"}))
     return lineas, aplicaciones
 

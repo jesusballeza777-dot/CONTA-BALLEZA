@@ -1,0 +1,35 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Nómina externa{% endblock %}{% block m_nom %}on{% endblock %}{% block contenido %}
+<div class="kick">M33 · Nómina externa · {{ empresa.rfc }} · {{ ctx.periodo }} · acceso restringido</div>
+<h1>Nómina externa de {{ periodo_nombre }}</h1>
+<p class="small" id="solo_totales"><b>El sistema no calcula nómina ni recibe nómina por persona.</b> El despacho de nómina entrega un resumen con totales ({{ conceptos|join:", "|lower }}). El contador aprueba la póliza de provisión; cuando el layout identifica la dispersión en el banco, el egreso liquida ese pasivo <b>una sola vez</b>. Sin provisión, el egreso se queda en conciliación: el gasto no entra por el banco. Esta pantalla sólo la ven el contador y el socio (V-16).</p>
+
+{% if puede_registrar %}<form method="post" enctype="multipart/form-data" action="{% url 'libro:nomina_accion' empresa.rfc ctx.periodo %}" class="box" id="form_registrar">{% csrf_token %}
+<b>Registrar el resumen de una nómina</b><br>
+<label>Clave <input type="text" name="clave" required size="18" placeholder="NOM-{{ ctx.periodo }}-Q1" pattern="[Nn][Oo][Mm]-[A-Za-z0-9][A-Za-z0-9-]{2,30}"></label>
+<label>Fecha <input type="date" name="fecha" required></label>
+<label>Descripción <input type="text" name="descripcion" required minlength="5" size="36" placeholder="Primera quincena de {{ periodo_nombre }}"></label>
+<label>Resumen (CSV o Excel: concepto, importe) <input type="file" name="resumen" required accept=".csv,.xlsx"></label>
+<button class="p" name="accion" value="registrar">Registrar</button>
+<div class="small" style="margin-top:4px">Un archivo con más columnas o con renglones que no sean totales se rechaza y no se guarda. La clave es la que el layout del banco indica en la dispersión.</div></form>{% endif %}
+
+{% for x in filas %}<div class="box {% if x.estado.clave == 'liquidada' %}ok{% elif x.estado.clave == 'retirada' %}{% else %}warn{% endif %}" id="nomina_{{ x.n.clave }}">
+<b>{{ x.n.clave }}</b> · {{ x.n.descripcion }} · {{ x.n.fecha|date:"d/m/Y" }} <span class="st {% if x.estado.clave == 'liquidada' %}ok{% elif x.estado.clave == 'retirada' %}blq{% else %}rev{% endif %}" id="estado_{{ x.n.clave }}">{{ x.estado.nombre }}</span>
+<div class="small">Registró {{ x.n.registrada_por }} el {{ x.n.registrada_en|date:"d/m/Y H:i" }} · original <span class="mono" title="{{ x.n.fuente.huella }}">{{ x.n.fuente.huella|slice:":12" }}…</span> · huella <span class="mono" title="{{ x.n.hash }}">{{ x.n.hash|slice:":12" }}…</span>{% if x.n.motivo_retiro %} · retirado: «{{ x.n.motivo_retiro }}»{% endif %}</div>
+<table style="margin-top:6px;max-width:520px" id="totales_{{ x.n.clave }}"><tbody>{% for nombre, importe in x.totales %}<tr><td>{{ nombre }}</td><td class="r mono">{{ importe|dinero }}</td></tr>{% endfor %}</tbody></table>
+{% if x.estado.provision %}<div style="margin-top:6px" id="provision_{{ x.n.clave }}">Provisión: <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo x.estado.provision.id %}">{{ x.estado.provision.folio }}</a> · dispersado <b class="mono">{{ x.estado.dispersado|dinero }}</b> · por pagar <b class="mono" id="por_pagar_{{ x.n.clave }}">{{ x.estado.por_pagar|dinero }}</b>
+{% for d in x.estado.dispersiones %}<div class="small">Dispersión: <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo d.poliza.id %}">{{ d.poliza.folio }}</a> del {{ d.poliza.fecha_economica|date:"d/m/Y" }} por {{ d.importe|dinero }}</div>{% endfor %}
+{% if x.estado.clave == "provisionada" or x.estado.clave == "parcial" %}<div class="small">La dispersión se identifica en <a href="{% url 'libro:bancos' empresa.rfc ctx.periodo %}">Bancos</a>: naturaleza «Nómina» con la clave {{ x.n.clave }}.</div>{% endif %}</div>
+{% elif x.ficha %}
+  {% if x.ficha.contenido %}<h3 style="margin-top:8px">Póliza de provisión propuesta</h3>
+  <table style="max-width:760px" id="propuesta_{{ x.n.clave }}"><thead><tr><th>Cuenta</th><th>Concepto</th><th class="r">Debe</th><th class="r">Haber</th></tr></thead><tbody>
+  {% for l in x.ficha.contenido.lineas %}<tr><td class="mono">{{ l.cuenta }}</td><td>{{ l.concepto }}</td><td class="r mono">{{ l.debe|dinero_nz }}</td><td class="r mono">{{ l.haber|dinero_nz }}</td></tr>{% endfor %}</tbody></table>
+  <form method="post" action="{% url 'libro:nomina_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px" id="form_aprobar_{{ x.n.clave }}">{% csrf_token %}<input type="hidden" name="nomina" value="{{ x.n.id }}"><input type="hidden" name="huella" value="{{ x.ficha.huella }}"><button class="p" name="accion" value="aprobar">Aprobar esta póliza de provisión</button></form>
+  {% else %}<p class="small" id="falta_{{ x.n.clave }}"><span class="st blq">no se puede proponer</span> {{ x.ficha.falta }} <a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}">Cuentas</a></p>{% endif %}
+  <form method="post" action="{% url 'libro:nomina_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px" id="form_retirar_{{ x.n.clave }}">{% csrf_token %}<input type="hidden" name="nomina" value="{{ x.n.id }}"><input type="text" name="motivo" required minlength="10" size="36" placeholder="Por qué se retira el resumen" aria-label="Motivo"> <button name="accion" value="retirar">Retirar el resumen</button></form>
+{% elif x.estado.clave == "registrada" %}<p class="small">Sin provisión: la aprueba el contador.</p>{% endif %}
+</div>{% empty %}<p class="small" id="sin_nominas">Sin resúmenes de nómina registrados en {{ periodo_nombre }}. «Sin datos» no es «sin nómina»: si la empresa tiene empleados, falta el resumen del mes.</p>{% endfor %}
+
+{% if abiertas %}<h2 id="por_dispersar">Nóminas por dispersar</h2>
+<table style="max-width:520px" id="tabla_abiertas"><thead><tr><th>Clave</th><th>Fecha</th><th class="r">Por pagar</th></tr></thead><tbody>{% for a in abiertas %}<tr><td class="mono">{{ a.clave }}</td><td>{{ a.fecha|date:"d/m/Y" }}</td><td class="r mono">{{ a.por_pagar|dinero }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+<p class="small" id="funciones">Cuentas de la provisión (las define el contador en Cuentas): {% for f in funciones %}<span class="mono">{{ f }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}.</p>
+{% endblock %}

@@ -686,6 +686,8 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                       "WHERE id = %s", [poliza_id, ctx.nombre_usuario, preparada.id])
         # RQ-19 · en cada validación: Σ saldos por documento = subcuenta de control del tercero. Si no, nada se publica.
         _verificar_control_de_cartera(c, lineas, altas, aplicaciones, cartera_revertida)
+        # F12 · M33: el pasivo de una nómina externa no queda pagado de más (una dispersión lo liquida una sola vez).
+        _verificar_pasivo_de_nomina(c, lineas)
         # El disparador diferido de cuadre se ejecuta aquí, dentro de la transacción del servicio.
         c.execute("SET CONSTRAINTS ALL IMMEDIATE")
         c.execute("SET CONSTRAINTS ALL DEFERRED")
@@ -1097,6 +1099,25 @@ def _verificar_control_de_cartera(c, lineas, altas, aplicaciones, revertidas):
         if mayor != documentos:
             raise Rechazo("C10", f"La subcuenta {cuenta} quedaría en {fm(mayor)} y sus documentos suman {fm(documentos)} (RQ-19).",
                           "Cada movimiento en la subcuenta de un tercero nace con un documento o se aplica contra uno.")
+
+
+def _verificar_pasivo_de_nomina(c, lineas):
+    """F12 · M33 · «Una dispersión de 25,000 liquida el pasivo una sola vez»: tras escribir la póliza, el pasivo de cada
+    nómina externa (su cuenta de función, por documento NOM-…) no puede quedar con más cargos que abonos."""
+    tocadas = sorted({(l["cuenta"], l["documento"]) for l in lineas if l["debe"] > 0 and str(l["documento"] or "").startswith("NOM-")})
+    if not tocadas:
+        return
+    c.execute("SELECT cuenta FROM cuenta_funcion WHERE funcion = 'nomina.por_pagar'")
+    fila = c.fetchone()
+    for cuenta, clave in tocadas:
+        if fila is None or cuenta != fila[0]:
+            continue
+        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"{actual().empresa.esquema}|nomina|{clave}"])
+        c.execute("SELECT coalesce(sum(haber - debe), 0) FROM poliza_linea WHERE cuenta = %s AND documento = %s", [cuenta, clave])
+        saldo = c.fetchone()[0]
+        if saldo < 0:
+            raise Rechazo("C10", f"La nómina {clave} quedaría pagada de más por {fm(-saldo)}: su pasivo ya se liquidó o es menor que este egreso.",
+                          "Una dispersión liquida la nómina una sola vez. Revisa a qué nómina corresponde el movimiento.")
 
 
 # ── F04FX.3 · Valuación de cierre (M34 · DEC-37 · B-26) ─────────────────────────────────────────────────

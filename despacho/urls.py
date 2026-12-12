@@ -11,4 +11,6 @@ urlpatterns = [
     path("despacho/empresas/<str:rfc>/confirmar/", views.confirmar, name="confirmar_perfil"),
     path("despacho/empresas/<str:rfc>/dueno/", views.acceso_dueno, name="acceso_dueno"),
     path("despacho/ia/", views.interruptor_ia, name="interruptor_ia"),
+    path("despacho/respaldos/", views.respaldos, name="respaldos"),
+    path("despacho/respaldos/<str:nombre>/descargar/", views.descargar_respaldo, name="descargar_respaldo"),
 ]

@@ -1,7 +1,8 @@
 from django.urls import path
 
 from . import (views, views_bancos as b, views_cartera as c, views_consultas as q, views_documentos as d, views_dolares as fx,
-               views_activos as af, views_agentes as ag, views_cierre as ci, views_envios as en, views_estados as ef, views_fiscal as fi, views_nucleo as n, views_reportes as rp, views_sucursales as s)
+               views_activos as af, views_agentes as ag, views_cierre as ci, views_envios as en, views_estados as ef, views_fiscal as fi, views_nucleo as n, views_paralelo as pa,
+               views_reportes as rp, views_sucursales as s)
 
 app_name = "libro"
 urlpatterns = [
@@ -122,6 +123,14 @@ urlpatterns = [
     path("<str:periodo>/fiscal/accion/", fi.accion, name="fiscal_accion"),
     path("<str:periodo>/fiscal/<str:clase>/", fi.papel, name="fiscal_papel"),
     # F10 · M14 archivos para el SAT: catálogo y balanza XML, DIOT, pólizas y auxiliares a requerimiento, descarga y acuse
+    # F12 · M17 paralelo con CONTPAQi (apertura, comparación mensual, transición) y M33 nómina externa (sólo totales)
+    path("<str:periodo>/paralelo/", pa.inicio, name="paralelo"),
+    path("<str:periodo>/paralelo/mes/", pa.mes, name="paralelo_mes"),
+    path("<str:periodo>/paralelo/accion/", pa.accion, name="paralelo_accion"),
+    path("<str:periodo>/paralelo/plantilla/<str:clase>.csv", pa.plantilla, name="paralelo_plantilla"),
+    path("<str:periodo>/paralelo/transicion/<int:acta_id>/acta.txt", pa.acta_transicion, name="paralelo_acta"),
+    path("<str:periodo>/nomina/", pa.nominas, name="nomina"),
+    path("<str:periodo>/nomina/accion/", pa.nomina_accion, name="nomina_accion"),
     path("<str:periodo>/envios/", en.inicio, name="envios"),
     path("<str:periodo>/envios/diot/", en.hoja_diot, name="envios_diot"),
     path("<str:periodo>/envios/accion/", en.accion, name="envios_accion"),

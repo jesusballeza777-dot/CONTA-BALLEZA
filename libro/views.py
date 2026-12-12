@@ -29,7 +29,7 @@ def _base(request, **extra):
     sucursales = list(Sucursal.objects.all())
     d = dict(ctx=ctx, empresa=ctx.empresa, periodo=periodo, sucursales=sucursales,
              lleva_sucursales=Dimension.objects.filter(clave="sucursal", activa=True).exists(),      # M35: la columna sólo si se activó
-             puede_subir=puede(ctx.rol, "subir_original"), puede_bitacora=puede(ctx.rol, "ver_bitacora"),
+             puede_subir=puede(ctx.rol, "subir_original"), puede_bitacora=puede(ctx.rol, "ver_bitacora"), puede_nomina=puede(ctx.rol, "ver_nomina"),
              midiendo_recorrido=MedicionRecorrido.objects.filter(usuario=ctx.nombre_usuario, estado="en_curso").first() if ctx.periodo else None)
     d.update(extra)
     return d

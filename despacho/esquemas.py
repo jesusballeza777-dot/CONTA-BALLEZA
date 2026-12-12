@@ -14,7 +14,7 @@ _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}\Z")
 RFC_DE_PRUEBA = frozenset({"SNO2001019X1", "MIC180522AB3", "RCN1905153K7", "TEC2103087Q2"})
 # Lo único del esquema común que se lee con el rol de una empresa: su propia asignación y estado, y el calendario.
 TABLAS_COMUNES_LEGIBLES = ("despacho_empresa", "despacho_asignacion", "despacho_perfilusuario", "despacho_diainhabil",
-                           "despacho_migracionempresa", "despacho_interruptoria")
+                           "despacho_migracionempresa", "despacho_interruptoria", "despacho_pruebarestauracion")
 
 # Privilegios del rol web de cada empresa por tabla. Sin DELETE en ninguna; lo que no aparece es sólo lectura.
 # Originales y bitácora: sólo se agregan. El diario y sus efectos (póliza, líneas, eventos, aplicaciones,
@@ -128,6 +128,11 @@ PRIVILEGIOS = {
     "envio_sat": "SELECT, INSERT, UPDATE",             # UPDATE sólo avanza el estado
     "acuse_envio": "SELECT, INSERT",
     "plantilla_reporte": "SELECT, INSERT, UPDATE",     # UPDATE sólo en borrador o para avanzar el estado
+    # F12 · paralelo con CONTPAQi y nómina externa. Nada es el diario: la apertura y la provisión las escribe contabilizar().
+    "acta_apertura": "SELECT, INSERT, UPDATE",         # UPDATE sólo firma o sustituye (lo vigila su disparador)
+    "comparacion": "SELECT, INSERT, UPDATE",           # UPDATE sólo clasifica en revisión, firma o sustituye
+    "acta_transicion": "SELECT, INSERT, UPDATE",       # UPDATE sólo registra la decisión del socio
+    "nomina_externa": "SELECT, INSERT, UPDATE",        # UPDATE sólo la retira antes de su provisión
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
@@ -379,4 +384,6 @@ def reiniciar_datos_de_demostracion():
     if carpeta.is_dir():
         for rfc in RFC_DE_PRUEBA:
             for archivo in carpeta.glob(f"respaldo_{rfc}_*.tar.gz"):
+                archivo.unlink()
+            for archivo in carpeta.glob(f"expediente_salida_{rfc}_*.zip"):
                 archivo.unlink()

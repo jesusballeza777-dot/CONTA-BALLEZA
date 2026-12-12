@@ -1,0 +1,65 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Paralelo con CONTPAQi{% endblock %}{% block m_par %}on{% endblock %}{% block contenido %}
+<div class="kick">M17 · Migración y paralelo · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>Paralelo con CONTPAQi</h1>
+<div class="box {% if etapa.clave == 'transicion' %}ok{% elif etapa.clave == 'sin_migracion' %}{% else %}warn{% endif %}" id="etapa">
+<b>Etapa:</b> {% for k, v in etapas.items %}{% if k != "sin_migracion" %}<span class="st {% if k == etapa.clave %}ok{% else %}rev{% endif %}" id="etapa_{{ k }}">{{ v }}</span> {% endif %}{% endfor %}{% if etapa.clave == "sin_migracion" %}<span class="st rev" id="etapa_sin_migracion">Sin migración</span>{% endif %}
+<div style="margin-top:4px" id="libro_oficial"><b>Libro oficial:</b> {{ etapa.oficial }}</div>
+</div>
+
+<h2 id="apertura">1 · Apertura</h2>
+<p class="small">Se carga lo exportado de CONTPAQi al corte: la balanza y la relación de partidas abiertas por CFDI. El sistema concilia <b>Σ partidas = saldo de control, al centavo</b>; si cuadra, el contador firma el acta y nace la póliza de apertura con un documento por partida, con su UUID. Si no cuadra queda un acta de diferencias, que no se firma (A52). Cargar no mueve ningún saldo.</p>
+{% if apertura_ajena %}<div class="box" id="apertura_ajena">La empresa ya tiene apertura capturada por el contador ({{ apertura_ajena.folio }} del {{ apertura_ajena.fecha_economica|date:"d/m/Y" }}): no viene de una migración y no se carga otra.</div>
+{% elif puede_cargar and not etapa.acta %}<form method="post" enctype="multipart/form-data" action="{% url 'libro:paralelo_accion' empresa.rfc ctx.periodo %}" class="box" id="form_apertura">{% csrf_token %}
+<label>Balanza al corte <input type="file" name="balanza" required accept=".csv,.xlsx"></label>
+<label>Partidas abiertas <input type="file" name="partidas" required accept=".csv,.xlsx"></label>
+<label>Fecha de corte <input type="date" name="corte" required></label>
+<button class="p" name="accion" value="cargar_apertura">Cargar y conciliar</button>
+<div class="small" style="margin-top:4px">Columnas esperadas: <a href="{% url 'libro:paralelo_plantilla' empresa.rfc ctx.periodo 'balanza' %}">balanza</a> · <a href="{% url 'libro:paralelo_plantilla' empresa.rfc ctx.periodo 'partidas' %}">partidas abiertas</a>. La fecha de corte es el último día del mes anterior al primer periodo en el sistema.</div></form>{% endif %}
+
+{% if acta %}<div class="box {% if acta.estado == 'firmada' %}ok{% elif acta.estado == 'con_diferencias' %}warn{% endif %}" id="acta_apertura">
+<b>{% if acta.estado == "con_diferencias" %}Acta de diferencias{% else %}Acta de apertura{% endif %} v{{ acta.version }}</b> <span class="st {% if acta.estado == 'firmada' %}ok{% elif acta.estado == 'con_diferencias' %}blq{% else %}rev{% endif %}" id="acta_estado">{{ estados_acta|de:acta.estado }}</span>
+<div class="small">Corte al {{ acta.fecha_corte|date:"d/m/Y" }} · primer periodo en el sistema: {{ periodo_firma_nombre }} · {{ acta.resumen.partidas }} partidas ({{ acta.resumen.por_tipo.CXC.n }} por cobrar, {{ acta.resumen.por_tipo.CXP.n }} por pagar){% if acta.sin_uuid %} · <b id="sin_uuid">{{ acta.sin_uuid }} sin UUID</b>{% endif %} · {{ acta.resumen.cuentas }} cuentas con saldo · cargada por {{ acta.cargada_por }} el {{ acta.cargada_en|date:"d/m/Y H:i" }} · huella <span class="mono" title="{{ acta.hash }}">{{ acta.hash|slice:":12" }}…</span></div>
+<table style="margin-top:6px" id="conciliacion"><thead><tr><th>Control</th><th>Cuenta</th><th class="r">Balanza de CONTPAQi</th><th class="r">Σ partidas</th><th class="r">Partidas</th><th class="r">Diferencia</th><th></th></tr></thead><tbody>
+{% for r in acta.conciliacion %}<tr id="control_{{ r.cuenta }}"><td>{{ r.control }}</td><td class="mono">{{ r.cuenta }}</td><td class="r mono">{{ r.balanza|dinero }}</td><td class="r mono">{{ r.partidas|dinero }}</td><td class="r mono">{{ r.n }}</td><td class="r mono">{{ r.diferencia|dinero }}</td><td>{% if r.cuadra %}<span class="st ok">✓ al centavo</span>{% else %}<span class="st blq">✗ no cuadra</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+<div class="small" style="margin-top:4px">Balanza cargada: saldos deudores {{ acta.resumen.deudor|dinero }} · acreedores {{ acta.resumen.acreedor|dinero }}.</div>
+{% if acta.diferencias %}<h3 style="margin-top:8px">Diferencias ({{ acta.diferencias|length }})</h3><ul id="diferencias_apertura">{% for d in acta.diferencias|slice:":40" %}<li><span class="mono">{{ d.codigo }}</span>{% if d.fila %} · fila {{ d.fila }}{% endif %} · {{ d.texto }}</li>{% endfor %}</ul>{% if acta.diferencias|length > 40 %}<p class="small">…y {{ acta.diferencias|length|add:"-40" }} más.</p>{% endif %}
+<p class="small"><b>No se firma.</b> Se corrige en CONTPAQi o en el catálogo de la empresa y se carga de nuevo.</p>{% endif %}
+{% if acta.estado == "firmada" %}<div id="acta_firmada" style="margin-top:6px">Firmada por <b>{{ acta.firmada_por }}</b> el {{ acta.firmada_en|date:"d/m/Y H:i" }} · póliza <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo acta.poliza_id %}">{{ acta.poliza.folio }}</a>{% if acta.nota_sin_uuid %} · partidas sin UUID: «{{ acta.nota_sin_uuid }}»{% endif %}</div>
+{% elif acta.estado == "borrador" %}
+  {% if not puede_firmar_apertura %}<p class="small" id="firma_del_contador">Cuadra al centavo. La firma el contador.</p>
+  {% elif ctx.periodo != periodo_firma %}<p class="small" id="firma_en_su_periodo">Cuadra al centavo. Se firma trabajando en <a href="{% url 'libro:paralelo' empresa.rfc periodo_firma %}">{{ periodo_firma_nombre }}</a>, el primer periodo en el sistema.</p>
+  {% else %}<form method="post" action="{% url 'libro:paralelo_accion' empresa.rfc ctx.periodo %}" style="margin-top:6px" id="form_firmar_apertura">{% csrf_token %}<input type="hidden" name="acta" value="{{ acta.id }}"><input type="hidden" name="huella" value="{{ acta.hash }}">
+  {% if acta.sin_uuid %}<label>Constancia de las {{ acta.sin_uuid }} partida(s) sin UUID (se identifican por folio y tercero) <input type="text" name="nota_sin_uuid" required minlength="10" size="60" placeholder="Por qué no tienen UUID y dónde consta"></label> {% endif %}
+  <button class="p" name="accion" value="firmar_apertura">Firmar el acta de apertura</button> <span class="small">Publica la póliza de apertura al {{ acta.fecha_corte|date:"d/m/Y" }} con {{ acta.resumen.partidas }} documentos de cartera.</span></form>{% endif %}
+{% endif %}
+{% if puede_cargar and en_curso %}<form method="post" enctype="multipart/form-data" action="{% url 'libro:paralelo_accion' empresa.rfc ctx.periodo %}" style="margin-top:8px" id="form_recargar">{% csrf_token %}<span class="small">Cargar de nuevo (sustituye a esta acta):</span>
+<input type="file" name="balanza" required accept=".csv,.xlsx" aria-label="Balanza"> <input type="file" name="partidas" required accept=".csv,.xlsx" aria-label="Partidas"> <input type="date" name="corte" required value="{{ acta.fecha_corte|date:'Y-m-d' }}" aria-label="Fecha de corte"> <button name="accion" value="cargar_apertura">Cargar de nuevo</button></form>{% endif %}
+</div>{% endif %}
+{% if actas|length > 1 %}<details id="actas_anteriores"><summary class="small">Actas anteriores ({{ actas|length|add:"-1" }})</summary><table><tbody>{% for a in actas %}{% if a.id != acta.id %}<tr><td>v{{ a.version }}</td><td>{{ estados_acta|de:a.estado }}</td><td>{{ a.cargada_por }} · {{ a.cargada_en|date:"d/m/Y H:i" }}</td><td class="mono small">{{ a.hash|slice:":12" }}…</td></tr>{% endif %}{% endfor %}</tbody></table></details>{% endif %}
+
+{% if etapa.acta %}
+<h2 id="meses">2 · Paralelo: un cierre conciliado por mes</h2>
+<p class="small">Cada mes se compara el cierre liberado del sistema contra el cierre de CONTPAQi, por cuenta y por documento. Cada diferencia la clasifica una persona —error propio, criterio aprobado, fecha o dato faltante— y <b>el contador firma cada mes</b>. Un mes con un error conocido no se firma.</p>
+<table id="tabla_meses"><thead><tr><th>Mes</th><th>Cierre del sistema</th><th>Comparación</th><th class="r">Diferencias</th><th>Estado</th><th>Firmó</th><th></th></tr></thead><tbody>
+{% for m in meses %}<tr id="mes_{{ m.periodo }}"><td>{{ m.nombre }}</td><td>{% if m.cierre %}v{{ m.cierre.version }} <span class="mono small">{{ m.cierre.hash_balanza|slice:":10" }}…</span>{% else %}<span class="small">sin liberar</span>{% endif %}</td><td>{% if m.comparacion %}v{{ m.comparacion.version }}{% else %}—{% endif %}</td><td class="r mono">{% if m.estado %}{{ m.estado.total }}{% else %}—{% endif %}</td><td><span class="st {% if m.conciliado %}ok{% elif m.comparacion %}blq{% else %}rev{% endif %}">{{ m.marca }}</span></td><td>{% if m.comparacion.firmada_por %}{{ m.comparacion.firmada_por }} · {{ m.comparacion.firmada_en|date:"d/m/Y" }}{% endif %}</td><td><a href="{% url 'libro:paralelo_mes' empresa.rfc m.periodo %}">Abrir</a></td></tr>
+{% empty %}<tr><td colspan="7" class="small">El paralelo empieza en {{ periodo_firma_nombre }}.</td></tr>{% endfor %}
+</tbody></table>
+
+<h2 id="transicion">3 · Transición</h2>
+<p class="small">«Decisión del socio con la firma del contador» · «Seis cierres conciliados y respaldo restaurado con éxito» (§17.2). Hasta entonces el libro oficial sigue en CONTPAQi (DEC-01).</p>
+<div class="box {% if etapa.transicion %}ok{% elif requisitos.cumple %}ok{% else %}warn{% endif %}" id="requisitos">
+<div id="req_cierres">{% if requisitos.van >= requisitos.requeridos %}<span class="st ok">✓</span>{% else %}<span class="st blq">✗</span>{% endif %} <b>{{ requisitos.van }} de {{ requisitos.requeridos|default:"—" }}</b> cierres conciliados y firmados, consecutivos desde el inicio del paralelo.</div>
+<div id="req_respaldo">{% if requisitos.prueba %}<span class="st ok">✓</span> Respaldo restaurado con éxito: <span class="mono">{{ requisitos.prueba.archivo }}</span> · {{ requisitos.prueba.por }} · {{ requisitos.prueba.en|date:"d/m/Y H:i" }}{% else %}<span class="st blq">✗</span> Falta un respaldo de la empresa restaurado con éxito después del último cierre conciliado: lo corre el socio en «Respaldos».{% endif %}</div>
+{% if not etapa.transicion and not pendiente %}{% if puede_proponer and requisitos.cumple %}<form method="post" action="{% url 'libro:paralelo_accion' empresa.rfc ctx.periodo %}" style="margin-top:6px" id="form_proponer">{% csrf_token %}<button class="p" name="accion" value="proponer">Proponer la transición con mi firma</button></form>
+{% elif requisitos.cumple %}<p class="small" id="propone_el_contador">Se cumplen los requisitos: la transición la propone el contador con su firma.</p>{% endif %}{% endif %}
+</div>
+{% for t in transiciones %}<div class="box {% if t.estado == 'aprobada' %}ok{% elif t.estado == 'propuesta' %}warn{% endif %}" id="acta_transicion_{{ t.version }}">
+<b>Acta de transición v{{ t.version }}</b> <span class="st {% if t.estado == 'aprobada' %}ok{% elif t.estado == 'propuesta' %}rev{% else %}blq{% endif %}">{{ t.estado }}</span> · libro oficial en el sistema desde <b>{{ t.oficial_desde }}</b> · {{ t.cierres|length }} cierres conciliados · respaldo <span class="mono small">{{ t.restauracion.archivo }}</span>
+<div class="small">Propone (contador): {{ t.propuesta_por }} · {{ t.propuesta_en|date:"d/m/Y H:i" }}{% if t.decidida_por %} · {% if t.estado == "aprobada" %}Aprueba{% else %}Rechaza{% endif %} (socio): {{ t.decidida_por }} · {{ t.decidida_en|date:"d/m/Y H:i" }}{% if t.motivo %} · «{{ t.motivo }}»{% endif %}{% else %} · decisión del socio: pendiente{% endif %} · huella <span class="mono" title="{{ t.hash }}">{{ t.hash|slice:":12" }}…</span> · <a href="{% url 'libro:paralelo_acta' empresa.rfc ctx.periodo t.id %}" id="descargar_acta_{{ t.version }}">Descargar el acta</a></div>
+{% if t.estado == "propuesta" and puede_decidir %}<form method="post" action="{% url 'libro:paralelo_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px" id="form_decidir">{% csrf_token %}<input type="hidden" name="acta" value="{{ t.id }}"><input type="hidden" name="huella" value="{{ t.hash }}"><input type="hidden" name="accion" value="decidir">
+<input type="text" name="motivo" size="44" placeholder="Motivo (obligatorio para rechazar)" aria-label="Motivo"> <button class="p" name="decision" value="aprobar">Aprobar la transición</button> <button name="decision" value="rechazar">Rechazar</button></form>
+{% elif t.estado == "propuesta" %}<p class="small" id="decide_el_socio">La decide el socio.</p>{% endif %}
+</div>{% endfor %}
+{% endif %}
+{% endblock %}

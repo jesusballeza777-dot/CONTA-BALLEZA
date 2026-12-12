@@ -22,7 +22,7 @@ notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. S
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06`, `make demo-f06a`, `make demo-f07`, `make demo-f08`, `make demo-f09`, `make demo-f10` y `make demo-f11` (o `python manage.py test despacho libro`,
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06`, `make demo-f06a`, `make demo-f07`, `make demo-f08`, `make demo-f09`, `make demo-f10`, `make demo-f11` y `make demo-f12` (o `python manage.py test despacho libro`,
    `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx`, `python manage.py demo_f05`, `python manage.py demo_f06`, `python manage.py demo_f06a`, `python manage.py demo_f07` y `python manage.py demo_f08`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
@@ -160,6 +160,20 @@ el mayor. En `/expediente/` la nota ejecutiva parte de un borrador: el de AG-08 
 la IA está apagada; **siempre la aprueba el contador**. Para darle acceso a un dueño real, entra como socio a «Empresas» →
 «Acceso del dueño»: creas su usuario con una contraseña inicial que le entregas en persona (todavía no hay cambio de
 contraseña ni avisos por correo).
+
+**Paralelo con CONTPAQi, migración y nómina externa (F12):** corre `make demo-f12` y `DESPACHO_HOY=2027-06-15 make run`. Como
+`contador`, abre `/e/SNO2001019X1/2027-06/paralelo/` (menú «Paralelo»): Servicios Norte llegó de CONTPAQi con 300 partidas
+abiertas; verás el acta de apertura firmada con su conciliación al centavo (Σ partidas = saldo de control), los seis meses del
+paralelo —cada uno comparado por cuenta y por documento, con sus diferencias clasificadas y **la firma del contador**— y el
+acta de transición que **decidiste tú como socio**. En `/e/SNO2001019X1/2027-02/paralelo/mes/` está febrero: la v1 con un
+error propio y la v2 ya corregida. Mientras no haya acta de transición, la pantalla dice que **el libro oficial sigue en
+CONTPAQi**. En «Nómina» (sólo contador y socio) está NOM-2027-06-Q1: entró un resumen **con totales, sin datos por persona**,
+el contador aprobó su provisión y la dispersión de 25,000.00 liquidó el pasivo **una sola vez**; el segundo egreso igual sigue
+sin identificar en «Bancos». Como `francisco`, en el portafolio abre «Respaldos»: ahí se respalda una empresa, se **prueba la
+restauración** en una base aislada (la transición lo exige) y se arma el **expediente de salida** de un RFC —libro, cartera,
+comprobantes, bitácora y originales en formatos abiertos, con manifiesto de huellas— para cuando un cliente se va. Para
+empezar con una empresa real: exporta de CONTPAQi la balanza al corte y la relación de partidas abiertas (las plantillas se
+descargan en «Paralelo») y cárgalas; si no cuadran al centavo sale un acta de diferencias que se corrige en CONTPAQi.
 
 **Papeles fiscales (F09):** corre `make demo-f09` y `DESPACHO_HOY=2027-01-15 make run`. Entra como `fiscal` y abre
 `/e/MIC180522AB3/2026-12/fiscal/`: los tres papeles del mes (IVA por flujo, retenciones, ISR provisional) con su estado
