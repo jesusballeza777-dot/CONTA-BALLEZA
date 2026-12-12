@@ -1,13 +1,15 @@
-"""F00.6 · Alta de empresa, asignaciones y perfil con vigencias (M01, M16)."""
+"""F00.6 · Alta de empresa, asignaciones y perfil con vigencias (M01, M16). F11 · Acceso del dueño a su portal."""
+import re
 from datetime import date
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 
 from .bitacora import registrar, registrar_despacho
 from .contexto import contexto_empresa
 from .esquemas import crear_estructura, nombre_esquema, validar_rfc
-from .models import Asignacion, Empresa
+from .models import Asignacion, Empresa, PerfilUsuario
 
 REGIMENES = [
     ("601", "601 · General de Ley Personas Morales"),
@@ -19,6 +21,12 @@ REGIMENES = [
 
 class ErrorAlta(ValueError):
     pass
+
+
+class ErrorAcceso(ValueError):
+    def __init__(self, codigo, mensaje):
+        super().__init__(f"{codigo} · {mensaje}")
+        self.codigo, self.mensaje = codigo, mensaje
 
 
 def _meses(desde, hasta_anio):
@@ -128,3 +136,67 @@ def perfil_en(fecha):
     from django.db.models import Q
     return (PerfilVigencia.objects.filter(vigente_desde__lte=fecha)
             .filter(Q(vigente_hasta__isnull=True) | Q(vigente_hasta__gt=fecha)).first())
+
+
+# ══════════════════════════════════════════════════════════════════════════════ F11 · Acceso del dueño (§10.5 · B-28)
+CLAVE_MINIMA = 10
+
+
+def _es_socio(usuario):
+    return getattr(getattr(usuario, "perfil", None), "es_socio", False)
+
+
+def accesos_dueno(empresa):
+    """Las personas que hoy entran al portal del dueño de esta empresa."""
+    hoy = timezone.localdate()
+    return [a for a in Asignacion.objects.filter(empresa=empresa, rol="dueno").select_related("usuario").order_by("id") if a.vigente(hoy)]
+
+
+@transaction.atomic
+def dar_acceso_dueno(empresa, nombre_usuario, clave, por):
+    """El socio le da a una persona externa acceso al portal del dueño de UNA empresa: sólo verá los paquetes que el despacho
+    publique ahí. Si la persona no tiene usuario se crea con la contraseña inicial que el socio le entrega en persona.
+    Devuelve (asignación, creado). Repetirlo no duplica. Nunca convierte en dueño a alguien que trabaja en el despacho."""
+    if not _es_socio(por):
+        registrar_despacho("PERMISO_DENEGADO", {"permiso": "acceso_dueno", "rfc": empresa.rfc}, usuario=getattr(por, "username", str(por)))
+        raise ErrorAcceso("ACC-PERMISO", "El acceso del dueño lo da el socio.")
+    nombre = str(nombre_usuario or "").strip().lower()
+    if not re.fullmatch(r"[a-z][a-z0-9_.\-]{2,29}", nombre):
+        raise ErrorAcceso("ACC-1", "El usuario lleva de 3 a 30 letras minúsculas, números, punto, guion o guion bajo, y empieza con letra.")
+    U = get_user_model()
+    u = U.objects.filter(username=nombre).first()
+    creado = False
+    if u is None:
+        clave = str(clave or "")
+        if len(clave) < CLAVE_MINIMA or clave.isdigit() or nombre in clave.lower():
+            raise ErrorAcceso("ACC-2", f"La contraseña inicial lleva al menos {CLAVE_MINIMA} caracteres, no sólo números y sin el nombre del usuario.")
+        u = U.objects.create_user(nombre, password=clave)
+        PerfilUsuario.objects.create(usuario=u, es_socio=False)
+        creado = True
+        registrar_despacho("USUARIO_CREADO", {"usuario": nombre, "clase": "dueño", "rfc": empresa.rfc}, usuario=por.username, rol="socio")
+    else:
+        hoy = timezone.localdate()
+        suyas = [a for a in Asignacion.objects.filter(usuario=u) if a.vigente(hoy)]
+        if _es_socio(u) or u.is_staff or u.is_superuser or any(a.rol != "dueno" for a in suyas):
+            raise ErrorAcceso("ACC-3", f"«{nombre}» trabaja en el despacho: el acceso del dueño es para una persona externa, con su propio usuario.")
+        if not u.is_active:
+            raise ErrorAcceso("ACC-4", f"El usuario «{nombre}» está desactivado.")
+        ya = next((a for a in suyas if a.empresa_id == empresa.id), None)
+        if ya is not None:
+            return ya, False
+    return asignar(u, empresa, "dueno", por), creado
+
+
+@transaction.atomic
+def quitar_acceso_dueno(empresa, nombre_usuario, por):
+    """El socio retira el acceso: la asignación queda revocada (no se borra) y la persona deja de ver el portal de esa empresa."""
+    if not _es_socio(por):
+        registrar_despacho("PERMISO_DENEGADO", {"permiso": "acceso_dueno", "rfc": empresa.rfc}, usuario=getattr(por, "username", str(por)))
+        raise ErrorAcceso("ACC-PERMISO", "El acceso del dueño lo retira el socio.")
+    a = next((x for x in accesos_dueno(empresa) if x.usuario.username == str(nombre_usuario or "").strip().lower()), None)
+    if a is None:
+        raise ErrorAcceso("ACC-5", "Esa persona no tiene acceso de dueño vigente en esta empresa.")
+    Asignacion.objects.filter(pk=a.pk).update(revocada_en=timezone.now())
+    registrar_despacho("ASIGNACION_REVOCADA", {"rfc": empresa.rfc, "usuario": a.usuario.username, "rol": "dueno", "asignaciones": 1},
+                       usuario=por.username, rol="socio")
+    return a

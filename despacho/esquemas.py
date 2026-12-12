@@ -127,6 +127,7 @@ PRIVILEGIOS = {
     # F10 · archivos generados para el SAT (XML del Anexo 24 y DIOT) y el acuse de su presentación humana.
     "envio_sat": "SELECT, INSERT, UPDATE",             # UPDATE sólo avanza el estado
     "acuse_envio": "SELECT, INSERT",
+    "plantilla_reporte": "SELECT, INSERT, UPDATE",     # UPDATE sólo en borrador o para avanzar el estado
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).

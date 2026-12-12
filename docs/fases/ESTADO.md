@@ -20,8 +20,8 @@
 | F08 · Agentes de IA en modo observación | ✅ Terminada (12/12/2026) · **proveedor real sin probar contra la API** | `make test`: 570 pruebas en verde (539 anteriores + 31 nuevas) · `make demo-f08`: 46 de 46 comprobaciones · las doce demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 |
 | F09 · Papeles fiscales | ✅ Terminada (12/12/2026) | `make test`: 585 pruebas en verde (570 anteriores + 15 nuevas) · `make demo-f09`: 51 de 51 comprobaciones · las trece demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 |
 | F10 · DIOT y contabilidad electrónica | ✅ Terminada (12/12/2026) · **esquemas y formato por cotejar contra la versión oficial** | `make test`: 596 pruebas en verde (585 anteriores + 11 nuevas) · `make demo-f10`: 48 de 48 comprobaciones · las catorce demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · El portal del SAT no es alcanzable desde el entorno de construcción: los XSD del Anexo 24 son copias de un paquete público, guardadas con su huella; el fiscalista las coteja contra la versión oficial |
-| F11 | ⏳ Siguiente | — |
-| F12 | Pendiente | — |
+| F11 · Reportes y paquete del dueño | ✅ Terminada (12/12/2026) | `make test`: 614 pruebas en verde (596 anteriores + 18 nuevas) · `make demo-f11`: 58 de 58 comprobaciones · las quince demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 |
+| F12 | ⏳ Siguiente | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -1533,3 +1533,98 @@ contador y auxiliar (descarga con huella, acuse con PDF); guardas «nada se pres
   del paquete (la redacta AG-08 si está activo; la aprueba el contador). `expediente.py` ya lleva el paquete del dueño y
   `filtros.py` los filtros guardables. Cifras de aceptación: GEN-VOL, concentración C-07 11.6 %, C-02 9.4 %, C-01 9.2 %.
 
+## F11 · Qué quedó construido
+- **F11.1 · Cartera por antigüedad (con IVA)** — `libro/reportes.py · antiguedad()`: clientes y proveedores, por tercero o por
+  documento con UUID y moneda, en por vencer, 0–30, 31–60, 61–90 y más de 90 días al corte del periodo. Sale de
+  `cartera.py` (saldo por documento a una fecha, RQ-32) y su suma se contrasta con las cuentas de control del mayor.
+- **F11.2 · Ventas y cobros · compras y pagos («Ambos, rotulado»)** — `ventas_cobros()` y `compras_pagos()`: cada columna dice
+  si lleva IVA. Ventas del mes **sin IVA** = movimiento de las cuentas de ingresos del mayor; facturado, cobrado del mes,
+  cobrado de meses previos y por cobrar **con IVA**; del lado de compras, además, el calendario (vencido, vence en 30 días,
+  después). **Una factura cuenta una vez**, tenga uno o varios cobros. El resumen por tercero abre sus documentos y cada
+  documento abre su póliza.
+- **F11.3 · Concentración y margen (sin IVA)** — `concentracion()`: porcentaje por cliente y por proveedor sobre el total del
+  mayor, con acumulado; **aviso si uno supera el umbral**, que es el parámetro `reportes.concentracion_aviso` (30, con fuente y
+  vigencia; el contador lo cambia por empresa). Para el paquete, los cinco principales y «Resto». `margen()` sale de los
+  estados (F06) y, si hay inventario y ventas sin costo de ventas, dice **«Costo pendiente · margen provisional»**. Un
+  denominador en cero se muestra **«n/a»**, nunca 0 %.
+- **Catálogo de §10.4 (B-25)** — pantalla «Reportes» (`/e/<RFC>/<AAAA-MM>/reportes/`): los 16 reportes del catálogo (19 entradas:
+  antigüedad y concentración van por lado y se añade el margen), cada uno con sus columnas, su rótulo «Con IVA», «Sin IVA»,
+  «Ambos, rotulado» o «Según cuenta», su usuario y periodicidad, y su liga: los que ya existían (balanza, diario, auxiliar,
+  estados, flujo, estado de cuenta, cobertura, conciliación, sucursales, valuación) abren su pantalla de siempre.
+- **F11.4 · Generador declarativo (M12 · A12)** — una plantilla es una **definición** (`fuente`, `columnas`, `filtros`,
+  `agrupar`, `formulas`, `orden`) sobre una **lista cerrada** de fuentes (diario, balanza, cartera, aplicaciones, banco), campos
+  y operadores. **No hay SQL libre**: cualquier otra llave se rechaza (`REP-DEF`), el valor de un filtro se compara como dato y
+  el módulo no tiene una sola consulta en texto. **Máximo 24 columnas** contando fórmulas (`REP-COLS`; también lo exige la
+  base). El sistema **valida la agregación** (`REP-AGREGA`: no se mezcla un detalle con un agrupado; no se agrupa por una
+  cifra) y **cuenta cada documento una vez** aunque tenga varias aplicaciones. Fórmulas `+ − × ÷ %` entre cifras del reporte;
+  denominador cero → «n/a». Cada grupo abre su detalle. Tope de 2,000 renglones (`REP-TOPE`).
+- **Plantilla con versión y contraste (A23)** — tabla `plantilla_reporte` (SQL `0019_reportes.sql`): Borrador → Publicada →
+  Sustituida | Retirada. La diseña el auxiliar o el contador (`disenar_reporte`), con vista previa y contraste; **la publica el
+  contador** (`publicar_reporte`) y sólo si su fuente **cuadra con el mayor** en ese periodo (`REP-CONTRASTE`); el contraste
+  con el que se publicó queda guardado. Lo publicado no se edita: una versión nueva pide motivo y la anterior queda en el
+  historial. La base lo garantiza (no se borra, no nace publicada, no cambia una vez publicada, 24 columnas).
+- **Exportación (`libro/exportar.py`)** — Excel (`openpyxl`, importes como número exacto) y PDF (`reportlab`) de lo mismo que
+  se ve, con **razón social, RFC, reporte, periodo y corte, IVA, filtros, versión y fecha de emisión**, sus avisos y su
+  contraste contra el mayor. La versión dice «Cierre vN» o «Preliminar (periodo sin cierre liberado)». Cada exportación queda
+  en la bitácora (`REPORTE_EXPORTADO`).
+- **F11.5 · Nota ejecutiva (M15)** — `expediente.borrador_nota()`: si **AG-08 está activo** y redactó sobre el cierre vigente,
+  la pantalla ofrece su borrador (ya verificado en el servidor, RQ-26); si no —o con la IA apagada— ofrece un **borrador del
+  sistema** con las cifras del cierre. El contador lo edita o escribe el suyo; el paquete guarda de dónde partió la nota
+  (`paquete.nota_origen`: contador, sistema o AG-08, y si se editó) y, al **aprobar**, la decisión humana queda en la propuesta
+  de AG-08 (`IA_DECISION`). Guardar el borrador no decide nada. El agente no aprueba ni publica.
+- **Paquete con reportes congelados (§10.5 · B-28)** — al preparar el paquete se guarda copia congelada de seis reportes
+  (ventas y cobros, compras y pagos, antigüedad y concentración de ambos lados) y dos renglones más en el manifiesto; si uno no
+  cuadra con el mayor, el paquete no se arma (`EXP-CONTRASTE`). Sus documentos —«Estados financieros y nota ejecutiva» (PDF),
+  «Ventas y cobros · compras y pagos» y «Cartera por antigüedad y concentración» (PDF y Excel)— **se arman de la copia
+  aprobada, no se recalculan**. `verificar()` añade la huella de los reportes (cinco comprobaciones).
+- **Rol «Dueño» y su portal** — rol nuevo `dueno` con dos permisos: ver lo publicado y acusar de recibido. Entra directo a
+  `/e/<RFC>/<AAAA-MM>/dueno/`: los paquetes que el despacho **publicó por el portal** (el vigente y los sustituidos, marcados),
+  sus cuatro cifras, la nota, los pendientes de su parte, sus documentos y el botón «Acuso de recibido» («publicado» ≠
+  «recibido»). Cualquier otra pantalla de su empresa responde 403 con rastro y otra empresa 404. El socio da y retira el acceso
+  en `/despacho/empresas/<RFC>/dueno/` («Acceso del dueño»): una persona externa por empresa; quien trabaja en el despacho no
+  puede ser dueño; la asignación se revoca, no se borra.
+- **Ningún módulo de reportes llama a `contabilizar()`** ni lleva SQL en texto (una prueba lo vigila).
+
+## F11 · Resultados de aceptación
+| Prueba obligatoria | Esperado | Obtenido |
+|---|---|---|
+| Una venta con dos cobros cuenta una vez | un renglón, una venta | V-070 (100.00 = 86.21 + 13.79) con cobros de 60.00 y 40.00: un renglón en «Ventas y cobros» (ventas 86.21, cobrado 100.00); en el generador, 2 aplicaciones, 1 documento, total del documento 100.00 una vez |
+| Exportación = pantalla = mayor | las tres iguales | DIC-V4: ventas sin IVA **29,500.00** = cuentas de ingresos; por cobrar **17,200.00** = cuentas de control; facturado 34,800.00; cobrado 11,020.00 + 6,000.00 — iguales en pantalla, Excel (números exactos) y PDF; por pagar **4,760.00** = control |
+| GEN-VOL · concentración | C-07 11.6 %, C-02 9.4 %, C-01 9.2 % | C-07 **11.6 %** (370,682.16) · C-02 **9.4 %** (301,439.01) · C-01 **9.2 %** (295,999.87) · C-04 8.0 % (256,358.80) · C-08 7.7 % (245,899.11) sobre 3,200,000.00 = mayor; sin aviso de 30 %; margen «Costo pendiente» con inventario 1,182,794.74 y resultado 2,232,794.74 |
+| Generador | máx. 24 columnas, sin SQL libre | 25 columnas → `REP-COLS`; llave «sql» → `REP-DEF`; campo inventado → `REP-CAMPO`; filtro con «'; DROP TABLE…» → 0 renglones y el diario intacto |
+| Nota ejecutiva | redacta AG-08 si está activo; aprueba el contador | IA apagada → borrador del sistema; AG-08 en observación → no se ofrece; activo → se ofrece el suyo sobre el cierre v2; el contador edita y aprueba → `IA_DECISION` |
+| Cifras anteriores | sin cambio | las quince demostraciones anteriores con sus mismas cuentas; cierre de DIC-V4 11,650.00 · 4,760.00 y v2 9,650.00 · 7,080.00 |
+
+## F11 · Pruebas nuevas (18, en `libro/tests/test_reportes.py`)
+Una venta con dos cobros en «Ventas y cobros» y en el generador; reportes fijos de DIC-V4 contra el mayor; concentración con
+aviso por parámetro; margen y «n/a»; exportación = pantalla = mayor (Excel y PDF con su encabezado y la bitácora); reglas del
+generador (sin SQL, 24 columnas, agregación, fórmulas, filtros como dato, las cinco fuentes cuadran); plantilla con versión,
+contraste antes de publicar, permisos y barreras de la base; pantallas del catálogo y del diseñador; paquete con reportes
+congelados y archivos desde la copia aprobada; nota sin IA; nota con AG-08 activo; portal del dueño (sólo lo publicado por el
+portal, descargas, acuse idempotente); el dueño no ve nada interno (todas las rutas de la empresa, 403 con rastro) ni de otra
+empresa (404); acceso del dueño por el socio; paquete sustituido visible y marcado; GEN-VOL; guardas (sin `contabilizar()`, sin
+SQL en texto, permisos del dueño). Se ajustaron tres afirmaciones de `test_expediente.py` y una de `demo_f07` de cuatro a
+cinco comprobaciones de huella (la quinta es la de los reportes): ninguna cifra cambió.
+
+## F11 · Lo que quedó fuera y por qué
+- **El generador no cruza fuentes** ni admite funciones distintas de la suma y las cinco operaciones; no hay gráficas ni
+  tablas dinámicas. El diseñador en pantalla ofrece seis filtros y cuatro fórmulas (la definición pegada admite más, hasta 24
+  columnas). Los reportes se calculan en Python al abrirse: con 250 documentos responde bien; **no se midió a volumen real**.
+- **PDF sencillo:** carta horizontal, tipografía estándar; no lleva logotipo ni el formato de marca del despacho. En el PDF y en
+  Excel las cifras no son ligas: «cada cifra abre su detalle» es de la pantalla.
+- **«Pendientes de su parte»** se ve en el portal y en la página del paquete; no es un PDF aparte.
+- **Paquetes aprobados antes de F11** no traen reportes congelados: sólo ofrecen el PDF de estados.
+- **AG-08 sólo se probó con el proveedor simulado.** El proveedor real sigue sin probarse contra la API (pendiente desde F08:
+  `api.anthropic.com` no es alcanzable desde el entorno donde se construyó).
+- **Usuarios del dueño:** el socio crea el usuario con una contraseña inicial que entrega en persona. No hay cambio ni
+  recuperación de contraseña, segundo factor ni aviso por correo: el sistema no envía nada. Conviene resolverlo con la
+  infraestructura del piloto antes de dar acceso a dueños reales.
+- **El portal no notifica:** el dueño ve el paquete cuando entra. «Publicado» sigue sin ser «recibido» hasta su acuse.
+- **Pendiente desde F05:** la medición con personas de «≤ 4 clics y 60 s» (sólo existe el instrumento).
+
+## Notas para F12
+- F12 es el paralelo con CONTPAQi, la migración y la nómina externa (§17.2, A27, A30, A52; M17, M18, M33; V-40): importador de
+  catálogo, balanza y partidas abiertas por UUID con acta de apertura; comparador mensual por cuenta y documento con
+  clasificación de diferencias; expediente de salida de un RFC (RQ-38); póliza de nómina externa que se liquida una vez con la
+  dispersión. `reportes.py` ya da la balanza y la cartera por documento como fuentes; `respaldo.py` el respaldo y la
+  restauración del RFC; `cartera.py` el saldo por documento con su UUID.

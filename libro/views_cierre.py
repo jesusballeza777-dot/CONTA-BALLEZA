@@ -206,8 +206,12 @@ def expediente_inicio(request, rfc, periodo):
         p.lista_entregas = list(p.entregas.all())
     actual_ = next((p for p in paquetes if vigente is not None and p.id == vigente.id), None)
     _, fin = consultas.limites(periodo)
+    requisitos = expediente.requisitos(periodo)
+    # F11.5 · borrador de la nota: de AG-08 si está activo y ya redactó sobre este cierre; si no, el del sistema (sin IA).
+    borrador = expediente.borrador_nota(periodo) if not requisitos and puede(request.contexto.rol, "aprobar_paquete") else None
     return render(request, "libro/expediente.html", _base(
-        request, periodo_nombre=nombre_periodo(periodo), fin=fin, requisitos=expediente.requisitos(periodo), p=actual_, paquetes=paquetes,
+        request, periodo_nombre=nombre_periodo(periodo), fin=fin, requisitos=requisitos, p=actual_, paquetes=paquetes, borrador_nota=borrador,
+        documentos=expediente.documentos(actual_) if actual_ else [],
         verificacion=expediente.verificar(actual_) if actual_ else [], kpis=expediente.KPIS, medios=expediente.MEDIOS,
         avisos=expediente.avisos_pendientes(periodo), cierre_vigente=cierre.vigente(periodo),
         publicado=next((x for x in paquetes if x.estado == "publicado"), None), **_permisos(request), **MENU))
@@ -219,7 +223,7 @@ def expediente_accion(request, rfc, periodo):
     P, que = request.POST, request.POST.get("accion", "")
     try:
         if que == "preparar":
-            p = expediente.preparar(periodo, P.get("audiencia", ""), P.get("nota_ejecutiva", ""), P.get("motivo", ""))
+            p = expediente.preparar(periodo, P.get("audiencia", ""), P.get("nota_ejecutiva", ""), P.get("motivo", ""), P.get("nota_base", ""))
             messages.success(request, f"Borrador del paquete v{p.version} listo: revísalo y apruébalo.")
         elif que == "aprobar":
             p = expediente.aprobar(_entero(P.get("paquete")), P.get("huella_vista", ""))
@@ -248,4 +252,18 @@ def paquete(request, rfc, periodo, paquete_id):
         raise Http404("Ese paquete no existe en este periodo.")
     return render(request, "libro/paquete.html", _base(
         request, p=p, periodo_nombre=nombre_periodo(periodo), nombre_estado=expediente.ESTADOS[p.estado], kpis=expediente.KPIS,
-        e=p.emision.contenido, verificacion=expediente.verificar(p), entregas=list(p.entregas.all()), **MENU))
+        e=p.emision.contenido, verificacion=expediente.verificar(p), entregas=list(p.entregas.all()), documentos=expediente.documentos(p),
+        reportes=_reportes_del_paquete(p), **MENU))
+
+
+def _reportes_del_paquete(p):
+    """F11 · Los reportes congelados del paquete, listos para pintar (sin enlaces: es la copia que viaja)."""
+    from . import reportes
+    out = []
+    for clave in ("ventas_cobros", "compras_pagos", "antiguedad_clientes", "antiguedad_proveedores", "concentracion_clientes",
+                  "concentracion_proveedores"):
+        if clave in p.contenido.get("reportes", {}):
+            r = reportes.Reporte.descongelar(p.contenido["reportes"][clave])
+            cuerpo, pie = reportes.tabla(r)
+            out.append(dict(r=r, cuerpo=cuerpo, pie=pie))
+    return out

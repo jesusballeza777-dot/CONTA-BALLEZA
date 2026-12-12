@@ -1,0 +1,16 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}{{ r.titulo }}{% endblock %}{% block m_rep %}on{% endblock %}{% block contenido %}
+<div class="kick">Reportes · {{ empresa.razon_social }} · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>{{ r.titulo }} <span class="st {% if r.iva == 'Sin IVA' %}ok{% else %}rev{% endif %}" id="rotulo_iva">{{ r.iva }}</span></h1>
+<p class="small" id="encabezado_reporte">{{ periodo_nombre|capfirst }} · corte al {{ r.corte|date:"d/m/Y" }} · versión: <b id="version_reporte">{{ r.version }}</b> · filtros: <span id="filtros_reporte">{% for f in r.filtros %}{{ f }}{% if not forloop.last %}; {% endif %}{% empty %}sin filtros{% endfor %}</span>.
+<a href="{% url 'libro:reportes' empresa.rfc ctx.periodo %}">← Reportes</a>{% if volver %} · <a href="{{ volver }}" id="volver">← Resumen</a>{% endif %}</p>
+<p>{% if con_detalle and not tercero %}<a class="btn{% if nivel == 'resumen' %} p{% endif %}" href="?nivel=resumen" id="nivel_resumen">Por tercero</a> <a class="btn{% if nivel == 'detalle' %} p{% endif %}" href="?nivel=detalle" id="nivel_detalle">Por documento</a> {% endif %}
+{% if puede_exportar %}<a class="btn" id="exportar_xlsx" href="?{% if consulta %}{{ consulta }}&amp;{% endif %}formato=xlsx">Excel</a> <a class="btn" id="exportar_pdf" href="?{% if consulta %}{{ consulta }}&amp;{% endif %}formato=pdf">PDF</a>{% endif %}
+{% if plantilla and puede_disenar %} <a class="btn" href="{% url 'libro:reportes_disenar' empresa.rfc ctx.periodo %}?plantilla={{ plantilla.id }}">Nueva versión</a>{% endif %}</p>
+{% for a in r.avisos %}<div class="box warn aviso_reporte">{{ a }}</div>{% endfor %}
+{% include "libro/_reporte_tabla.html" with con_enlaces=1 %}
+{% if r.notas %}<ul class="small" id="notas_reporte">{% for n in r.notas %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% if historial %}<h2>Versiones de la plantilla</h2>
+<table id="t_versiones"><thead><tr><th>Versión</th><th>Estado</th><th>Diseñó</th><th>Publicó</th><th>Motivo</th><th>Contraste al publicar</th><th>Huella</th></tr></thead>
+{% for h in historial %}<tr><td><a href="{% url 'libro:reporte_plantilla' empresa.rfc ctx.periodo h.clave %}?v={{ h.version }}">v{{ h.version }}</a></td><td>{{ h.nombre_estado }}</td><td>{{ h.creada_por }}</td><td>{{ h.publicada_por|default:"—" }}{% if h.publicada_en %} · {{ h.publicada_en|date:"d/m/Y" }}{% endif %}</td><td>{{ h.motivo|default:"—" }}</td>
+<td class="small">{% for c in h.contraste.renglones %}{% if c.cuadra %}✓{% else %}✗{% endif %} {{ c.texto }} ({{ c.reporte|dinero }}){% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}{% if h.contraste.periodo %}<br>en {{ h.contraste.periodo }}{% endif %}</td><td class="mono small">{{ h.hash|slice:":16" }}…</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}

@@ -19,7 +19,8 @@
 <dt>Publicado</dt><dd>{% if p.publicado_en %}{{ p.publicado_por }} · {{ p.publicado_en|date:"d/m/Y H:i" }}{% else %}<span class="st rev">no se ha entregado a nadie</span>{% endif %}</dd>
 <dt>Huella</dt><dd class="mono" id="huella_paquete">{{ p.hash }}</dd>
 {% if p.motivo %}<dt>Motivo de la sustitución</dt><dd>{{ p.motivo }}</dd>{% endif %}
-<dt>Nota ejecutiva</dt><dd>{{ p.nota_ejecutiva|linebreaksbr|default:"—" }}</dd></dl>
+<dt>Nota ejecutiva</dt><dd>{{ p.nota_ejecutiva|linebreaksbr|default:"—" }}{% if p.nota_origen.origen %}<br><span class="small" id="nota_origen">{% if p.nota_origen.origen == "AG-08" %}Partió del borrador de AG-08 (propuesta {{ p.nota_origen.propuesta }}{% if p.nota_origen.editada %}, con cambios del contador{% else %}, sin cambios{% endif %}); la aprueba el contador.{% elif p.nota_origen.origen == "plantilla" %}Partió del borrador del sistema{% if p.nota_origen.editada %}, con cambios del contador{% endif %}.{% else %}La escribió el contador.{% endif %}</span>{% endif %}</dd>
+{% if documentos %}<dt>Documentos (B-28)</dt><dd id="documentos">{% for d in documentos %}{{ d.titulo }}: {% for f in d.formatos %}<a href="{% url 'libro:paquete_archivo' empresa.rfc ctx.periodo p.id d.clave f %}">{% if f == "pdf" %}PDF{% else %}Excel{% endif %}</a>{% if not forloop.last %} · {% endif %}{% endfor %}{% if not forloop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}</dl>
 <p><a class="btn" href="{% url 'libro:paquete' empresa.rfc ctx.periodo p.id %}">Ver el paquete tal como viaja</a></p>
 
 <h2>Contenido del paquete</h2>
@@ -51,7 +52,9 @@
 <details class="panel" id="preparar"{% if not p %} open{% endif %}><summary>{% if p and p.estado == "borrador" %}Actualizar el borrador{% elif publicado %}Preparar la versión que sustituye a la v{{ publicado.version }}{% else %}Preparar el paquete{% endif %}</summary>
 <form method="post" action="{% url 'libro:expediente_accion' empresa.rfc ctx.periodo %}" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="preparar">
 <p><label>Audiencia <input type="text" name="audiencia" required minlength="3" size="40" value="{% if p %}{{ p.audiencia }}{% endif %}" placeholder="Dueño, consejo, banco"></label></p>
-<p><label>Nota ejecutiva (la escribe el contador)<br><textarea name="nota_ejecutiva" rows="5" style="width:80%">{% if p and p.estado == "borrador" %}{{ p.nota_ejecutiva }}{% endif %}</textarea></label></p>
+<p><label>Nota ejecutiva (la aprueba el contador)<br><textarea name="nota_ejecutiva" id="nota_ejecutiva" rows="5" style="width:80%">{% if p and p.estado == "borrador" %}{{ p.nota_ejecutiva }}{% elif borrador_nota %}{{ borrador_nota.texto }}{% endif %}</textarea></label>
+<input type="hidden" name="nota_base" value="{% if p and p.estado == 'borrador' %}{% if p.nota_origen.origen == 'AG-08' %}{{ p.nota_origen.propuesta }}{% elif p.nota_origen.origen == 'plantilla' %}plantilla{% endif %}{% elif borrador_nota %}{% if borrador_nota.origen == 'AG-08' %}{{ borrador_nota.propuesta }}{% else %}plantilla{% endif %}{% endif %}">
+{% if borrador_nota %}<br><span class="small" id="origen_borrador">{{ borrador_nota.etiqueta }} Puedes cambiarlo o escribir el tuyo.</span>{% endif %}</p>
 {% if publicado %}<p><label>Motivo de la sustitución <input type="text" name="motivo" required minlength="5" size="60" value="{% if p and p.estado == 'borrador' %}{{ p.motivo }}{% endif %}" placeholder="Reapertura por documento tardío…"></label></p>{% endif %}
 <p><button>Guardar borrador</button> <span class="small">Las cifras salen del cierre v{{ cierre_vigente.version }} y de la emisión congelada: no se capturan.</span></p></form></details>{% endif %}{% endif %}
 

@@ -9,7 +9,13 @@ aprobador y un manifiesto de huellas: quien lo recibe puede comprobar que lo que
 renglones distintos del registro de entrega. Nada se envía solo: el sistema registra lo que una persona hizo. La
 auditoría interna (hallazgos, bitácora, lista de cierre) no viaja en el paquete. Si el periodo se reabre, el paquete del
 cierre nuevo sustituye al anterior con su tabla de diferencias, y queda pendiente avisar a quien recibió la versión
-anterior. La nota ejecutiva la escribe el contador (la redacción asistida por IA es de otra fase).
+anterior.
+
+F11 · El paquete lleva además los reportes del mes congelados (ventas y cobros, compras y pagos, cartera por antigüedad
+y concentración de los cinco principales, §10.5), cada uno contrastado con el mayor antes de publicarse (A23); con ellos
+se arman los archivos PDF y Excel de B-28, siempre desde la copia congelada. La nota ejecutiva la aprueba el contador:
+parte de su propio texto, del borrador determinista del sistema o, si AG-08 está activo, del borrador del agente; de
+dónde salió queda en `nota_origen`. El dueño (rol aparte) sólo ve los paquetes publicados por el portal y acusa recibo.
 """
 import hashlib
 import json
@@ -22,13 +28,19 @@ from despacho.bitacora import registrar, transaccion_empresa
 from despacho.contexto import actual
 from despacho.permisos import puede
 
-from . import cartera, cierre as cierres, consultas, estados
+from . import agentes, cartera, cierre as cierres, consultas, estados, exportar, reportes
 from .contabilidad import nombre_periodo
-from .models import AclaracionBancaria, Aplicacion, CuentaFuncion, DocumentoCartera, Entrega, Paquete
+from .models import AclaracionBancaria, Aplicacion, CuentaFuncion, DocumentoCartera, Entrega, Paquete, PropuestaIA
 
 CERO = Decimal("0.00")
 ESTADOS = {"borrador": "Borrador", "aprobado": "Aprobado", "publicado": "Publicado", "sustituido": "Sustituido"}
 MEDIOS = {"correo": "Correo", "portal": "Portal", "impreso": "Impreso", "mensajeria": "Mensajería", "otro": "Otro"}
+PRINCIPALES = 5                                             # §10.5 · los cinco clientes y proveedores principales
+# B-28 · documentos del paquete que se descargan: clave → (título, formatos, reportes congelados que lleva)
+ARCHIVOS = {"estados": ("Estados financieros y nota ejecutiva", ("pdf",), ()),
+            "ventas_compras": ("Ventas y cobros · compras y pagos", ("pdf", "xlsx"), ("ventas_cobros", "compras_pagos")),
+            "cartera": ("Cartera por antigüedad y concentración", ("pdf", "xlsx"),
+                        ("antiguedad_clientes", "antiguedad_proveedores", "concentracion_clientes", "concentracion_proveedores"))}
 KPIS = (("ventas", "Ventas del mes"), ("resultado", "Resultado"), ("efectivo", "Efectivo al cierre"), ("por_cobrar", "Por cobrar"))
 
 
@@ -100,7 +112,20 @@ def _contenido(periodo, c, emision):
         cartera_vencida=[dict(tercero=f.doc.tercero.nombre, folio=f.doc.folio, saldo=_s(f.saldo), dias=f.dias_vencido)
                          for f in abiertos if f.dias_vencido > 0],
         concentracion=[dict(tercero=n, saldo=_s(s), parte=str((s * 100 / total_c).quantize(Decimal("0.1")))) for n, s in top] if total_c else [],
-        pendientes_del_cliente=pendientes)
+        pendientes_del_cliente=pendientes, reportes=_reportes(periodo))
+
+
+def _reportes(periodo):
+    """F11 · Los reportes del mes tal como salen del libro, congelados con el paquete: {clave: copia}."""
+    rs = [reportes.ventas_cobros(periodo), reportes.compras_pagos(periodo), reportes.antiguedad("CXC", periodo, nivel="detalle"),
+          reportes.antiguedad("CXP", periodo, nivel="detalle"), reportes.concentracion(periodo, "clientes", limite=PRINCIPALES),
+          reportes.concentracion(periodo, "proveedores", limite=PRINCIPALES)]
+    for r in rs:
+        if not r.cuadra:
+            malo = next(c for c in r.contraste if not c["cuadra"])
+            raise ErrorExpediente("EXP-CONTRASTE", f"El reporte «{r.titulo}» no cuadra con el mayor ({malo['texto']}: {malo['reporte']:,.2f} "
+                                                   f"contra {malo['mayor']:,.2f}): un reporte se contrasta con el mayor antes de publicarse (A23).")
+    return {r.clave: r.congelar() for r in rs}
 
 
 def _manifiesto(c, emision, contenido, nota):
@@ -114,7 +139,9 @@ def _manifiesto(c, emision, contenido, nota):
         dict(documento="Cartera vencida y concentración", version="", aprobo="", formato="Tabla", hash=_h([contenido["cartera_vencida"],
                                                                                                            contenido["concentracion"]])),
         dict(documento="Pendientes del cliente", version="", aprobo="", formato="Lista", hash=_h(contenido["pendientes_del_cliente"])),
-    ]
+    ] + [dict(documento=f"Reporte · {titulo}", version=f"v{c.version}", aprobo="", formato="PDF y Excel",
+              hash=_h([contenido["reportes"][k] for k in claves]))
+         for clave, (titulo, _formatos, claves) in ARCHIVOS.items() if claves]
 
 
 def _huella(contenido, manifiesto, audiencia, nota):
@@ -154,7 +181,104 @@ def verificar(p):
     return [("El contenido del paquete da la huella con que se aprobó", _huella(p.contenido, p.manifiesto, p.audiencia, p.nota_ejecutiva) == p.hash),
             ("Los estados financieros son la emisión congelada", estados.integra(e) and por_doc.get("Estados financieros") == e.hash),
             ("La balanza es la del cierre liberado", por_doc.get("Balanza de comprobación") == c.hash_balanza),
-            ("La nota ejecutiva es la que se aprobó", por_doc.get("Nota ejecutiva") == _h(p.nota_ejecutiva))]
+            ("La nota ejecutiva es la que se aprobó", por_doc.get("Nota ejecutiva") == _h(p.nota_ejecutiva))] + (
+        [("Los reportes del paquete son los que se aprobaron y cuadraban con el mayor",
+          all(por_doc.get(f"Reporte · {titulo}") == _h([p.contenido["reportes"][k] for k in claves])
+              for titulo, _f, claves in ARCHIVOS.values() if claves)
+          and all(c["cuadra"] for r in p.contenido["reportes"].values() for c in r["contraste"]))] if "reportes" in p.contenido else [])
+
+
+# ══════════════════════════════════════════════════════════════════════════════ F11.5 · Nota ejecutiva
+def borrador_nota(periodo):
+    """El texto del que puede partir el contador: el borrador de AG-08 si el agente está activo y lo redactó sobre el cierre
+    vigente; si no, el borrador determinista del sistema (todo funciona con la IA apagada). dict(texto, origen[, propuesta]).
+    None si el periodo no tiene cierre."""
+    c = cierres.vigente(periodo)
+    if c is None:
+        return None
+    s = agentes.sugerencia("AG-08", f"AG-08|{periodo}|v{c.version}")
+    if s is not None and s.contenido.get("texto"):
+        return dict(texto=s.contenido["texto"], origen="AG-08", propuesta=s.id,
+                    etiqueta=f"Borrador de AG-08 ({'modelo' if s.resultado == 'mostrada' else 'versión determinista'}, verificado contra el cierre "
+                             f"v{c.version}). Lo aprueba el contador.")
+    v, k = reportes.ventas_cobros(periodo), reportes.compras_pagos(periodo)
+    partes = [f"En {nombre_periodo(periodo)} las ventas fueron de {v.totales['ventas']:,.2f} sin IVA y el resultado del mes fue de "
+              f"{Decimal(c.cifras['resultado']):,.2f}",
+              f"Se cobraron {v.totales['cobrado_mes'] + v.totales['cobrado_previos']:,.2f} y quedan {v.totales['por_cobrar']:,.2f} por cobrar",
+              f"Se pagaron {k.totales['pagado_mes'] + k.totales['pagado_previos']:,.2f} a proveedores y quedan {k.totales['por_pagar']:,.2f} "
+              "por pagar"]
+    previo = cierres.vigente(consultas.periodo_anterior(periodo))
+    if previo is not None:
+        partes[0] += f" (el mes anterior, {Decimal(previo.cifras['resultado']):,.2f})"
+    return dict(texto=". ".join(partes) + ".", origen="plantilla",
+                etiqueta="Borrador del sistema con las cifras del cierre (sin IA). Lo aprueba el contador.")
+
+
+def _origen_de_la_nota(periodo, nota, base):
+    """De dónde salió el texto: del contador, del borrador del sistema o de una propuesta de AG-08 de este cierre."""
+    base = str(base or "").strip()
+    if not base or not nota:
+        return {"origen": "contador"}
+    if base == "plantilla":
+        b = borrador_nota(periodo)
+        return {"origen": "plantilla", "editada": b is None or b.get("origen") != "plantilla" or _texto(b["texto"]) != _texto(nota)}
+    c = cierres.vigente(periodo)
+    s = PropuestaIA.objects.filter(pk=base, agente="AG-08", clave=f"AG-08|{periodo}|v{c.version}").first() if base.isdigit() else None
+    if s is None or s.resultado not in ("mostrada", "determinista"):
+        raise ErrorExpediente("EXP-NOTA", "El borrador de AG-08 que se indicó no es de este cierre: escribe la nota o pide el borrador de nuevo.")
+    return {"origen": "AG-08", "propuesta": s.id, "modelo": s.modelo, "resultado": s.resultado,
+            "editada": _texto(s.contenido.get("texto")) != _texto(nota)}
+
+
+# ══════════════════════════════════════════════════════════════════════════════ F11 · Archivos del paquete (B-28) y portal del dueño
+def documentos(p):
+    """Los documentos descargables del paquete: [dict(clave, titulo, formatos)]. Un paquete anterior a F11 sólo trae los estados."""
+    return [dict(clave=k, titulo=t, formatos=f) for k, (t, f, claves) in ARCHIVOS.items() if not claves or "reportes" in p.contenido]
+
+
+def archivo(p, clave, formato):
+    """(nombre, tipo, bytes) de un documento del paquete, armado de su copia congelada. Registra la descarga."""
+    if clave not in ARCHIVOS or formato not in ARCHIVOS[clave][1] or (ARCHIVOS[clave][2] and "reportes" not in p.contenido):
+        raise ErrorExpediente("EXP-ARCHIVO", "Ese documento no forma parte del paquete.")
+    if p.estado == "borrador" and not puede(actual().rol, "aprobar_paquete"):
+        raise ErrorExpediente("EXP-ARCHIVO", "El borrador del paquete sólo lo ve el contador.")
+    empresa = actual().empresa
+    titulo, _formatos, claves = ARCHIVOS[clave]
+    if not claves:
+        datos = exportar.pdf_estados(p, empresa)
+    else:
+        rs = [reportes.Reporte.descongelar(p.contenido["reportes"][k]) for k in claves]
+        emitido = timezone.localtime(p.aprobado_en or p.preparado_en).date()
+        extra = (("Paquete", f"v{p.version} · {ESTADOS[p.estado].lower()} · huella {p.hash}"),)
+        datos = (exportar.pdf if formato == "pdf" else exportar.excel)(rs, empresa, emitido, extra)
+    nombre = f"{empresa.rfc}_{p.periodo}_paquete_v{p.version}_{clave}.{formato}"
+    registrar("PAQUETE_DESCARGADO", {"periodo": p.periodo, "version": p.version, "archivo": nombre, "hash": p.hash,
+                                     "sha256": hashlib.sha256(datos).hexdigest()})
+    return nombre, exportar.PDF if formato == "pdf" else exportar.XLSX, datos
+
+
+def publicados_en_portal():
+    """Lo que ve el dueño: los paquetes que el despacho publicó por el portal (el vigente y los que éste sustituyó)."""
+    return list(Paquete.objects.filter(estado__in=("publicado", "sustituido"), entregas__medio="portal").distinct()
+                .select_related("cierre", "emision").order_by("-periodo", "-version"))
+
+
+@transaccion_empresa
+def acusar_recibo(entrega_id):
+    """El dueño acusa recibo en el portal de lo que le publicaron: «publicado» pasa a «recibido», con su usuario y la hora."""
+    _exigir("acusar_recibo", "El acuse en el portal lo da el dueño; el de otros medios lo registra el despacho.")
+    en = Entrega.objects.select_for_update().select_related("paquete").filter(pk=entrega_id, medio="portal").first()
+    if en is None or en.paquete.estado not in ("publicado", "sustituido"):
+        raise ErrorExpediente("EXP-9", "Esa entrega no es del portal de esta empresa.")
+    if en.recibida_en is not None:
+        return en
+    ctx = actual()
+    Entrega.objects.filter(pk=en.pk).update(recibida_en=timezone.now(), acuse=f"Acuse en el portal por {ctx.nombre_usuario}",
+                                            acuse_por=ctx.nombre_usuario)
+    registrar("PAQUETE_RECIBIDO", {"entrega": en.id, "paquete": en.paquete_id, "version": en.paquete.version, "destinatario": en.destinatario,
+                                   "acuse": "portal", "hash": en.paquete.hash})
+    en.refresh_from_db()
+    return en
 
 
 def avisos_pendientes(periodo=None):
@@ -183,9 +307,10 @@ def requisitos(periodo):
 
 # ══════════════════════════════════════════════════════════════════════════════ Preparar, aprobar, entregar
 @transaccion_empresa
-def preparar(periodo, audiencia, nota_ejecutiva, motivo=""):
+def preparar(periodo, audiencia, nota_ejecutiva, motivo="", nota_base=""):
     """El contador arma (o actualiza) el borrador del paquete. Si ya se publicó uno con un cierre anterior, éste es su
-    versión siguiente: pide motivo y guarda la tabla de diferencias."""
+    versión siguiente: pide motivo y guarda la tabla de diferencias. `nota_base` dice de qué borrador partió la nota
+    («plantilla» o el número de la propuesta de AG-08); vacío, la escribió el contador."""
     _exigir("aprobar_paquete", "El paquete del dueño lo prepara y aprueba el contador.")
     audiencia, nota, motivo = _texto(audiencia), str(nota_ejecutiva or "").strip()[:6000], _texto(motivo)
     falta = requisitos(periodo)
@@ -194,6 +319,7 @@ def preparar(periodo, audiencia, nota_ejecutiva, motivo=""):
     if not audiencia:
         raise ErrorExpediente("EXP-3", "Indica la audiencia: a quién va dirigido el paquete (dueño, consejo, banco).")
     c, e = cierres.vigente(periodo), estados.vigente(periodo)
+    origen = _origen_de_la_nota(periodo, nota, nota_base)
     contenido = _contenido(periodo, c, e)
     manifiesto = _manifiesto(c, e, contenido, nota)
     huella = _huella(contenido, manifiesto, audiencia, nota)
@@ -208,19 +334,21 @@ def preparar(periodo, audiencia, nota_ejecutiva, motivo=""):
     if publicado is not None and not motivo:
         raise ErrorExpediente("EXP-MOTIVO", f"Ya se publicó el paquete v{publicado.version}: di por qué se sustituye (reapertura, documento tardío).")
     if en_curso is not None:
-        if en_curso.hash == huella:
+        if en_curso.hash == huella and en_curso.nota_origen == origen:
             return en_curso                                 # mismo borrador: 0 efectos
-        Paquete.objects.filter(pk=en_curso.pk).update(cierre=c, emision=e, audiencia=audiencia, nota_ejecutiva=nota, contenido=contenido,
-                                                      manifiesto=manifiesto, hash=huella, diferencias=difs, motivo=motivo)
+        Paquete.objects.filter(pk=en_curso.pk).update(cierre=c, emision=e, audiencia=audiencia, nota_ejecutiva=nota, nota_origen=origen,
+                                                      contenido=contenido, manifiesto=manifiesto, hash=huella, diferencias=difs, motivo=motivo)
         en_curso.refresh_from_db()
-        registrar("PAQUETE_BORRADOR", {"periodo": periodo, "version": en_curso.version, "hash": huella, "actualizado": True})
+        registrar("PAQUETE_BORRADOR", {"periodo": periodo, "version": en_curso.version, "hash": huella, "actualizado": True,
+                                       "nota": origen})
         return en_curso
     ultimo = Paquete.objects.filter(periodo=periodo).order_by("-version").first()
     p = Paquete.objects.create(periodo=periodo, version=(ultimo.version + 1) if ultimo else 1, cierre=c, emision=e, audiencia=audiencia,
-                               nota_ejecutiva=nota, contenido=contenido, manifiesto=manifiesto, hash=huella, diferencias=difs, motivo=motivo,
+                               nota_ejecutiva=nota, nota_origen=origen, contenido=contenido, manifiesto=manifiesto, hash=huella,
+                               diferencias=difs, motivo=motivo,
                                sustituye=publicado, preparado_por=ctx.nombre_usuario, preparado_en=timezone.now())
     registrar("PAQUETE_BORRADOR", {"periodo": periodo, "version": p.version, "hash": huella, "cierre": c.version, "emision": e.version,
-                                   "sustituye": publicado.version if publicado else None})
+                                   "sustituye": publicado.version if publicado else None, "nota": origen})
     return p
 
 
@@ -246,7 +374,10 @@ def aprobar(paquete_id, huella_vista):
         raise ErrorExpediente("EXP-NOTA", "Falta la nota ejecutiva: la escribe el contador antes de aprobar.")
     ctx = actual()
     Paquete.objects.filter(pk=p.pk).update(estado="aprobado", aprobado_por=ctx.nombre_usuario, aprobado_en=timezone.now())
-    registrar("PAQUETE_APROBADO", {"periodo": p.periodo, "version": p.version, "hash": p.hash, "audiencia": p.audiencia})
+    registrar("PAQUETE_APROBADO", {"periodo": p.periodo, "version": p.version, "hash": p.hash, "audiencia": p.audiencia,
+                                   "nota": p.nota_origen or {"origen": "contador"}})
+    if p.nota_origen.get("origen") == "AG-08":            # la aprobación del contador es la decisión humana sobre el borrador del agente
+        agentes.anotar_nota(p.nota_origen["propuesta"], p.nota_origen.get("editada", False), p.version)
     p.refresh_from_db()
     return p
 
@@ -331,4 +462,4 @@ def avisar(entrega_id, referencia):
 
 
 __all__ = ["ErrorExpediente", "preparar", "aprobar", "entregar", "acusar", "avisar", "paquetes", "vigente", "verificar", "avisos_pendientes",
-           "requisitos"]
+           "requisitos", "borrador_nota", "documentos", "archivo", "publicados_en_portal", "acusar_recibo"]

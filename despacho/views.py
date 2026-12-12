@@ -12,11 +12,18 @@ from . import ia
 from .bitacora import registrar_despacho
 from .models import Asignacion, Empresa, InterruptorIA
 from .permisos import rol_vigente
-from .servicios import REGIMENES, ErrorAlta, confirmar_perfil, crear_empresa
+from .servicios import REGIMENES, ErrorAcceso, ErrorAlta, accesos_dueno, confirmar_perfil, crear_empresa, dar_acceso_dueno, quitar_acceso_dueno
 
 
 def es_socio(usuario):
     return getattr(getattr(usuario, "perfil", None), "es_socio", False)
+
+
+def es_externo(usuario):
+    """F11 · Un dueño no es del despacho: todas sus asignaciones vigentes son de dueño. No ve nada interno."""
+    hoy = timezone.localdate()
+    roles = {a.rol for a in Asignacion.objects.filter(usuario=usuario) if a.vigente(hoy)}
+    return bool(roles) and roles == {"dueno"} and not es_socio(usuario)
 
 
 @login_required
@@ -25,13 +32,17 @@ def portafolio(request):
     filas = []
     for a in Asignacion.objects.filter(usuario=request.user).select_related("empresa"):
         if a.vigente(hoy):
-            filas.append(dict(empresa=a.empresa, rol=a.rol))
-    return render(request, "despacho/portafolio.html", {"filas": filas, "es_socio": es_socio(request.user), "ia": ia.estado()})
+            filas.append(dict(empresa=a.empresa, rol=a.get_rol_display() if a.rol == "dueno" else a.rol))
+    externo = es_externo(request.user)
+    return render(request, "despacho/portafolio.html", {"filas": filas, "es_socio": es_socio(request.user), "externo": externo,
+                                                        "ia": None if externo else ia.estado()})
 
 
 @login_required
 def interruptor_ia(request):
     """F08 · M30 · Interruptor global de IA. Lo ve cualquier usuario del despacho; sólo el socio lo mueve, con motivo."""
+    if es_externo(request.user):
+        return render(request, "despacho/sin_permiso.html", {"permiso": "ver el interruptor de IA"}, status=403)
     if request.method == "POST":
         try:
             encender = request.POST.get("accion") == "encender"
@@ -107,3 +118,29 @@ def confirmar(request, rfc):
     except ErrorAlta as err:
         messages.error(request, str(err))
     return redirect("libro:inicio_empresa", rfc=empresa.rfc)
+
+
+@login_required
+def acceso_dueno(request, rfc):
+    """F11 · §10.5 · El socio da o retira el acceso del dueño al portal de una empresa. El dueño sólo ve lo publicado ahí."""
+    empresa = Empresa.objects.filter(rfc=rfc.upper()).first()
+    if empresa is None or rol_vigente(request.user, empresa) in (None, "dueno"):
+        registrar_despacho("ACCESO_DENEGADO", {"rfc_solicitado": rfc.upper()[:20], "ruta": request.path}, usuario=request.user.username)
+        return render(request, "despacho/no_existe.html", status=404)
+    if not es_socio(request.user):
+        registrar_despacho("PERMISO_DENEGADO", {"permiso": "acceso_dueno", "rfc": empresa.rfc}, usuario=request.user.username)
+        return render(request, "despacho/sin_permiso.html", {"permiso": "dar acceso al dueño"}, status=403)
+    if request.method == "POST":
+        P = request.POST
+        try:
+            if P.get("accion") == "quitar":
+                a = quitar_acceso_dueno(empresa, P.get("usuario", ""), request.user)
+                messages.success(request, f"Acceso retirado: «{a.usuario.username}» ya no entra al portal de {empresa.razon_social}.")
+            else:
+                a, creado = dar_acceso_dueno(empresa, P.get("usuario", ""), P.get("clave", ""), request.user)
+                messages.success(request, f"«{a.usuario.username}» entra al portal del dueño de {empresa.razon_social}: sólo ve los paquetes publicados."
+                                 + (" Se creó su usuario: entrégale la contraseña inicial en persona." if creado else ""))
+        except ErrorAcceso as e:
+            messages.error(request, f"{e.codigo} · {e.mensaje}")
+        return redirect("acceso_dueno", rfc=empresa.rfc)
+    return render(request, "despacho/acceso_dueno.html", {"empresa": empresa, "accesos": accesos_dueno(empresa)})

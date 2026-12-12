@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import (views, views_bancos as b, views_cartera as c, views_consultas as q, views_documentos as d, views_dolares as fx,
-               views_activos as af, views_agentes as ag, views_cierre as ci, views_envios as en, views_estados as ef, views_fiscal as fi, views_nucleo as n, views_sucursales as s)
+               views_activos as af, views_agentes as ag, views_cierre as ci, views_envios as en, views_estados as ef, views_fiscal as fi, views_nucleo as n, views_reportes as rp, views_sucursales as s)
 
 app_name = "libro"
 urlpatterns = [
@@ -126,4 +126,15 @@ urlpatterns = [
     path("<str:periodo>/envios/diot/", en.hoja_diot, name="envios_diot"),
     path("<str:periodo>/envios/accion/", en.accion, name="envios_accion"),
     path("<str:periodo>/envios/<int:envio_id>/descargar/", en.descargar, name="envios_descargar"),
+    # F11 · M12 reportes (B-25): catálogo §10.4, reportes fijos con su detalle, generador declarativo con contraste, Excel y PDF
+    path("<str:periodo>/reportes/", rp.inicio, name="reportes"),
+    path("<str:periodo>/reportes/disenar/", rp.disenar, name="reportes_disenar"),
+    path("<str:periodo>/reportes/plantilla/accion/", rp.plantilla_accion, name="reportes_plantilla_accion"),
+    path("<str:periodo>/reportes/plantilla/<str:clave>/", rp.plantilla, name="reporte_plantilla"),
+    path("<str:periodo>/reportes/ver/<str:clave>/", rp.reporte, name="reporte"),
+    # F11 · M15 documentos del paquete (B-28) y portal del dueño: sólo lo publicado por el portal
+    path("<str:periodo>/expediente/paquete/<int:paquete_id>/archivo/<str:clave>.<str:formato>", rp.paquete_archivo, name="paquete_archivo"),
+    path("<str:periodo>/dueno/", rp.dueno, name="dueno"),
+    path("<str:periodo>/dueno/acuse/", rp.dueno_acuse, name="dueno_acuse"),
+    path("<str:periodo>/dueno/paquete/<int:paquete_id>/<str:clave>.<str:formato>", rp.dueno_archivo, name="dueno_archivo"),
 ]

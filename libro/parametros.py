@@ -53,7 +53,10 @@ NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (P
            "ia.ag04.importe_minimo": "Importe en pesos desde el cual AG-04 informa una variación",
            "ia.ag05.historial_minimo": "Conceptos validados del proveedor que AG-05 necesita para llamar atípica a una cuenta",
            "ia.evaluacion.casos_minimos": "Casos ya dictaminados que necesita la evaluación de un agente para activarlo",
-           "ia.evaluacion.acierto_minimo": "Por ciento mínimo de acierto de un agente para activarlo o mantenerlo activo"}
+           "ia.evaluacion.acierto_minimo": "Por ciento mínimo de acierto de un agente para activarlo o mantenerlo activo",
+           # F11 · reportes
+           "reportes.concentracion_aviso": "Por ciento de las ventas o compras del mes en un solo tercero desde el cual el reporte de "
+                                           "concentración avisa"}
 
 
 def vigente(clave, fecha):

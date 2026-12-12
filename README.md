@@ -22,7 +22,7 @@ notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. S
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06`, `make demo-f06a`, `make demo-f07`, `make demo-f08` y `make demo-f09`, `make demo-f10` (o `python manage.py test despacho libro`,
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06`, `make demo-f06a`, `make demo-f07`, `make demo-f08`, `make demo-f09`, `make demo-f10` y `make demo-f11` (o `python manage.py test despacho libro`,
    `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx`, `python manage.py demo_f05`, `python manage.py demo_f06`, `python manage.py demo_f06a`, `python manage.py demo_f07` y `python manage.py demo_f08`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
@@ -147,6 +147,19 @@ aplicación**: el archivo sale sin sello, una persona lo firma y lo presenta en 
 contador registra el acuse. Importante: los esquemas del Anexo 24 (v1.3) y el formato de la DIOT que trae el repositorio son
 copias de una referencia pública guardadas con su huella (el portal del SAT no era alcanzable al construirlo); **tu fiscalista
 debe cotejarlas contra la versión oficial** con la tabla que está al pie de la pantalla, y de nuevo cuando salga la RMF 2027.
+
+**Reportes y paquete del dueño (F11):** corre `make demo-f11` y `DESPACHO_HOY=2027-01-15 make run`. Entra como `dueno_cumbres`
+(tú, Francisco, en el papel del dueño): llegas directo a tu portal, con el paquete de diciembre v2 «Vigente» —cuatro cifras, la
+nota ejecutiva, los pendientes de tu parte y tres documentos en PDF y Excel— y el v1 «Sustituido». Pulsa «Acuso de recibido».
+No verás pólizas, bitácoras ni otra empresa. Como `contador`, abre `/e/MIC180522AB3/2026-12/reportes/` (menú «Reportes»): el
+catálogo completo, cada reporte con su rótulo de IVA; «Ventas y cobros» va del resumen por tercero a sus documentos y a la
+póliza, y al pie trae su contraste contra el mayor; se exporta a Excel y a PDF con RFC, periodo, filtros, versión y fecha.
+Como `aux_cumbres`, «Diseñar un reporte»: eliges fuente, columnas, filtros, agrupación y fórmulas de una lista cerrada (no se
+escribe SQL, máximo 24 columnas), ves la vista previa y guardas el borrador; **lo publica el contador**, y sólo si cuadra con
+el mayor. En `/expediente/` la nota ejecutiva parte de un borrador: el de AG-08 si ese agente está activo, o el del sistema si
+la IA está apagada; **siempre la aprueba el contador**. Para darle acceso a un dueño real, entra como socio a «Empresas» →
+«Acceso del dueño»: creas su usuario con una contraseña inicial que le entregas en persona (todavía no hay cambio de
+contraseña ni avisos por correo).
 
 **Papeles fiscales (F09):** corre `make demo-f09` y `DESPACHO_HOY=2027-01-15 make run`. Entra como `fiscal` y abre
 `/e/MIC180522AB3/2026-12/fiscal/`: los tres papeles del mes (IVA por flujo, retenciones, ISR provisional) con su estado

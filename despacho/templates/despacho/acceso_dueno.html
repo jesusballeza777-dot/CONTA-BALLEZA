@@ -1,0 +1,17 @@
+{% extends "despacho/base.html" %}{% block titulo %}Acceso del dueño{% endblock %}{% block contenido %}
+<div class="kick">§10.5 · B-28 · Paquete del dueño</div><h1>Acceso del dueño · {{ empresa.razon_social }}</h1>
+<p><a href="{% url 'portafolio' %}">← Empresas</a> · <span class="mono">{{ empresa.rfc }}</span></p>
+<div class="box"><b>Qué ve el dueño.</b> Sólo su portal: los paquetes mensuales que el despacho publicó ahí para esta empresa, con sus documentos y el botón para acusar de recibido.
+No ve pólizas, bitácoras, hallazgos ni otra empresa. Es una persona externa, con su propio usuario: quien trabaja en el despacho no puede ser dueño.</div>
+<h2>Personas con acceso</h2>
+<table id="t_accesos"><thead><tr><th>Usuario</th><th>Desde</th><th>Lo dio</th><th></th></tr></thead>
+{% for a in accesos %}<tr><td class="mono">{{ a.usuario.username }}</td><td>{{ a.vigente_desde|date:"d/m/Y" }}</td><td>{{ a.asignada_por }}</td>
+<td><form method="post" class="inline">{% csrf_token %}<input type="hidden" name="usuario" value="{{ a.usuario.username }}"><button name="accion" value="quitar">Retirar acceso</button></form></td></tr>
+{% empty %}<tr><td colspan="4" id="sin_accesos">Nadie tiene acceso de dueño todavía.</td></tr>{% endfor %}</table>
+<h2>Dar acceso</h2>
+<form method="post" id="f_acceso">{% csrf_token %}
+<p><label>Usuario <input type="text" name="usuario" required minlength="3" maxlength="30" pattern="[a-z][a-z0-9_.\-]{2,29}" autocomplete="off"></label>
+<label>Contraseña inicial (sólo si el usuario es nuevo) <input type="password" name="clave" minlength="10" autocomplete="new-password"></label>
+<button name="accion" value="dar" class="p">Dar acceso al portal</button></p>
+<p class="small">La contraseña inicial se la entregas tú en persona: el sistema no envía correos ni mensajes. Queda en la bitácora del despacho quién dio el acceso y cuándo; la contraseña no.</p></form>
+{% endblock %}

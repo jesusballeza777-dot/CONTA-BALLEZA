@@ -45,8 +45,17 @@
 {% for x in p.contenido.concentracion %}<tr><td>{{ x.tercero }}</td><td class="r mono">{{ x.saldo|dinero }}</td><td class="r">{{ x.parte }} %</td></tr>
 {% empty %}<tr><td colspan="3">Sin saldos por cobrar al cierre.</td></tr>{% endfor %}</table>
 
+{% for x in reportes %}<h2 class="reporte_paquete" id="rep_{{ x.r.clave }}">{{ x.r.titulo }} <span class="st {% if x.r.iva == 'Sin IVA' %}ok{% else %}rev{% endif %}">{{ x.r.iva }}</span></h2>
+{% for a in x.r.avisos %}<div class="box warn">{{ a }}</div>{% endfor %}
+{% include "libro/_reporte_tabla.html" with r=x.r cuerpo=x.cuerpo pie=x.pie %}{% endfor %}
+
 <h2>Pendientes del cliente</h2>
 {% if p.contenido.pendientes_del_cliente %}<ul id="pendientes">{% for x in p.contenido.pendientes_del_cliente %}<li>{{ x }}</li>{% endfor %}</ul>{% else %}<p id="pendientes">Sin pendientes del cliente.</p>{% endif %}
+
+{% if documentos %}<h2>Documentos del paquete</h2>
+<table id="t_documentos"><thead><tr><th>Documento</th><th>Versión</th><th>Aprobó</th><th>Formato</th></tr></thead>
+{% for d in documentos %}<tr><td>{{ d.titulo }}</td><td>v{{ p.version }}</td><td>{{ p.aprobado_por|default:"—" }}</td><td>{% for f in d.formatos %}<a class="btn" href="{% url 'libro:paquete_archivo' empresa.rfc ctx.periodo p.id d.clave f %}">{% if f == "pdf" %}PDF{% else %}Excel{% endif %}</a> {% endfor %}</td></tr>{% endfor %}
+<tr><td>Pendientes de su parte</td><td>v{{ p.version }}</td><td>{{ p.aprobado_por|default:"—" }}</td><td>En esta página</td></tr></table>{% endif %}
 
 <h2>Cómo comprobar este paquete</h2>
 <table id="t_manifiesto"><thead><tr><th>Documento</th><th>Versión</th><th>Aprobó</th><th>Formato</th><th>Huella</th></tr></thead>

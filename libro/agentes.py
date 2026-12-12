@@ -972,6 +972,21 @@ def anotar_clasificacion(documento_id, renglon, cuenta):
     return coincide
 
 
+@transaccion_empresa
+def anotar_nota(propuesta_id, editada, paquete_version):
+    """F11.5 · El contador aprobó el paquete con una nota que partió del borrador de AG-08: esa aprobación es la decisión
+    humana de la propuesta. No hace nada si ya estaba decidida."""
+    p = PropuestaIA.objects.select_for_update().filter(pk=propuesta_id, agente="AG-08", decision__isnull=True).first()
+    if p is None:
+        return None
+    ctx = actual()
+    motivo = f"Nota ejecutiva del paquete v{paquete_version}" + (", con cambios del contador." if editada else ", tal como se propuso.")
+    PropuestaIA.objects.filter(pk=p.pk).update(decision="aceptada", decision_motivo=motivo, decidida_por=ctx.nombre_usuario,
+                                               decidida_en=timezone.now())
+    registrar("IA_DECISION", {"propuesta": p.id, "agente": "AG-08", "clave": p.clave, "decision": "aceptada", "motivo": motivo})
+    return p
+
+
 # ══════════════════════════════════════════════════════════════════════════════ AG-07 · Búsqueda en español (M08)
 def _ejecutar_filtros(f):
     """Ejecuta los filtros ya validados. Devuelve (citas, total, descripción de los filtros)."""
@@ -1159,4 +1174,4 @@ def tablero():
 
 __all__ = ["AGENTES", "ErrorAgente", "Descartada", "Caso", "correr", "analizar", "preguntar", "decidir", "evaluar", "activar", "suspender",
            "reanudar", "observaciones", "sugerencia", "propuestas", "vigentes", "tablero", "modo_de", "activo", "parece_instruccion",
-           "anotar_clasificacion", "existe", "verificar_comentario", "verificar_cuenta", "verificar_filtros", "cifras_del_texto"]
+           "anotar_clasificacion", "anotar_nota", "existe", "verificar_comentario", "verificar_cuenta", "verificar_filtros", "cifras_del_texto"]

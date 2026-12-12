@@ -1670,6 +1670,7 @@ class Paquete(models.Model):
     estado = models.TextField(default="borrador")
     audiencia = models.TextField()
     nota_ejecutiva = models.TextField(default="")
+    nota_origen = models.JSONField(default=dict)      # F11.5 · quién redactó el texto que el contador aprobó (contador o borrador de AG-08)
     contenido = models.JSONField()
     manifiesto = models.JSONField()
     hash = models.CharField(max_length=64)
@@ -1919,3 +1920,25 @@ class AcuseEnvio(models.Model):
         managed = False
         db_table = "acuse_envio"
         ordering = ["id"]
+
+
+class PlantillaReporte(models.Model):
+    """F11 · M12 · Definición declarativa de un reporte a medida, con versión: borrador → publicada → sustituida | retirada."""
+    clave = models.TextField()
+    nombre = models.TextField()
+    version = models.IntegerField()
+    estado = models.TextField(default="borrador")
+    definicion = models.JSONField()
+    hash = models.CharField(max_length=64)
+    contraste = models.JSONField(default=list)
+    motivo = models.TextField(default="")
+    creada_por = models.TextField()
+    creada_rol = models.TextField()
+    creada_en = models.DateTimeField()
+    publicada_por = models.TextField(null=True)
+    publicada_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "plantilla_reporte"
+        ordering = ["clave", "-version"]

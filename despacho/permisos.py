@@ -92,11 +92,17 @@ PERMISOS = {
     "generar_envio": {"contador", "fiscalista"},
     "clasificar_tercero_diot": {"contador", "fiscalista"},
     "descargar_envio": {"contador", "fiscalista", "socio"},
+    # F11 · M12 reportes: todos los del despacho consultan y exportan; la plantilla la diseña el auxiliar o el contador y la
+    # publica el contador (A23). El dueño (rol aparte, fuera de TODOS) sólo ve los paquetes publicados de su empresa.
+    "disenar_reporte": {"auxiliar", "contador"},
+    "publicar_reporte": {"contador"},
+    "ver_paquete_publicado": {"dueno", "contador", "socio"},
+    "acusar_recibo": {"dueno"},
 }
 
 # Quién puede entrar según el estado de la empresa.
 ENTRADA = {
-    "activa": TODOS,
+    "activa": TODOS | {"dueno"},
     "por_confirmar": {"contador", "socio"},
     "borrador": {"socio"},
     "suspendida": {"socio"},
@@ -109,7 +115,7 @@ def rol_vigente(usuario, empresa, fecha=None):
         return None
     fecha = fecha or timezone.localdate()
     roles = [a.rol for a in Asignacion.objects.filter(usuario=usuario, empresa=empresa) if a.vigente(fecha)]
-    for r in ("contador", "socio", "fiscalista", "auxiliar"):
+    for r in ("contador", "socio", "fiscalista", "auxiliar", "dueno"):
         if r in roles:
             return r
     return None

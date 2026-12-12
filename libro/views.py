@@ -35,9 +35,15 @@ def _base(request, **extra):
     return d
 
 
-@requiere("ver")
 def inicio_empresa(request, rfc):
-    return redirect("libro:inicio", rfc=request.contexto.rfc, periodo=_periodo_actual())
+    """La puerta de la empresa: quien trabaja en el despacho va al inicio del periodo; el dueño (F11), a su portal."""
+    ctx = request.contexto
+    if ctx.rol == "dueno":
+        return redirect("libro:dueno", rfc=ctx.rfc, periodo=_periodo_actual())
+    if not puede(ctx.rol, "ver"):
+        registrar("PERMISO_DENEGADO", {"permiso": "ver", "ruta": request.path})
+        return render(request, "despacho/sin_permiso.html", {"permiso": "ver"}, status=403)
+    return redirect("libro:inicio", rfc=ctx.rfc, periodo=_periodo_actual())
 
 
 @requiere("ver")

@@ -86,7 +86,7 @@ class PaqueteDelDueno(Base):
             self.assertEqual((a.estado, a.aprobado_por, a.publicado_en), ("aprobado", "contador", None))
             self.assertEqual(expediente.aprobar(p.id, p2.hash).aprobado_en, a.aprobado_en)
             self.assertExp("EXP-4", expediente.preparar, PER, "Dueño", "Otra nota")       # aprobado: se entrega tal cual
-            self.assertEqual([ok for _, ok in expediente.verificar(a)], [True, True, True, True])
+            self.assertEqual([ok for _, ok in expediente.verificar(a)], [True] * 5)       # F11 añade la comprobación de los reportes
         with self.con("fiscalista"):
             self.assertExp("EXP-PERMISO", expediente.entregar, p.id, "Ing. Dueño de MIC", "correo")
         with self.con("auxiliar"):
@@ -122,7 +122,7 @@ class PaqueteDelDueno(Base):
         with self.assertRaises(DatabaseError), transaction.atomic():                     # el acuse se anota una vez
             sql_dueno(self.b, "UPDATE @.entrega SET acuse = 'otro' WHERE id = %s", [en])
         with self.con():
-            self.assertEqual([ok for _, ok in expediente.verificar(Paquete.objects.get(pk=p.pk))], [True] * 4)
+            self.assertEqual([ok for _, ok in expediente.verificar(Paquete.objects.get(pk=p.pk))], [True] * 5)
             with mock.patch.object(expediente, "_h", lambda x: "0" * 64):                 # RQ-38: una huella distinta se nota
                 self.assertEqual([ok for _, ok in expediente.verificar(Paquete.objects.get(pk=p.pk))][0], False)
 
@@ -165,7 +165,7 @@ class PaqueteDelDueno(Base):
             self.assertEqual((en.aviso_por, expediente.avisos_pendientes(PER)), ("contador", []))
             self.assertEqual(Bitacora.objects.get(evento="PAQUETE_SUSTITUIDO").detalle["recibieron"], ["Ing. Dueño de MIC"])
             self.assertEqual([(x.version, x.estado) for x in expediente.paquetes(PER)], [(2, "publicado"), (1, "sustituido")])
-            self.assertEqual([ok for _, ok in expediente.verificar(p1)], [True] * 4)      # el v1 sigue siendo comprobable
+            self.assertEqual([ok for _, ok in expediente.verificar(p1)], [True] * 5)      # el v1 sigue siendo comprobable
 
     def test_entregar_la_version_nueva_al_mismo_destinatario_es_su_aviso(self):
         p1 = paquete_publicado(self)

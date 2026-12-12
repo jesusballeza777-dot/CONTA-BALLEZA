@@ -267,7 +267,7 @@ class Command(F06):
         with self.con(self.mic, DIC):
             recibidas = [bool(x.recibida_en) for x in Entrega.objects.order_by("id")]
         self.ok("registrado: recibido" in plano(r) and recibidas == [True, False], "El dueño acusa recibo: «Recibido»; el banco sigue «publicado, sin acuse»")
-        self.ok(verif == [True] * 4, "RQ-38 · Las huellas comprueban que el paquete es el aprobado, sus estados la emisión congelada y su balanza la del cierre")
+        self.ok(verif == [True] * 5, "RQ-38 · Las huellas comprueban que el paquete es el aprobado, sus estados la emisión congelada y su balanza la del cierre")
         r = con.get(f"{M}/expediente/paquete/{p1.id}/")
         self.ok("Paquete del dueño" in plano(r) and "Talleres Escobedo" in plano(r) and "Lista de cierre" not in plano(r) and "Hallazgo" not in plano(r),
                 "Lo que viaja: cifras, estados, nota, concentración y pendientes del cliente. La auditoría interna no viaja")

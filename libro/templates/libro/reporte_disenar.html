@@ -1,0 +1,42 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Diseñar reporte{% endblock %}{% block m_rep %}on{% endblock %}{% block contenido %}
+<div class="kick">M12 · Generador de reportes · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>Diseñar un reporte {% if plantilla %}<span class="st {% if plantilla.estado == 'publicada' %}ok{% else %}rev{% endif %}" id="estado_plantilla">{{ plantilla.clave }} · v{{ plantilla.version }} · {{ plantilla.nombre_estado }}</span>{% endif %}</h1>
+<p class="small">Elige una fuente, hasta {{ max_columnas }} columnas (contando las fórmulas), filtros y, si quieres, una agrupación. No se escribe SQL: los campos salen de una lista cerrada y los valores de un filtro se comparan como datos. La vista previa corre sobre {{ periodo_nombre }} y trae su contraste contra el mayor. <a href="{% url 'libro:reportes' empresa.rfc ctx.periodo %}">← Reportes</a></p>
+{% if puede_disenar %}
+<form method="post" id="f_disenar">{% csrf_token %}
+<p><label>Nombre <input type="text" name="nombre" value="{{ nombre }}" size="40" maxlength="80" placeholder="Cobranza por cliente"></label>
+<label>Clave <input type="text" name="clave" value="{{ clave }}" size="24" maxlength="40" class="mono" placeholder="cobranza_cliente"{% if plantilla %} readonly{% endif %}></label></p>
+<h2>Fuente y columnas</h2>
+{% for f in fuentes %}<details class="panel fuente" {% if f.elegida %}open{% endif %}><summary><label><input type="radio" name="fuente" value="{{ f.clave }}"{% if f.elegida %} checked{% endif %}> <b>{{ f.clave }}</b> · {{ f.titulo }}</label></summary>
+<table class="small"><thead><tr><th>Campo</th><th>Clave</th><th>Es</th><th>Columna</th><th>Agrupar por</th></tr></thead>
+{% for c in f.campos %}<tr><td>{{ c.titulo }}</td><td class="mono">{{ c.clave }}</td><td>{% if c.medida %}cifra (se suma){% else %}dato{% endif %}</td>
+<td><input type="checkbox" name="columnas" value="{{ c.clave }}" data-fuente="{{ f.clave }}"{% if c.columna %} checked{% endif %}{% if not f.elegida %} disabled{% endif %} aria-label="Columna {{ c.titulo }}"></td>
+<td>{% if not c.medida %}<input type="checkbox" name="agrupar" value="{{ c.clave }}" data-fuente="{{ f.clave }}"{% if c.agrupa %} checked{% endif %}{% if not f.elegida %} disabled{% endif %} aria-label="Agrupar por {{ c.titulo }}">{% endif %}</td></tr>{% endfor %}</table></details>{% endfor %}
+<h2>Filtros</h2>
+<datalist id="campos_fuente">{% for f in fuentes %}{% for c in f.campos %}<option value="{{ c.clave }}">{{ f.clave }} · {{ c.titulo }}</option>{% endfor %}{% endfor %}</datalist>
+<table class="cap" style="max-width:780px">{% for i, f in filtros %}<tr><td><input type="text" name="f{{ i }}_campo" value="{{ f.0 }}" class="cta" list="campos_fuente" placeholder="campo" aria-label="Campo del filtro {{ i }}"></td>
+<td><select name="f{{ i }}_op" aria-label="Operador {{ i }}">{% for k, n in operadores.items %}<option value="{{ k }}"{% if f.1 == k %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></td>
+<td><input type="text" name="f{{ i }}_valor" value="{{ f.2 }}" maxlength="120" placeholder="valor" aria-label="Valor del filtro {{ i }}"></td></tr>{% endfor %}</table>
+<h2>Fórmulas</h2>
+<table class="cap" style="max-width:900px">{% for i, x in formulas %}<tr><td><input type="text" name="x{{ i }}_titulo" value="{{ x.titulo }}" maxlength="60" placeholder="Título de la fórmula" aria-label="Título {{ i }}"></td>
+<td><input type="text" name="x{{ i }}_a" value="{% if x.a|slice:':1' == '#' %}{{ x.a|slice:'1:' }}{% else %}{{ x.a }}{% endif %}" class="cta" list="campos_fuente" placeholder="cifra o número" aria-label="Primer término {{ i }}"></td>
+<td><select name="x{{ i }}_op" aria-label="Operación {{ i }}">{% for k, n in operaciones.items %}<option value="{{ k }}"{% if x.op == k %} selected{% endif %}>{{ k }} ({{ n }})</option>{% endfor %}</select></td>
+<td><input type="text" name="x{{ i }}_b" value="{% if x.b|slice:':1' == '#' %}{{ x.b|slice:'1:' }}{% else %}{{ x.b }}{% endif %}" class="cta" list="campos_fuente" placeholder="cifra o número" aria-label="Segundo término {{ i }}"></td></tr>{% endfor %}</table>
+<p class="small">Una fórmula opera cifras que están entre las columnas (o una fórmula anterior: f1, f2…). Si el denominador es cero, se muestra «n/a».</p>
+<p><label>Ordenar por <input type="text" name="orden_campo" value="{{ orden.0 }}" class="mono" size="18" list="campos_fuente" placeholder="columna"></label> <select name="orden_sentido" aria-label="Sentido"><option value="asc">ascendente</option><option value="desc"{% if orden.1 == "desc" %} selected{% endif %}>descendente</option></select></p>
+<p><button name="accion" value="vista" class="p" id="vista_previa">Vista previa</button> <button name="accion" value="guardar" id="guardar_borrador">Guardar como borrador</button></p>
+</form>
+<script>document.querySelectorAll('#f_disenar input[name=fuente]').forEach(function(r){r.addEventListener('change',function(){document.querySelectorAll('#f_disenar input[data-fuente]').forEach(function(c){c.disabled=c.dataset.fuente!==r.value;if(c.disabled)c.checked=false;});});});</script>
+{% endif %}
+
+{% if vista %}<h2 id="vista">Vista previa · {{ vista.r.filas|length }} renglón{{ vista.r.filas|length|pluralize:"es" }}{% if vista.recortada %} (se muestran 200){% endif %}</h2>
+<p class="small">Filtros: {% for f in vista.r.filtros %}{{ f }}{% if not forloop.last %}; {% endif %}{% empty %}sin filtros{% endfor %} · {{ vista.r.version }}</p>
+{% include "libro/_reporte_tabla.html" with r=vista.r cuerpo=vista.cuerpo pie=vista.pie %}
+{% if vista.r.notas %}<ul class="small">{% for n in vista.r.notas %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}{% endif %}
+
+{% if plantilla and plantilla.estado == "borrador" %}<div class="box" id="publicar"><b>Publicar «{{ plantilla.clave }}» v{{ plantilla.version }}.</b> Sólo se publica si su fuente cuadra con el mayor en {{ periodo_nombre }}; la versión publicada anterior queda sustituida.
+{% if puede_publicar %}<form method="post" action="{% url 'libro:reportes_plantilla_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="plantilla" value="{{ plantilla.id }}"><input type="hidden" name="huella_vista" value="{{ plantilla.hash }}">
+<input type="text" name="motivo" size="44" placeholder="Motivo (si sustituye a una versión publicada)" aria-label="Motivo"> <button name="accion" value="publicar" class="p">Publicar</button> <button name="accion" value="retirar">Retirar borrador</button>
+<span class="small">Huella de lo que estás viendo: <span class="mono">{{ plantilla.hash|slice:":16" }}…</span></span></form>{% else %}<p class="small">La publica el contador.</p>{% endif %}</div>{% endif %}
+{% if definicion_json %}<details class="panel"><summary>Definición de la plantilla</summary><pre class="mono small" id="definicion">{{ definicion_json }}</pre></details>{% endif %}
+{% endblock %}

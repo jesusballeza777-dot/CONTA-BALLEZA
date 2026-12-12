@@ -3,7 +3,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-ROLES = [("auxiliar", "Auxiliar"), ("contador", "Contador"), ("fiscalista", "Fiscalista"), ("socio", "Socio")]
+ROLES = [("auxiliar", "Auxiliar"), ("contador", "Contador"), ("fiscalista", "Fiscalista"), ("socio", "Socio"),
+         ("dueno", "Dueño")]          # F11 · el dueño de la empresa: sólo ve los paquetes publicados de su empresa (§12)
 ESTADOS_EMPRESA = [("borrador", "Borrador"), ("por_confirmar", "Por confirmar"), ("activa", "Activa"), ("suspendida", "Suspendida")]
 
 
