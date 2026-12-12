@@ -95,6 +95,8 @@ PRIVILEGIOS = {
     "asignacion_dimension_parte": "SELECT, INSERT",
     "responsable_dimension": "SELECT, INSERT",
     "medicion_recorrido": "SELECT, INSERT, UPDATE",    # UPDATE sólo mientras está en curso
+    # F06 · emisión congelada de estados financieros
+    "emision_estado": "SELECT, INSERT, UPDATE",        # UPDATE sólo marca «sustituido»
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).

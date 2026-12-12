@@ -328,9 +328,9 @@ class Pantallas(Nucleo, TestCase):
     def test_menu_activo_y_fases_pendientes_apagadas(self):
         r = self.aux.get(f"{A}/")
         for enlace in ("facturas/", "bandeja/", "polizas/", "terceros/?rol=cliente", "terceros/?rol=proveedor", "cuentas/", "auxiliares/",
-                       "balanza/", "bancos/"):
+                       "balanza/", "bancos/", "estados/"):
             self.assertContains(r, f'href="{A}/{enlace}"')
-        for apagado in ("Reportes · Cierre",):
+        for apagado in ("Cierre",):
             self.assertRegex(r.content.decode(), rf'<span class="off"[^>]*>{apagado}</span>')
 
 

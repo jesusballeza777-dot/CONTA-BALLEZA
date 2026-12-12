@@ -1380,3 +1380,28 @@ class MedicionRecorrido(models.Model):
         managed = False
         db_table = "medicion_recorrido"
         ordering = ["-id"]
+
+
+# ════════════════════════════════════════════════════════════════════ F06 · Estados financieros (M10)
+class EmisionEstado(models.Model):
+    """A50 · Emisión congelada: los estados que el contador aprobó, con su huella, su mapa y su aprobador."""
+    periodo = models.TextField()
+    version = models.IntegerField()
+    presentacion = models.TextField()
+    mapa_version = models.ForeignKey(MapaVersion, on_delete=models.DO_NOTHING, db_column="mapa_version", related_name="+")
+    hash = models.CharField(max_length=64)
+    huella_libro = models.CharField(max_length=64)
+    contenido = models.JSONField()
+    diferencias = models.JSONField(default=list)
+    motivo = models.TextField(default="")
+    nota = models.TextField(default="")
+    estado = models.TextField(default="emitido")
+    sustituye = models.ForeignKey("self", null=True, on_delete=models.DO_NOTHING, related_name="sustituida_por")
+    aprobado_por = models.TextField()
+    emitido_en = models.DateTimeField()
+    sustituido_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "emision_estado"
+        ordering = ["periodo", "-version"]

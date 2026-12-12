@@ -22,8 +22,8 @@ notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. S
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx` y `make demo-f05` (o `python manage.py test despacho libro`,
-   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx` y `python manage.py demo_f05`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05` y `make demo-f06` (o `python manage.py test despacho libro`,
+   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx`, `python manage.py demo_f05` y `python manage.py demo_f06`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
 Usuarios de la demostración (contraseña `demo1234`): `francisco` (socio), `contador` (ambas empresas),
@@ -102,6 +102,16 @@ cuenta de control. En `/sucursales/` están los resultados por sucursal, «Por a
 de reparto con su vigencia. **Falta una medición tuya:** en `/balanza/` abre «De la cifra al soporte», pulsa «Medir recorrido desde
 esta balanza», abre una cifra y sigue hasta su XML o su renglón bancario; la balanza te dice cuántos clics y segundos te tomó contra la
 meta de 4 clics y 60 s.
+
+**Estados financieros (F06):** corre `make demo-f06` y `DESPACHO_HOY=2027-02-05 make run`. La demo deja cuatro empresas. En
+http://127.0.0.1:8000/e/SNO2001019X1/2026-12/estados/ (contador) Servicios Norte muestra MX-01 como «Emitido v2»: resultado
+15,589.66, activo 51,800.00 = pasivo 6,210.34 + capital 45,589.66 y flujo de operación 8,584.00 por los dos métodos; abre un renglón
+para ver sus cuentas y, en «Emisiones», la v1 congelada con su tabla de diferencias. En `/e/MIC180522AB3/2026-12/estados/` está
+Diciembre V4 (60,042.00 = Δ efectivo). En `/e/TEC2103087Q2/2027-01/estados/` P3 queda en **borrador** para que lo apruebes tú con
+«Aprobar y emitir v1»; ahí puedes cambiar a la «Nueva NIF B-3 (2028)», que en 2027 ya se puede adoptar. En
+`/e/RCN1905153K7/2027-01/estados/` P2 está emitido con (15,000.00) después de registrar el costo. Sólo el contador emite; lo emitido
+no se edita: si el libro o el mapa de rubros cambian, el visor lo avisa y pide la versión siguiente con su motivo. **Te toca a ti**
+revisar la presentación y las notas, y validar el mapa de la nueva NIF B-3, que es preliminar.
 
 **Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
 `DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los

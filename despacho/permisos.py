@@ -57,6 +57,8 @@ PERMISOS = {
     "aprobar_reparto": {"contador"},
     "asignar_sucursal": {"auxiliar", "contador"},
     "nombrar_responsable": {"contador"},
+    # F06 · M10: todos consultan los estados; aprobar y emitir es del contador.
+    "emitir_estados": {"contador"},
 }
 
 # Quién puede entrar según el estado de la empresa.

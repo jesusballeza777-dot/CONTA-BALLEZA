@@ -45,7 +45,9 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           "tipo_cambio", "valuacion",
           # F05 · filtros guardados, dimensión sucursal, reparto, «Por asignar» y medición del recorrido
           "filtro_guardado", "dimension", "documento_sucursal", "regla_reparto", "regla_reparto_parte", "asignacion_dimension",
-          "asignacion_dimension_parte", "responsable_dimension", "medicion_recorrido"]
+          "asignacion_dimension_parte", "responsable_dimension", "medicion_recorrido",
+          # F06 · emisiones de estados financieros
+          "emision_estado"]
 
 
 class RespaldoInvalido(Exception):

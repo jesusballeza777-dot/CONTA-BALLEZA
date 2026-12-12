@@ -13,8 +13,9 @@
 | F04FX · Dólares | ✅ Terminada (11/12/2026) | `make test`: 379 pruebas en verde (348 anteriores + 31 nuevas) · `make demo-f04fx`: 35 de 35 comprobaciones · `make demo-f04`: 45 de 45 · `make demo-f03a`: 55 de 55 · `make demo-f03`: 39 de 39 · `make demo-f02`: 51 de 51 · `make demo-f01v`: 45 de 45 · `make demo-f01`: 42 de 42 · `make demo-f00`: 33 de 33 |
 | Auditoría F03–F04FX | ✅ Aprobada con correcciones (11/12/2026) | `make test`: 407 pruebas en verde (379 anteriores + 28 de regresión de la auditoría) · las ocho demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 |
 | F05 · Consultas, auxiliares y sucursales | ✅ Terminada (12/12/2026) · **medición con una persona pendiente** | `make test`: 428 pruebas en verde (407 anteriores + 21 nuevas) · `make demo-f05`: 57 de 57 comprobaciones · las ocho demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · La meta «≤ 4 clics y 60 s» la mide Francisco con el instrumento de la balanza |
-| F06 · Estados financieros | ⏳ Siguiente | — |
-| F06A … F12 | Pendientes | — |
+| F06 · Estados financieros | ✅ Terminada (12/12/2026) | `make test`: 445 pruebas en verde (428 anteriores + 17 nuevas) · `make demo-f06`: 54 de 54 comprobaciones · las nueve demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 |
+| F06A · Activos fijos | ⏳ Siguiente | — |
+| F07 … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -867,3 +868,94 @@ medición fuera de meta · pantalla de sucursales.
 - `libro/escenario_p2.py` deja P2 con y sin costo (`hasta="enero"` / `costo(k)`): sirve para «margen provisional».
 - `dolares.flujo_de_efectivo(desde, hasta)` da el flujo directo por contrapartida con el efecto cambiario aparte.
 - `consultas.auxiliar` y la ruta `…/auxiliares/?cuenta=…&al=…` son el detalle al que debe abrir cada renglón de un estado.
+
+## F06 · Qué quedó construido
+- **F06.1 · Mapa de rubros versionado con doble presentación NIF B-3 (DEC-36)** — los estados leen `catalogo.mapa_vigente()` y
+  `rubros_efectivos()` (F01): cada cuenta lleva su rubro en la presentación vigente («B3») y en la nueva («B3_2028»). Una cuenta con
+  saldo o movimientos **sin rubro** en la presentación elegida —o con un rubro de otro estado financiero— se muestra en el renglón
+  «Sin rubro (pendiente de mapeo)» para que los totales sigan cuadrando, y **bloquea la emisión** (`EST-RUBRO`). Un mapa en borrador se
+  puede mirar, pero no emitir (`EST-MAPA`). Desde qué ejercicio se puede adoptar la nueva B-3 y desde cuál obliga son **parámetros con
+  fuente y vigencia** (`nif_b3_2028.anticipable_desde` = 2027, `nif_b3_2028.obligatoria_desde` = 2028; migración `0012_estados.sql`):
+  2026 sólo la vigente, 2027 cualquiera de las dos, 2028 sólo la nueva (`EST-PRES`).
+- **F06.2 · Resultados y situación financiera** — `libro/estados.py::calcular(periodo, presentacion)`. Nada se guarda: cada vez se
+  reconstruyen desde las líneas publicadas. Resultados con mes, acumulado del ejercicio y comparativo (mismo mes del ejercicio
+  anterior; «sin datos» si no hay pólizas, nunca cero), con subtotales «Utilidad bruta» y «Utilidad de operación». Situación financiera
+  por sección (activo, pasivo, capital) y rubro, con comparativo al cierre del ejercicio anterior; el capital muestra «Resultado del
+  ejercicio» y, si hay ejercicios sin póliza de cierre, «Resultados de ejercicios anteriores por cerrar». Cada renglón abre sus cuentas
+  y cada cuenta su auxiliar.
+- **F06.3 · Flujo de efectivo directo e indirecto (RQ-34)** — la **clase de flujo de cada póliza** sale de las cuentas de su
+  contrapartida (operación, inversión, financiamiento); una póliza que sólo mueve cuentas de efectivo es **interna** y se elimina (se
+  lista aparte); la valuación del efectivo en moneda extranjera es el **efecto cambiario**, en renglón aparte. El concepto del directo lo
+  da la contrapartida principal (cobros a clientes, pagos a proveedores, préstamos recibidos, adquisición de equipo…). El indirecto parte
+  del resultado y ajusta por la variación de cada rubro de balance. Dos comprobaciones independientes: directo = indirecto por
+  actividad, y flujo = variación del rubro de efectivo **según el mapa**; si no coinciden no se emite (`EST-FLUJO`, «revisa las clases»).
+- **F06.4 · Cambios en el capital y notas** — columnas por rubro de capital más «Resultados por cerrar»; renglones de saldo inicial,
+  movimientos, resultado del periodo, traspaso por cierre y saldo final, que debe ser el capital de la situación financiera. Notas que
+  salen del propio libro (bases y versión del mapa, efectivo con sus unidades en dólares, efecto cambiario, saldos contrarios a su
+  naturaleza, cuentas pendientes de mapeo). **«Costo pendiente · margen provisional»**: con inventario y ventas pero sin costo de ventas
+  registrado en el mes, los resultados llevan la marca y no se emiten (`EST-COSTO`); el sistema no inventa el costo.
+- **F06.5 · Emisión congelada** — tabla `emision_estado` (periodo, versión, presentación, versión del mapa, huella del contenido, huella
+  del libro, contenido, diferencias, motivo, nota, aprobador). `estados.emitir(periodo, huella_vista, presentacion, motivo, nota)`: sólo
+  el contador (`EST-1`), sólo si no hay bloqueos, y sólo si la huella es la de lo que vio (`EST-HUELLA`). Repetir con los mismos estados
+  **no crea otra versión**. Si el libro o el mapa cambian, el visor dice «Borrador · difiere de lo emitido vN» y por qué; la vN+1 exige
+  motivo (`EST-MOTIVO`), deja la anterior «Sustituida» y guarda la **tabla de diferencias** renglón por renglón. La base impide editar,
+  revivir, borrar o vaciar una emisión y saltarse una versión, incluso al dueño.
+- **Visor (B-25)** — `/e/<RFC>/<AAAA-MM>/estados/` (`libro/views_estados.py`, plantilla `estados.html`): marca «Borrador» o «Emitido vN»,
+  cuadres, los cinco estados, clase de flujo por póliza, «Ver mapa de rubros», selector de presentación, «Aprobar y emitir vN» (sólo el
+  contador), lista de emisiones y la copia congelada de cada una en `/estados/emision/<id>/`. Menú «Estados».
+- **Escenario** — `libro/escenario_mx01.py` recorre MX-01 por el camino real (lo usa `make demo-f06`).
+
+## F06 · Cifras de aceptación obtenidas
+| Caso | Cifra | Obtenido |
+|---|---|---|
+| MX-01 | Resultado: ventas 20,689.66 − gastos de operación 5,000.00 − comisiones 100.00 | 15,589.66 |
+| MX-01 | Efectivo · Clientes · IVA por acreditar → activo | 38,584.00 · 12,400.00 · 816.00 → 51,800.00 |
+| MX-01 | Proveedores · IVA trasladado → pasivo; capital | 2,900.00 · 3,310.34 → 6,210.34; 45,589.66 |
+| MX-01 | Flujo directo: cobros 11,600.00, pagos (2,900.00), comisiones (116.00) | operación 8,584.00 |
+| MX-01 | Flujo indirecto: 15,589.66 − 12,400.00 − 816.00 + 2,900.00 + 3,310.34 | 8,584.00 = Δ efectivo (30,000.00 → 38,584.00) |
+| MX-01 | Traspaso de 1,000.00 a caja chica | no aparece en el flujo; listado como interno (D-04) |
+| MX-01 | Comisiones al RIF (mapa v2) | gastos (5,000.00), RIF (100.00); resultado 15,589.66 y activo 51,800.00 sin cambio |
+| DIC-V4 | Operación + financiamiento = Δ efectivo | 10,042.00 + 50,000.00 = 60,042.00 (12,312.00 → 72,354.00) |
+| DIC-V4 | Activo = pasivo + capital | 95,530.00 = 64,180.00 + 31,350.00 |
+| DIC-V4 | Resultado de diciembre · acumulado | 11,650.00 · 11,350.00 |
+| P3 | Operación · inversión · efecto cambiario | 115,050.40 · (20,000.00) · 4,103.20 (Δ efectivo 99,153.60) |
+| P2 | Resultado con costo pendiente (no se emite) | 3,000.00 «margen provisional» |
+| P2 | Con AJ-01: costo (18,000.00), utilidad bruta 5,000.00 | (15,000.00), emitido v1 |
+
+Directo = indirecto por actividad y los cinco cuadres en verde en los cuatro casos.
+
+## F06 · Pruebas nuevas (17, en `libro/tests/test_estados.py`)
+- **MX-01 (13):** resultados al centavo con su detalle por cuenta y comparativo «sin datos»; situación financiera que cuadra; flujo por
+  ambos métodos y traspaso a caja eliminado; cambios en el capital y notas; póliza de cierre que traspasa el resultado sin cambiar el del
+  periodo (y enero sin cierre: «por cerrar»); cambiar el rubro mueve el renglón y no el total (mapa v2 en borrador bloquea; aprobado,
+  emite); cuenta sin rubro o con rubro de otro estado bloquea; flujo ≠ Δ efectivo bloquea; periodo sin terminar y empresa sin datos;
+  doble presentación por parámetros; emisión congelada, idempotente, `EST-1`, `EST-HUELLA`, `EST-MOTIVO` y v2 con sus diez diferencias;
+  barreras de la base; aislamiento por empresa; visor completo (borrador → v1 → difiere → v2, copia congelada, auxiliar sin botón).
+- **DIC-V4 (1):** todas las cifras, internos eliminados, emisión v1 invisible para la otra empresa.
+- **P3 (1):** flujo con efecto cambiario aparte, depreciación en el indirecto, póliza mixta (equipo + IVA), comparativo al 31/12/2026 y
+  adopción anticipada: emisión con la nueva B-3 en 2027.
+- **P2 (1):** costo pendiente bloquea (servicio y pantalla) y, tras AJ-01, se emite con (15,000.00).
+- En `test_pantallas.py` el menú ahora exige el enlace «Estados» y deja apagado sólo «Cierre» (F07).
+
+## F06 · Lo que quedó fuera y por qué
+- **Clase de flujo guardada en la póliza**: no se añadió una columna; la clase se deriva de las cuentas de la contrapartida y se muestra
+  póliza por póliza para revisarla. Guardarla exigiría cambiar `contabilizar()` y las pólizas ya publicadas son inmutables. Si el contador
+  necesita reclasificar una póliza concreta, hoy se corrige la clase de flujo de la cuenta; una excepción por póliza queda anotada para F07.
+- **Emitir exige que el mes haya terminado, no que el periodo esté cerrado**: el cierre con sus cuatro semáforos es F07. Por eso el visor
+  avisa cuando el libro cambia después de emitir y obliga a una v2 con motivo; F07 debe ligar la emisión al cierre y a la reapertura.
+- **Estado «Aprobado» separado de «Emitido»**: la aprobación del contador y la congelación ocurren en el mismo acto («Aprobar y emitir
+  vN», como el prototipo B-25). No hay un aprobado sin emitir.
+- **Salidas formales (PDF, Excel) y paquete para el cliente**: F11. El visor y la copia congelada son HTML.
+- **ISR, PTU e impuestos a la utilidad**: el resultado es «antes de impuestos a la utilidad»; el cálculo fiscal es F09.
+- **Depreciación automática y cédula de activos**: F06A. Aquí la depreciación sólo aparece si hay pólizas (P3 la trae).
+- **Notas redactadas**: las notas salen de los datos; la redacción final es del contador, que puede añadir su nota al aprobar (se guarda
+  con la emisión, fuera de la huella). «El contador revisa presentación y notas» sigue siendo una tarea humana.
+- **Mapa de la nueva NIF B-3**: es el de la plantilla (prefijo `N_`), preliminar. Lo valida el contador contra la norma definitiva.
+- **Comparativo con periodos emitidos**: el comparativo se recalcula del libro, no de la emisión del año anterior.
+- **Estados por sucursal**: el reporte por sucursal es el de F05 (`/sucursales/`); los estados son de la empresa.
+
+## Notas para F06A
+- `estados.calcular()` ya trata el rubro `PROPIEDADES_Y_EQUIPO`: las cuentas de clase «inversión» dan la adquisición y las de clase
+  «operación» (depreciación acumulada) el ajuste «Depreciación y amortización» del flujo indirecto. P3 lo ejercita con 20,000.00 y 416.67.
+- Una póliza de depreciación no mueve efectivo: no debe cambiar el flujo directo. Sirve como prueba de regresión.
+- La emisión compara huellas del libro: depreciar un mes ya emitido hará que el visor pida la v2 con motivo.

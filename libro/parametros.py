@@ -27,7 +27,10 @@ NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (P
            "valuacion.con_reversion": "La valuación cambiaria de cierre se revierte el día 1 del mes siguiente (1 = sí; 0 = no, DEC-37)",
            # F05 · meta del recorrido de la cifra al soporte (se mide con una persona real)
            "recorrido.meta_clics": "Clics como máximo para llegar de una cifra a su XML o renglón bancario",
-           "recorrido.meta_segundos": "Segundos como máximo para llegar de una cifra a su XML o renglón bancario"}
+           "recorrido.meta_segundos": "Segundos como máximo para llegar de una cifra a su XML o renglón bancario",
+           # F06 · doble presentación NIF B-3 (DEC-36)
+           "nif_b3_2028.anticipable_desde": "Ejercicio desde el que puede adoptarse anticipadamente la nueva NIF B-3",
+           "nif_b3_2028.obligatoria_desde": "Ejercicio desde el que la nueva NIF B-3 es obligatoria"}
 
 
 def vigente(clave, fecha):

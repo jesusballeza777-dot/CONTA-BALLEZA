@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import (views, views_bancos as b, views_cartera as c, views_consultas as q, views_documentos as d, views_dolares as fx,
-               views_nucleo as n, views_sucursales as s)
+               views_estados as ef, views_nucleo as n, views_sucursales as s)
 
 app_name = "libro"
 urlpatterns = [
@@ -96,4 +96,8 @@ urlpatterns = [
     path("<str:periodo>/sucursales/", s.inicio, name="sucursales"),
     path("<str:periodo>/sucursales/accion/", s.accion, name="sucursales_accion"),
     path("<str:periodo>/sucursales/exportar.csv", s.exportar, name="exportar_sucursales"),
+    # F06 · M10 estados financieros (B-25): visor, emisión congelada y su copia
+    path("<str:periodo>/estados/", ef.inicio, name="estados"),
+    path("<str:periodo>/estados/emitir/", ef.emitir, name="estados_emitir"),
+    path("<str:periodo>/estados/emision/<int:emision_id>/", ef.emision, name="estados_emision"),
 ]

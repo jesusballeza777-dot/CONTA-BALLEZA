@@ -1,0 +1,89 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Estados financieros{% endblock %}{% block m_est %}on{% endblock %}{% block contenido %}
+<div class="kick">M10 · Estados financieros · {{ empresa.rfc }} · {{ c.periodo }} · {{ nombre_pres }}</div>
+<h1>Estados financieros · {{ nombre_mes }} {% if emision %}<span class="st {% if emision.estado == 'emitido' %}ok{% else %}rev{% endif %}" id="marca">{% if emision.estado == "emitido" %}Emitido v{{ emision.version }}{% else %}Sustituido · v{{ emision.version }}{% endif %}</span>{% else %}<span class="st {% if marca.difiere %}blq{% elif marca.emision %}ok{% else %}rev{% endif %}" id="marca">{{ marca.texto }}</span>{% endif %}</h1>
+
+{% if emision %}
+<div class="box {% if emision.estado == 'emitido' %}ok{% else %}warn{% endif %}" id="congelada"><b>Copia congelada.</b> Se muestra tal como se aprobó; no se recalcula ni se edita.
+<dl class="ficha" style="margin-top:8px"><dt>Versión</dt><dd>v{{ emision.version }} · {{ emision.estado }}{% if emision.sustituye %} · sustituye a la v{{ emision.sustituye.version }}{% endif %}</dd>
+<dt>Aprobó y emitió</dt><dd>{{ emision.aprobado_por }} · {{ emision.emitido_en|date:"d/m/Y H:i" }}</dd>
+<dt>Huella</dt><dd class="mono" id="huella">{{ emision.hash }}</dd><dt>Mapa de rubros</dt><dd>v{{ emision.mapa_version_id }} · {{ nombre_pres }}</dd>
+{% if emision.motivo %}<dt>Motivo de la sustitución</dt><dd>{{ emision.motivo }}</dd>{% endif %}{% if emision.nota %}<dt>Nota del contador</dt><dd>{{ emision.nota|linebreaksbr }}</dd>{% endif %}
+{% if emision.sustituido_en %}<dt>Sustituida</dt><dd>{{ emision.sustituido_en|date:"d/m/Y H:i" }}</dd>{% endif %}</dl>
+<p class="small"><a href="{% url 'libro:estados' empresa.rfc emision.periodo %}">Ver los estados como están hoy en el libro</a></p></div>
+{% if emision.version > 1 %}<h2>Diferencias contra la v{{ emision.sustituye.version }}</h2>
+{% if emision.diferencias %}<table id="diferencias"><thead><tr><th>Estado</th><th>Renglón</th><th class="r">Antes</th><th class="r">Ahora</th><th class="r">Diferencia</th></tr></thead>
+{% for d in emision.diferencias %}<tr><td>{{ d.estado }}</td><td>{{ d.renglon }}</td><td class="r mono">{{ d.antes|dinero }}</td><td class="r mono">{{ d.ahora|dinero }}</td><td class="r mono">{{ d.diferencia|dinero }}</td></tr>{% endfor %}</table>
+{% else %}<p id="diferencias">Sin diferencias en las cifras clave (cambió la presentación o el detalle).</p>{% endif %}{% endif %}
+{% else %}
+<form method="get" class="inline"><label>Presentación <select name="presentacion" onchange="this.form.submit()">{% for k, n in presentaciones.items %}<option value="{{ k }}"{% if k == pres %} selected{% endif %}>{{ n }}{% if k not in permitidas %} (no aplica en {{ c.hasta|slice:":4" }}){% endif %}</option>{% endfor %}</select></label>
+<a class="btn" id="ver_mapa" href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}">Ver mapa de rubros</a>
+<span class="small">Mapa {% if e.mapa %}v{{ e.mapa.version }} · {{ e.mapa.estado }}{% else %}sin definir{% endif %} · calculado desde las pólizas publicadas hasta el {{ c.hasta|slice:"8:10" }}/{{ c.hasta|slice:"5:7" }}/{{ c.hasta|slice:":4" }}</span></form>
+{% if marca.difiere %}<div class="box err" id="difiere"><b>Lo que ves ya no es lo emitido.</b> La <a href="{% url 'libro:estados_emision' empresa.rfc ctx.periodo marca.emision.id %}">emisión v{{ marca.emision.version }}</a> sigue congelada; {{ marca.causa }}. Para que rija lo de hoy, el contador emite la v{{ siguiente }} con su motivo.
+{% if marca.diferencias %}<table id="diferencias"><thead><tr><th>Estado</th><th>Renglón</th><th class="r">Emitido v{{ marca.emision.version }}</th><th class="r">Hoy</th><th class="r">Diferencia</th></tr></thead>
+{% for d in marca.diferencias %}<tr><td>{{ d.estado }}</td><td>{{ d.renglon }}</td><td class="r mono">{{ d.antes|dinero }}</td><td class="r mono">{{ d.ahora|dinero }}</td><td class="r mono">{{ d.diferencia|dinero }}</td></tr>{% endfor %}</table>{% endif %}</div>
+{% elif marca.emision %}<div class="box ok" id="vigente">Estos estados son la <a href="{% url 'libro:estados_emision' empresa.rfc ctx.periodo marca.emision.id %}">emisión v{{ marca.emision.version }}</a>: los aprobó {{ marca.emision.aprobado_por }} el {{ marca.emision.emitido_en|date:"d/m/Y H:i" }}.</div>{% endif %}
+{% if e.bloqueos %}<div class="box warn" id="bloqueos"><b>No se pueden emitir todavía.</b><ul style="margin:6px 0 0;padding-left:18px">{% for cod, msg in e.bloqueos %}<li><span class="mono">{{ cod }}</span> · {{ msg }}</li>{% endfor %}</ul></div>{% endif %}
+{% endif %}
+
+<h2>Cuadres</h2>
+<table id="cuadres">{% for q in c.cuadres %}<tr><td style="width:36px">{% if q.ok %}<span class="st ok">✓</span>{% else %}<span class="st blq">✗</span>{% endif %}</td><td>{{ q.nombre }}</td><td class="mono">{{ q.detalle }}</td></tr>{% endfor %}</table>
+
+<h2>Estado de resultados{% if c.resultados.provisional %} · <span class="st blq" id="provisional">Costo pendiente · margen provisional</span>{% endif %}</h2>
+<table id="resultados"><thead><tr><th>Renglón</th><th class="r">{{ nombre_mes|capfirst }}</th><th class="r">Acumulado {{ c.hasta|slice:":4" }}</th><th class="r">Comparativo {{ c.resultados.comparativo_periodo }}</th></tr></thead>
+{% for r in c.resultados.renglones %}<tr{% if r.tipo != "rubro" %} class="tot"{% endif %} data-clave="{{ r.clave }}"><td>{% if r.cuentas %}<details><summary>{{ r.nombre }}</summary><table>{% for k in r.cuentas %}<tr><td class="mono"><a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}?cuenta={{ k.codigo }}">{{ k.codigo }}</a></td><td>{{ k.nombre }}</td><td class="r mono">{{ k.mes|dinero }}</td><td class="r mono">{{ k.acumulado|dinero }}</td></tr>{% endfor %}</table></details>{% else %}{{ r.nombre }}{% endif %}</td>
+<td class="r mono">{{ r.mes|dinero }}</td><td class="r mono">{{ r.acumulado|dinero }}</td><td class="r mono">{% if r.comparativo is None %}<span class="dim">sin datos</span>{% else %}{{ r.comparativo|dinero }}{% endif %}</td></tr>{% endfor %}</table>
+{% if c.resultados.provisional %}<p class="small">Hay inventario y ventas sin costo de ventas registrado: el resultado es provisional y no se emite. El contador registra el costo con el reporte de almacén; el sistema no lo inventa.</p>{% endif %}
+
+<h2>Estado de situación financiera al {{ c.situacion.fecha|slice:"8:10" }}/{{ c.situacion.fecha|slice:"5:7" }}/{{ c.situacion.fecha|slice:":4" }}</h2>
+<table id="situacion"><thead><tr><th>Renglón</th><th class="r">Al cierre del periodo</th><th class="r">Al {{ c.situacion.comparativo_fecha|slice:"8:10" }}/{{ c.situacion.comparativo_fecha|slice:"5:7" }}/{{ c.situacion.comparativo_fecha|slice:":4" }}</th></tr></thead>
+{% for s in c.situacion.secciones %}<tr class="g"><td colspan="3"><b>{{ s.nombre }}</b></td></tr>
+{% for r in s.renglones %}<tr data-clave="{{ r.clave }}"><td class="n2">{% if r.cuentas %}<details><summary>{{ r.nombre }}</summary><table>{% for k in r.cuentas %}<tr><td class="mono"><a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}?cuenta={{ k.codigo }}">{{ k.codigo }}</a></td><td>{{ k.nombre }}</td><td class="r mono">{{ k.importe|dinero }}</td></tr>{% endfor %}</table></details>{% else %}{{ r.nombre }}{% endif %}</td>
+<td class="r mono">{{ r.importe|dinero }}</td><td class="r mono">{% if r.comparativo is None %}<span class="dim">sin datos</span>{% else %}{{ r.comparativo|dinero }}{% endif %}</td></tr>{% endfor %}
+<tr class="tot" data-total="{{ s.clave }}"><td>Total {{ s.nombre|lower }}</td><td class="r mono">{{ s.total|dinero }}</td><td class="r mono">{% if s.comparativo is None %}<span class="dim">sin datos</span>{% else %}{{ s.comparativo|dinero }}{% endif %}</td></tr>{% endfor %}
+<tr class="tot" data-total="pasivo_y_capital"><td>Pasivo + capital</td><td class="r mono">{{ c.situacion.pasivo_y_capital|dinero }}</td><td></td></tr></table>
+
+<h2>Estado de flujos de efectivo · método directo</h2>
+<table id="flujo_directo"><thead><tr><th>Actividad y concepto</th><th class="r">{{ nombre_mes|capfirst }}</th></tr></thead>
+{% for a in c.flujo.directo %}<tr class="g"><td colspan="2"><b>{{ a.nombre }}</b></td></tr>
+{% for r in a.renglones %}<tr><td class="n2"><details><summary>{{ r.concepto }}</summary>{% for p in r.polizas %}<a class="mono" href="{% url 'libro:poliza' empresa.rfc ctx.periodo p.id %}">{{ p.folio }}</a> {{ p.importe|dinero }}{% if not forloop.last %} · {% endif %}{% endfor %}</details></td><td class="r mono">{{ r.importe|dinero }}</td></tr>{% endfor %}
+<tr class="tot" data-total="{{ a.clase }}"><td>Flujo de {{ a.nombre|lower }}</td><td class="r mono">{{ a.total|dinero }}</td></tr>{% empty %}<tr><td colspan="2">Sin movimientos de efectivo en el periodo.</td></tr>{% endfor %}
+{% if c.flujo.efecto_cambiario != "0.00" %}<tr data-total="cambiario"><td>Efecto por cambios en el valor del efectivo (renglón aparte)</td><td class="r mono">{{ c.flujo.efecto_cambiario|dinero }}</td></tr>{% endif %}
+<tr class="tot" data-total="variacion"><td>Aumento (disminución) de efectivo y equivalentes</td><td class="r mono">{{ c.flujo.total|dinero }}</td></tr>
+<tr><td>Efectivo y equivalentes al inicio</td><td class="r mono">{{ c.flujo.inicial|dinero }}</td></tr>
+<tr class="tot" data-total="final"><td>Efectivo y equivalentes al final</td><td class="r mono">{{ c.flujo.final|dinero }}</td></tr></table>
+{% if c.flujo.internos %}<p class="small" id="internos">Traspasos entre cuentas de efectivo, eliminados del flujo: {% for p in c.flujo.internos %}<a class="mono" href="{% url 'libro:poliza' empresa.rfc ctx.periodo p.id %}">{{ p.folio }}</a> {{ p.importe|dinero }}{% if not forloop.last %} · {% endif %}{% endfor %}.</p>{% endif %}
+
+<h2>Estado de flujos de efectivo · método indirecto</h2>
+<table id="flujo_indirecto"><thead><tr><th>Concepto</th><th class="r">{{ nombre_mes|capfirst }}</th></tr></thead>
+{% for r in c.flujo.indirecto %}<tr{% if r.tipo == "total" %} class="tot"{% endif %}><td{% if r.tipo == "ajuste" %} class="n2"{% endif %}>{{ r.nombre }}</td><td class="r mono">{{ r.importe|dinero }}</td></tr>{% endfor %}</table>
+<details class="panel" id="clases"><summary>Clase de flujo por póliza ({{ c.flujo.por_poliza|length }})</summary>
+<table><thead><tr><th>Fecha</th><th>Póliza</th><th>Concepto</th><th>Clase</th><th class="r">Efectivo</th></tr></thead>
+{% for p in c.flujo.por_poliza %}<tr><td>{{ p.fecha|slice:"8:10" }}/{{ p.fecha|slice:"5:7" }}/{{ p.fecha|slice:":4" }}</td><td class="pf"><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo p.id %}">{{ p.folio }}</a></td><td>{{ p.concepto }}</td><td>{{ p.clase|clase_flujo }}</td><td class="r mono">{{ p.importe|dinero }}</td></tr>{% endfor %}</table>
+<p class="small">La clase sale de las cuentas de la contrapartida de cada póliza. Si el flujo no cuadra con la variación del efectivo, aquí se revisa.</p></details>
+
+<h2>Estado de cambios en el capital contable</h2>
+<table id="capital"><thead><tr><th>Concepto</th>{% for k in c.capital.columnas %}<th class="r">{{ k.nombre }}</th>{% endfor %}<th class="r">Total</th></tr></thead>
+{% for r in c.capital.renglones %}<tr{% if forloop.last %} class="tot"{% endif %}><td>{{ r.nombre }}</td>{% for v in r.valores %}<td class="r mono">{{ v|dinero }}</td>{% endfor %}<td class="r mono">{{ r.total|dinero }}</td></tr>{% endfor %}</table>
+
+<h2>Notas</h2>
+<div id="notas">{% for n in c.notas %}<p><b>{{ forloop.counter }}. {{ n.titulo }}.</b> {{ n.texto }}</p>{% endfor %}
+<p class="small">El contador revisa presentación y notas antes de aprobar. Su nota se guarda con la emisión.</p></div>
+
+{% if e %}
+<h2>Aprobación y emisión</h2>
+{% if puede_emitir and marca.emision and not marca.difiere %}<p id="emitido_ya">✓ Ya están emitidos como v{{ marca.emision.version }}. Si el libro o el mapa cambian, aquí se aprueba la v{{ siguiente }}.</p>
+{% elif puede_emitir %}<form method="post" action="{% url 'libro:estados_emitir' empresa.rfc ctx.periodo %}" class="box" id="emitir">{% csrf_token %}
+<input type="hidden" name="huella" value="{{ e.hash }}"><input type="hidden" name="presentacion" value="{{ pres }}">
+<p class="small">Huella de lo que estás viendo: <span class="mono">{{ e.hash }}</span></p>
+{% if siguiente > 1 %}<p><label>Motivo de la sustitución de la v{{ marca.emision.version }} <input type="text" name="motivo" size="60" required placeholder="Reapertura, corrección, cambio de mapa…"></label></p>{% endif %}
+<p><label>Nota del contador (opcional)<br><textarea name="nota" rows="2" cols="80"></textarea></label></p>
+<button class="p"{% if e.bloqueos %} disabled{% endif %}>Aprobar y emitir v{{ siguiente }}</button>
+{% if e.bloqueos %}<span class="small">Bloqueado: {{ e.bloqueos.0.0 }}.</span>{% endif %}</form>
+{% else %}<p class="small" id="emitir_no">Los estados los aprueba y emite el contador.</p>{% endif %}
+{% endif %}
+
+<h2>Emisiones de {{ nombre_mes }}</h2>
+{% if emisiones %}<table id="emisiones"><thead><tr><th>Versión</th><th>Estado</th><th>Presentación</th><th>Mapa</th><th>Aprobó</th><th>Emitida</th><th>Huella</th><th>Motivo</th></tr></thead>
+{% for x in emisiones %}<tr><td class="pf"><a href="{% url 'libro:estados_emision' empresa.rfc ctx.periodo x.id %}">v{{ x.version }}</a></td><td>{% if x.estado == "emitido" %}<span class="st ok">Emitido</span>{% else %}<span class="st rev">Sustituido</span>{% endif %}</td><td>{{ x.presentacion }}</td><td>v{{ x.mapa_version_id }}</td><td>{{ x.aprobado_por }}</td><td>{{ x.emitido_en|date:"d/m/Y H:i" }}</td><td class="mono">{{ x.hash|slice:":12" }}…</td><td>{{ x.motivo }}</td></tr>{% endfor %}</table>
+{% else %}<p id="sin_emisiones">Sin emisiones: los estados de este periodo son un borrador.</p>{% endif %}
+{% endblock %}

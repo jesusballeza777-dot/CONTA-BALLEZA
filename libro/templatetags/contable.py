@@ -77,3 +77,10 @@ def contable(v):
 def abs_dinero(v):
     d = _d(v)
     return "" if d is None else dinero(abs(d))
+
+
+@register.filter
+def clase_flujo(clave):
+    """Clave de la clase de flujo de una póliza → su nombre (F06 · RQ-34)."""
+    from libro.estados import NOMBRE_CLASE
+    return NOMBRE_CLASE.get(clave, clave)

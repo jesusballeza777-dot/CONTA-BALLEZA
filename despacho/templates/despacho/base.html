@@ -14,7 +14,8 @@
 <a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}" class="{% block m_ctas %}{% endblock %}">Cuentas</a>
 <a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}" class="{% block m_aux %}{% endblock %}">Auxiliares</a>
 <a href="{% url 'libro:balanza' empresa.rfc ctx.periodo %}" class="{% block m_bal %}{% endblock %}">Balanza</a>
-<span class="off" title="F06–F07">Reportes · Cierre</span>
+<a href="{% url 'libro:estados' empresa.rfc ctx.periodo %}" class="{% block m_est %}{% endblock %}">Estados</a>
+<span class="off" title="F07">Cierre</span>
 {% if lleva_sucursales %}<a href="{% url 'libro:sucursales' empresa.rfc ctx.periodo %}" class="{% block m_suc %}{% endblock %}">Sucursales</a>{% endif %}
 <a href="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" class="{% block m_buscar %}{% endblock %}">Buscar</a>
 <form class="nbuscar" method="get" action="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" role="search"><input type="search" name="q" id="buscar_q" placeholder="Folio, UUID, importe o RFC  ·  /" aria-label="Buscar en {{ empresa.rfc }}" autocomplete="off"></form>
