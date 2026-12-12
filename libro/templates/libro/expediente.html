@@ -1,0 +1,62 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Expediente{% endblock %}{% block m_cie %}on{% endblock %}{% block contenido %}
+<div class="kick">B-28 · Expediente y paquete del dueño · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>Paquete de {{ periodo_nombre }} {% if p %}<span class="st {% if p.estado == 'publicado' %}ok{% elif p.estado == 'sustituido' %}blq{% else %}rev{% endif %}" id="estado_paquete">{{ p.nombre_estado }} · v{{ p.version }}</span>{% else %}<span class="st rev" id="estado_paquete">Sin preparar</span>{% endif %}</h1>
+<p class="small">El paquete sale de un periodo cerrado y de la emisión congelada de sus estados. Recorrido: Borrador → Aprobado → Publicado → Sustituido. «Publicado» es que el despacho lo entregó; «recibido» es que el destinatario acusó recibo. Nada se envía solo: aquí se registra lo que una persona hizo. <a href="{% url 'libro:cierre' empresa.rfc ctx.periodo %}">← Cierre</a></p>
+
+{% if requisitos %}<div class="box warn" id="requisitos"><b>Todavía no se puede preparar el paquete.</b><ul style="margin:6px 0 0;padding-left:18px">{% for cod, msg in requisitos %}<li><span class="mono">{{ cod }}</span> · {{ msg }}</li>{% endfor %}</ul></div>{% endif %}
+
+{% if avisos %}<div class="box err" id="avisos_pendientes"><b>Aviso pendiente:</b> {{ avisos|length }} persona(s) recibieron una versión que ya fue sustituida y nadie les ha avisado.
+<table style="margin-top:6px"><thead><tr><th>Destinatario</th><th>Recibió</th><th>Aviso</th></tr></thead>
+{% for en in avisos %}<tr><td>{{ en.destinatario }}</td><td>v{{ en.paquete.version }} · {{ en.publicada_en|date:"d/m/Y H:i" }}</td>
+<td>{% if puede_entregar %}<form method="post" action="{% url 'libro:expediente_accion' empresa.rfc ctx.periodo %}" class="inline">{% csrf_token %}<input type="hidden" name="accion" value="avisar"><input type="hidden" name="entrega" value="{{ en.id }}"><input type="text" name="referencia" required minlength="5" placeholder="Cómo se avisó (correo, llamada con fecha y hora)" size="42" aria-label="Constancia del aviso"> <button>Registrar aviso</button></form>{% else %}<span class="st blq">sin avisar</span>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+
+{% if p %}
+<div class="tiles" id="kpis">{% for clave, etiqueta in kpis %}<div><b id="k_{{ clave }}">{{ p.contenido.kpis|de:clave|dinero }}</b><span>{{ etiqueta }}</span></div>{% endfor %}</div>
+<dl class="ficha" id="ficha_paquete"><dt>Versión</dt><dd>v{{ p.version }} · {{ p.nombre_estado }}{% if p.sustituye %} · sustituye a la v{{ p.sustituye.version }}{% endif %}</dd>
+<dt>Audiencia</dt><dd>{{ p.audiencia }}</dd><dt>Sale de</dt><dd>Cierre v{{ p.cierre.version }} · emisión de estados v{{ p.emision.version }}{% if p.contenido.fiscal == "preliminar" %} · <span class="st rev">lo fiscal es preliminar</span>{% endif %}</dd>
+<dt>Preparó</dt><dd>{{ p.preparado_por }} · {{ p.preparado_en|date:"d/m/Y H:i" }}</dd>
+<dt>Aprobó</dt><dd>{% if p.aprobado_por %}{{ p.aprobado_por }} · {{ p.aprobado_en|date:"d/m/Y H:i" }}{% else %}<span class="st rev">sin aprobar</span>{% endif %}</dd>
+<dt>Publicado</dt><dd>{% if p.publicado_en %}{{ p.publicado_por }} · {{ p.publicado_en|date:"d/m/Y H:i" }}{% else %}<span class="st rev">no se ha entregado a nadie</span>{% endif %}</dd>
+<dt>Huella</dt><dd class="mono" id="huella_paquete">{{ p.hash }}</dd>
+{% if p.motivo %}<dt>Motivo de la sustitución</dt><dd>{{ p.motivo }}</dd>{% endif %}
+<dt>Nota ejecutiva</dt><dd>{{ p.nota_ejecutiva|linebreaksbr|default:"—" }}</dd></dl>
+<p><a class="btn" href="{% url 'libro:paquete' empresa.rfc ctx.periodo p.id %}">Ver el paquete tal como viaja</a></p>
+
+<h2>Contenido del paquete</h2>
+<table id="t_manifiesto"><thead><tr><th>Documento</th><th>Versión</th><th>Aprobó</th><th>Formato</th><th>Huella</th></tr></thead>
+{% for m in p.manifiesto %}<tr><td>{{ m.documento }}</td><td>{{ m.version|default:"—" }}</td><td>{{ m.aprobo|default:p.aprobado_por|default:"—" }}</td><td>{{ m.formato }}</td><td class="mono small" title="{{ m.hash }}">{{ m.hash|slice:":16" }}…</td></tr>{% endfor %}</table>
+
+<h2>Verificación (RQ-38)</h2>
+<table id="t_verificacion">{% for que, ok in verificacion %}<tr><td style="width:36px">{% if ok %}<span class="st ok">✓</span>{% else %}<span class="st blq">✗</span>{% endif %}</td><td>{{ que }}</td></tr>{% endfor %}</table>
+
+{% if p.diferencias %}<h2>Diferencias contra la v{{ p.sustituye.version }}</h2>
+<table id="t_dif_paquete"><thead><tr><th>Concepto</th><th class="r">Antes</th><th class="r">Ahora</th><th class="r">Diferencia</th></tr></thead>
+{% for d in p.diferencias %}<tr><td>{{ d.concepto }}</td><td class="r mono">{{ d.antes|dinero }}</td><td class="r mono">{{ d.ahora|dinero }}</td><td class="r mono">{{ d.diferencia|dinero }}</td></tr>{% endfor %}</table>{% endif %}
+
+<h2 id="entregas">Registro de entrega</h2>
+<table id="t_entregas"><thead><tr><th>Destinatario</th><th>Medio</th><th>Publicado</th><th>Recibido</th></tr></thead>
+{% for en in p.lista_entregas %}<tr><td>{{ en.destinatario }}</td><td>{{ medios|de:en.medio }}{% if en.referencia %} · {{ en.referencia }}{% endif %}</td><td>{{ en.publicada_por }} · {{ en.publicada_en|date:"d/m/Y H:i" }}</td>
+<td>{% if en.recibida_en %}<span class="st ok">Recibido</span> {{ en.recibida_en|date:"d/m/Y H:i" }} · {{ en.acuse }} <span class="small">(anotó {{ en.acuse_por }})</span>{% else %}<span class="st rev">Sin acuse</span>{% if puede_entregar %} <form method="post" action="{% url 'libro:expediente_accion' empresa.rfc ctx.periodo %}" class="inline">{% csrf_token %}<input type="hidden" name="accion" value="acusar"><input type="hidden" name="entrega" value="{{ en.id }}"><input type="text" name="acuse" required minlength="5" placeholder="Constancia del acuse" size="30" aria-label="Acuse"> <button>Registrar acuse</button></form>{% endif %}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="4" id="sin_entregas">Sin entregas: el paquete no ha salido del despacho.</td></tr>{% endfor %}</table>
+
+{% if p.estado == "borrador" and puede_paquete %}<div class="box" id="aprobar"><b>Aprobar el paquete v{{ p.version }}.</b> Al aprobarlo su contenido queda congelado con este manifiesto.
+<form method="post" action="{% url 'libro:expediente_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="accion" value="aprobar"><input type="hidden" name="paquete" value="{{ p.id }}"><input type="hidden" name="huella_vista" value="{{ p.hash }}"><button class="p">Aprobar paquete</button> <span class="small">Huella de lo que estás viendo: <span class="mono">{{ p.hash|slice:":16" }}…</span></span></form></div>{% endif %}
+{% if p.estado == "aprobado" or p.estado == "publicado" %}{% if puede_entregar and not requisitos %}<details class="panel" id="entregar"{% if p.estado == "aprobado" %} open{% endif %}><summary>Registrar una entrega</summary>
+<form method="post" action="{% url 'libro:expediente_accion' empresa.rfc ctx.periodo %}" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="entregar"><input type="hidden" name="paquete" value="{{ p.id }}">
+<input type="text" name="destinatario" required minlength="3" placeholder="A quién se entregó" size="30" aria-label="Destinatario"> <select name="medio" aria-label="Medio">{% for k, n in medios.items %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select> <input type="text" name="referencia" placeholder="Referencia (asunto del correo, guía)" size="34" aria-label="Referencia"> <button>Registrar entrega</button>
+<p class="small">El sistema no envía nada: registra que una persona lo entregó. Queda «publicado», todavía sin acuse.</p></form></details>{% endif %}{% endif %}
+{% endif %}
+
+{% if puede_paquete and not requisitos %}{% if not p or p.estado == "borrador" or p.estado == "publicado" and p.cierre_id != cierre_vigente.id %}
+<details class="panel" id="preparar"{% if not p %} open{% endif %}><summary>{% if p and p.estado == "borrador" %}Actualizar el borrador{% elif publicado %}Preparar la versión que sustituye a la v{{ publicado.version }}{% else %}Preparar el paquete{% endif %}</summary>
+<form method="post" action="{% url 'libro:expediente_accion' empresa.rfc ctx.periodo %}" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="accion" value="preparar">
+<p><label>Audiencia <input type="text" name="audiencia" required minlength="3" size="40" value="{% if p %}{{ p.audiencia }}{% endif %}" placeholder="Dueño, consejo, banco"></label></p>
+<p><label>Nota ejecutiva (la escribe el contador)<br><textarea name="nota_ejecutiva" rows="5" style="width:80%">{% if p and p.estado == "borrador" %}{{ p.nota_ejecutiva }}{% endif %}</textarea></label></p>
+{% if publicado %}<p><label>Motivo de la sustitución <input type="text" name="motivo" required minlength="5" size="60" value="{% if p and p.estado == 'borrador' %}{{ p.motivo }}{% endif %}" placeholder="Reapertura por documento tardío…"></label></p>{% endif %}
+<p><button>Guardar borrador</button> <span class="small">Las cifras salen del cierre v{{ cierre_vigente.version }} y de la emisión congelada: no se capturan.</span></p></form></details>{% endif %}{% endif %}
+
+{% if paquetes %}<h2 id="historial">Historial de versiones</h2>
+<table id="t_paquetes"><thead><tr><th>Versión</th><th>Estado</th><th>Cierre</th><th>Aprobó</th><th>Publicado</th><th>Entregas</th><th>Motivo</th><th>Huella</th></tr></thead>
+{% for x in paquetes %}<tr><td><a href="{% url 'libro:paquete' empresa.rfc ctx.periodo x.id %}">v{{ x.version }}</a></td><td><span class="st {% if x.estado == 'publicado' %}ok{% elif x.estado == 'sustituido' %}blq{% else %}rev{% endif %}">{{ x.nombre_estado }}</span></td><td>v{{ x.cierre.version }}</td><td>{{ x.aprobado_por|default:"—" }}</td><td>{{ x.publicado_en|date:"d/m/Y H:i"|default:"—" }}</td>
+<td>{% for en in x.lista_entregas %}<div class="small">{{ en.destinatario }}: {% if en.recibida_en %}recibido{% else %}publicado, sin acuse{% endif %}{% if x.estado == "sustituido" %} · {% if en.aviso_en %}avisado ({{ en.aviso_referencia }}){% else %}<b>sin avisar</b>{% endif %}{% endif %}</div>{% empty %}—{% endfor %}</td><td>{{ x.motivo|default:"—" }}</td><td class="mono small">{{ x.hash|slice:":12" }}…</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}

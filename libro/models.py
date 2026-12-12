@@ -1511,3 +1511,199 @@ class DeclaracionActivos(models.Model):
         managed = False
         db_table = "declaracion_activos"
         ordering = ["periodo", "id"]
+
+
+# ══════════════════════════════════════════════════════════════════ F07 · cierre, reapertura, informe y expediente
+class Cierre(models.Model):
+    """M13 · Liberación del contador: balanza congelada con su huella, la lista como estaba y las cifras clave."""
+    periodo = models.CharField(max_length=7)
+    version = models.IntegerField()
+    estado = models.TextField(default="cerrado")          # cerrado | reabierto | sustituido
+    hash_balanza = models.CharField(max_length=64)
+    balanza = models.JSONField()
+    lista = models.JSONField()
+    cifras = models.JSONField()
+    fiscal = models.TextField()                           # preliminar | sin_pendientes
+    diferencias = models.JSONField(default=list)
+    motivo = models.TextField(default="")
+    sustituye = models.ForeignKey("self", null=True, on_delete=models.DO_NOTHING, related_name="sustituido_por")
+    cerrado_por = models.TextField()
+    cerrado_en = models.DateTimeField()
+    reabierto_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "cierre"
+        ordering = ["periodo", "-version"]
+
+
+class PendienteCierre(models.Model):
+    """El contador documenta un seguimiento de la lista de cierre. Sólo se agrega."""
+    periodo = models.CharField(max_length=7)
+    clave = models.TextField()
+    categoria = models.TextField()
+    control = models.TextField()
+    resultado = models.TextField()
+    huella = models.CharField(max_length=64)
+    nota = models.TextField()
+    evidencia = models.TextField(default="")
+    documentado_por = models.TextField()
+    documentado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "pendiente_cierre"
+        ordering = ["-id"]
+
+
+class EfectoExterno(models.Model):
+    """M31 · Declaración presentada o balanza enviada con las cifras del periodo: reabrir pide dos firmas."""
+    periodo = models.CharField(max_length=7)
+    clase = models.TextField()
+    referencia = models.TextField()
+    fecha = models.DateField()
+    registrado_por = models.TextField()
+    registrado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "efecto_externo"
+        ordering = ["id"]
+
+
+class Reapertura(models.Model):
+    """M31 · Solicitud de reapertura con evidencia, diferencia esperada, efectos y firmas."""
+    periodo = models.CharField(max_length=7)
+    cierre = models.ForeignKey(Cierre, on_delete=models.DO_NOTHING, related_name="reaperturas")
+    motivo = models.TextField()
+    evidencia = models.TextField()
+    diferencia_esperada = models.TextField()
+    efectos = models.JSONField(default=list)
+    requiere_socio = models.BooleanField(default=False)
+    estado = models.TextField(default="solicitada")
+    solicitada_por = models.TextField()
+    solicitada_rol = models.TextField()
+    solicitada_en = models.DateTimeField()
+    autorizada_por = models.TextField(null=True)
+    autorizada_en = models.DateTimeField(null=True)
+    cofirmada_por = models.TextField(null=True)
+    cofirmada_en = models.DateTimeField(null=True)
+    resuelta_por = models.TextField(null=True)
+    resuelta_en = models.DateTimeField(null=True)
+    motivo_resolucion = models.TextField(default="")
+    cierre_nuevo = models.ForeignKey(Cierre, null=True, on_delete=models.DO_NOTHING, related_name="+")
+
+    class Meta:
+        managed = False
+        db_table = "reapertura"
+        ordering = ["-id"]
+
+
+class PolizaPeriodoAnterior(models.Model):
+    """§10.7 opción B · Sólo lectura desde el ORM: la escribe contabilizar() con la póliza rotulada."""
+    poliza = models.OneToOneField(Poliza, primary_key=True, on_delete=models.DO_NOTHING, related_name="periodo_anterior")
+    periodo = models.CharField(max_length=7)
+    motivo = models.TextField()
+    reapertura = models.ForeignKey(Reapertura, null=True, on_delete=models.DO_NOTHING, related_name="polizas")
+
+    class Meta:
+        managed = False
+        db_table = "poliza_periodo_anterior"
+
+
+class DocumentoTardio(models.Model):
+    """§10.7 opción B · El contador decidió registrar el comprobante en el periodo abierto: su propuesta lleva esa fecha y el rótulo."""
+    documento = models.OneToOneField(DocumentoFiscal, primary_key=True, on_delete=models.DO_NOTHING, related_name="tardio")
+    periodo = models.CharField(max_length=7)
+    fecha = models.DateField()
+    motivo = models.TextField()
+    reapertura = models.ForeignKey(Reapertura, null=True, on_delete=models.DO_NOTHING, related_name="documentos")
+    decidido_por = models.TextField()
+    decidido_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "documento_tardio"
+
+
+class InformeDiario(models.Model):
+    """A53 · Informe D+1 determinista de un día, con su huella. Sólo se agrega."""
+    fecha = models.DateField()
+    version = models.IntegerField()
+    hash = models.CharField(max_length=64)
+    contenido = models.JSONField()
+    generado_por = models.TextField()
+    generado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "informe_diario"
+        ordering = ["-fecha", "-version"]
+
+
+class HallazgoResolucion(models.Model):
+    """M19 · Un paso del recorrido del hallazgo: quién, cuándo y por qué."""
+    hallazgo = models.ForeignKey(Hallazgo, on_delete=models.DO_NOTHING, related_name="pasos")
+    accion = models.TextField()
+    de = models.TextField()
+    a = models.TextField()
+    motivo = models.TextField(default="")
+    asignado_a = models.TextField(default="")
+    por = models.TextField()
+    rol = models.TextField()
+    en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "hallazgo_resolucion"
+        ordering = ["id"]
+
+
+class Paquete(models.Model):
+    """M15 · Paquete del dueño: Borrador → Aprobado → Publicado → Sustituido, con manifiesto de huellas."""
+    periodo = models.CharField(max_length=7)
+    version = models.IntegerField()
+    cierre = models.ForeignKey(Cierre, on_delete=models.DO_NOTHING, related_name="paquetes")
+    emision = models.ForeignKey(EmisionEstado, on_delete=models.DO_NOTHING, related_name="paquetes")
+    estado = models.TextField(default="borrador")
+    audiencia = models.TextField()
+    nota_ejecutiva = models.TextField(default="")
+    contenido = models.JSONField()
+    manifiesto = models.JSONField()
+    hash = models.CharField(max_length=64)
+    diferencias = models.JSONField(default=list)
+    motivo = models.TextField(default="")
+    sustituye = models.ForeignKey("self", null=True, on_delete=models.DO_NOTHING, related_name="sustituido_por")
+    preparado_por = models.TextField()
+    preparado_en = models.DateTimeField()
+    aprobado_por = models.TextField(null=True)
+    aprobado_en = models.DateTimeField(null=True)
+    publicado_por = models.TextField(null=True)
+    publicado_en = models.DateTimeField(null=True)
+    sustituido_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "paquete"
+        ordering = ["periodo", "-version"]
+
+
+class Entrega(models.Model):
+    """M15 · Registro de entrega: «publicado» (a quién y cómo) no es «recibido» (su acuse)."""
+    paquete = models.ForeignKey(Paquete, on_delete=models.DO_NOTHING, related_name="entregas")
+    destinatario = models.TextField()
+    medio = models.TextField()
+    referencia = models.TextField(default="")
+    publicada_por = models.TextField()
+    publicada_en = models.DateTimeField()
+    recibida_en = models.DateTimeField(null=True)
+    acuse = models.TextField(default="")
+    acuse_por = models.TextField(null=True)
+    aviso_en = models.DateTimeField(null=True)
+    aviso_por = models.TextField(null=True)
+    aviso_referencia = models.TextField(default="")
+
+    class Meta:
+        managed = False
+        db_table = "entrega"
+        ordering = ["id"]

@@ -40,7 +40,13 @@ NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (P
            "lisr.art34.maquinaria": "Por ciento máximo anual de deducción de maquinaria y equipo (art. 35 LISR)",
            "lisr.art34.edificio": "Por ciento máximo anual de deducción de construcciones (art. 34 LISR)",
            "lisr.art34.otro": "Por ciento máximo anual de deducción de otros activos fijos (art. 34 LISR)",
-           "lisr.art36.tope_automovil": "Monto original de la inversión deducible como máximo por automóvil, en pesos (art. 36 LISR)"}
+           "lisr.art36.tope_automovil": "Monto original de la inversión deducible como máximo por automóvil, en pesos (art. 36 LISR)",
+           # F07 · cierre e informe D+1
+           "cierre.concentracion_aviso": "Por ciento de la cartera en un solo tercero desde el cual el cierre lo informa como aviso",
+           "cierre.variacion_aviso": "Por ciento de variación del resultado contra el mes anterior que el cierre informa como aviso",
+           "informe.dias_sin_poliza": "Días que un renglón del banco puede estar sin póliza antes de entrar al informe D+1",
+           "informe.dias_transito": "Días que una partida en tránsito puede seguir abierta antes de entrar al informe D+1",
+           "informe.hora_corte": "Hora del corte de la vista madre y del informe D+1"}
 
 
 def vigente(clave, fecha):

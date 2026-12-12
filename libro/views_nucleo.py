@@ -437,7 +437,7 @@ def poliza(request, rfc, periodo, poliza_id):
     return render(request, "libro/poliza.html", _base(
         request, p=p, lineas=lineas, cargos=cargos, abonos=sum((l.haber for l in lineas), consultas.CERO),
         soportes=views_consultas.soportes(request, p, lineas), lleva_sucursales=sucursales.activa(p.fecha_economica),
-        evento=getattr(p, "evento", None), contrapartida=contrapartida, tipo_nombre=NOMBRES_TIPO.get(p.tipo, p.tipo),
+        evento=getattr(p, "evento", None), contrapartida=contrapartida, afecta=getattr(p, "periodo_anterior", None), tipo_nombre=NOMBRES_TIPO.get(p.tipo, p.tipo),
         documentos=p.documentos.all(), aplicaciones=p.aplicaciones.select_related("documento"),
         fecha_sugerida=_fecha_sugerida(periodo).isoformat(),
         puede_revertir=puede(ctx.rol, "contabilizar_reservada") and contrapartida is None))

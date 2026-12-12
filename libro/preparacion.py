@@ -714,6 +714,16 @@ def preparar(doc):
     from . import sucursales
     contenido, etiqueta = sucursales.dimensionar(contenido, doc)
     regla += etiqueta
+    # F07 · §10.7 opción B: el contador decidió registrar este comprobante en el periodo abierto (el suyo ya cerró). La
+    # propuesta lleva la fecha decidida y el rótulo «afectó periodo anterior»; la valida el contador.
+    from .models import DocumentoTardio
+    tardio = DocumentoTardio.objects.filter(documento=doc).first()
+    fecha_propuesta = doc.fecha_economica
+    if tardio is not None and contenido.get("lineas"):
+        fecha_propuesta = tardio.fecha
+        contenido = dict(contenido, fecha=tardio.fecha.isoformat(),
+                         afecta_periodo=dict(periodo=tardio.periodo, motivo=tardio.motivo, reapertura_id=tardio.reapertura_id))
+        regla += " · registrado en periodo posterior"
     orden = _orden_de_venta(regla, doc.total) if clas is None else clasificacion.orden_de(doc.total, clas)
     huella = huella_propuesta(contenido)
     if viva is not None and viva.hash == huella and viva.pendiente == pendiente and viva.regla_version == regla:
@@ -725,7 +735,7 @@ def preparar(doc):
         detener(viva, f"Se preparó la versión {version}: cambió el origen o la regla.")
     nueva = Propuesta.objects.create(documento=doc, evento_tipo=tipo_evento, evento_origen=str(doc.uuid), version=version, clave_idem=clave,
                                      hash=huella, contenido=contenido, regla_version=regla, referencia=doc.referencia,
-                                     fecha=doc.fecha_economica, total=doc.total, pendiente=pendiente, preparada_por=ctx.nombre_usuario,
+                                     fecha=fecha_propuesta, total=doc.total, pendiente=pendiente, preparada_por=ctx.nombre_usuario,
                                      nivel=orden[0], evidencia_k=orden[1], evidencia_n=orden[2], confianza=orden[3], exposicion=orden[4])
     if clas is not None:
         clasificacion.guardar_lineas(nueva, clas)

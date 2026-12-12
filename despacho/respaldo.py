@@ -49,7 +49,10 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           # F06 · emisiones de estados financieros
           "emision_estado",
           # F06A · activos fijos
-          "activo", "activo_mejora", "depreciacion", "activo_baja", "declaracion_activos"]
+          "activo", "activo_mejora", "depreciacion", "activo_baja", "declaracion_activos",
+          # F07 · cierre, reapertura, informe D+1, recorrido del hallazgo y expediente
+          "cierre", "pendiente_cierre", "efecto_externo", "reapertura", "poliza_periodo_anterior", "documento_tardio", "informe_diario",
+          "hallazgo_resolucion", "paquete", "entrega"]
 
 
 class RespaldoInvalido(Exception):

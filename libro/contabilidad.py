@@ -207,6 +207,11 @@ def canonica(p):
         b = p["baja_activo"]
         forma["baja_activo"] = {"activo_id": b.get("activo_id"), "clase": _canon_texto(b.get("clase")),
                                 "precio": _canon_importe(b.get("precio")) or "0.00", "motivo": _canon_texto(b.get("motivo")) or ""}
+    # F07 · §10.7 opción B: la póliza de un documento tardío, registrada en el periodo abierto, dice a qué periodo cerrado afectó.
+    if p.get("afecta_periodo"):
+        a = p["afecta_periodo"] if isinstance(p["afecta_periodo"], dict) else {"periodo": p["afecta_periodo"]}
+        forma["afecta_periodo"] = {"periodo": _canon_texto(a.get("periodo")), "motivo": _canon_texto(a.get("motivo")) or "",
+                                   "reapertura_id": a.get("reapertura_id")}
     return forma
 
 
@@ -550,6 +555,7 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     _exigir_sin_valuacion_posterior(lineas, fecha)
     depreciaciones = _validar_depreciaciones(p.get("depreciaciones") or [], tipo, fecha, per, lineas, rol, p.get("revierte_a") is not None)
     baja_activo = _validar_baja_activo(p.get("baja_activo"), tipo, fecha, lineas, cuentas, rol, p.get("revierte_a") is not None)
+    afecta = _validar_afecta_periodo(p.get("afecta_periodo"), per, rol)
 
     # ── C11 · aplicación idéntica al renglón del layout confirmado vigente (RQ-29) y al original bancario (DEC-32) ──
     _validar_contra_layout(aplicaciones, lineas, rect, es_contrapartida=p.get("revierte_a") is not None)
@@ -658,6 +664,10 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                       "poliza_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                       [baja_activo["activo_id"], baja_activo["clase"], fecha, baja_activo["costo"], baja_activo["acumulada"],
                        baja_activo["valor_libros"], baja_activo["precio"], baja_activo["resultado"], baja_activo["motivo"], poliza_id])
+        # F07 · §10.7 opción B: el rótulo «afectó periodo anterior» nace con la póliza; el periodo cerrado no se toca.
+        if afecta is not None:
+            c.execute("INSERT INTO poliza_periodo_anterior (poliza_id, periodo, motivo, reapertura_id) VALUES (%s, %s, %s, %s)",
+                      [poliza_id, afecta["periodo"], afecta["motivo"], afecta["reapertura_id"]])
         for d in depreciaciones_revertidas:
             c.execute("UPDATE depreciacion SET revertida_por = %s WHERE id = %s", [poliza_id, d.id])
         for b in bajas_revertidas:
@@ -696,7 +706,8 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                                           if baja_activo is not None else {}),
                                        **({"depreciaciones_revertidas": [d.id for d in depreciaciones_revertidas]}
                                           if depreciaciones_revertidas else {}),
-                                       **({"bajas_revertidas": [b.id for b in bajas_revertidas]} if bajas_revertidas else {})})
+                                       **({"bajas_revertidas": [b.id for b in bajas_revertidas]} if bajas_revertidas else {}),
+                                       **({"afecta_periodo": [afecta["periodo"], afecta["motivo"]]} if afecta is not None else {})})
     if rect is not None:
         registrar("RECTIFICA_APLICACION", {"rectificacion": rect.id, "mov": rect.mov_id, "layout_anterior": rect.layout_anterior,
                                            "layout_nuevo": rect.layout_nuevo, "clase": "reclasificacion", "poliza": folio,
@@ -1281,6 +1292,35 @@ def _validar_baja_activo(cruda, tipo, fecha, lineas, cuentas, rol, es_contrapart
                                  "de flujo «inversión».", "Elige la cuenta por cobrar de la venta de activos (clase inversión).")
     return dict(activo_id=a.id, clave=a.clave, clase=clase, costo=costo, acumulada=acumulada, valor_libros=libros, precio=precio,
                 resultado=resultado, motivo=motivo)
+
+
+def _validar_afecta_periodo(cruda, per, rol):
+    """F07 · §10.7 opción B: un documento de un periodo ya cerrado se registra en el periodo abierto, lo valida el contador y
+    la póliza queda rotulada «afectó periodo anterior». Devuelve dict(periodo, motivo, reapertura_id) o None."""
+    if not cruda:
+        return None
+    cruda = cruda if isinstance(cruda, dict) else {"periodo": cruda}
+    anterior, motivo = str(cruda.get("periodo") or "").strip(), " ".join(str(cruda.get("motivo") or "").split())
+    if not puede(rol, "contabilizar_reservada"):
+        raise Rechazo("C12", "Registrar en el periodo abierto un documento de un periodo cerrado lo valida el contador.",
+                      "Pide al contador que la valide: la decisión queda registrada con su motivo.")
+    with connection.cursor() as c:
+        c.execute("SELECT estado FROM periodo WHERE anio_mes = %s", [anterior])
+        fila = c.fetchone()
+    if fila is None or anterior >= per or fila[0] != "cerrado":
+        raise Rechazo("C04", f"«Afectó periodo anterior» señala un periodo cerrado anterior a {nombre_periodo(per)}: "
+                             f"{anterior or '(vacío)'} no lo es.",
+                      "Si ese periodo sigue abierto, fecha la póliza en él; si está cerrado, indícalo tal cual (AAAA-MM).")
+    if not motivo:
+        raise Rechazo("C12", "Falta el motivo por el que el documento se registra en el periodo abierto y no en el suyo.",
+                      "Describe la decisión (documento tardío, importe, por qué no se reabre).")
+    reapertura_id = cruda.get("reapertura_id")
+    if reapertura_id is not None:
+        with connection.cursor() as c:
+            c.execute("SELECT 1 FROM reapertura WHERE id = %s AND periodo = %s", [reapertura_id, anterior])
+            if c.fetchone() is None:
+                raise Rechazo("C12", "La solicitud de reapertura indicada no es de ese periodo.", "Recarga la pantalla de cierre.")
+    return dict(periodo=anterior, motivo=motivo, reapertura_id=reapertura_id)
 
 
 def _activos_de_la_contrapartida(original):

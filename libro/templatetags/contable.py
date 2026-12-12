@@ -84,3 +84,12 @@ def clase_flujo(clave):
     """Clave de la clase de flujo de una póliza → su nombre (F06 · RQ-34)."""
     from libro.estados import NOMBRE_CLASE
     return NOMBRE_CLASE.get(clave, clave)
+
+
+@register.filter
+def de(diccionario, clave):
+    """Valor de una clave en un diccionario (o '' si no está): {{ cifras|de:"resultado" }}."""
+    try:
+        return diccionario.get(clave, "")
+    except AttributeError:
+        return ""

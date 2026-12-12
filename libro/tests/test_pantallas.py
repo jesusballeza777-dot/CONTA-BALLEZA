@@ -328,10 +328,9 @@ class Pantallas(Nucleo, TestCase):
     def test_menu_activo_y_fases_pendientes_apagadas(self):
         r = self.aux.get(f"{A}/")
         for enlace in ("facturas/", "bandeja/", "polizas/", "terceros/?rol=cliente", "terceros/?rol=proveedor", "cuentas/", "auxiliares/",
-                       "balanza/", "bancos/", "estados/"):
+                       "balanza/", "bancos/", "estados/", "cierre/", "madre/"):
             self.assertContains(r, f'href="{A}/{enlace}"')
-        for apagado in ("Cierre",):
-            self.assertRegex(r.content.decode(), rf'<span class="off"[^>]*>{apagado}</span>')
+        self.assertNotContains(r, '<span class="off"')                 # con F07 ya no queda ninguna fase apagada en el menú
 
 
 @ajustes

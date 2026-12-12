@@ -19,11 +19,11 @@ class ErrorPeriodo(ValueError):
         super().__init__(f"{codigo} · {mensaje}")
 
 
-def _cambiar(anio_mes, de, a, evento, motivo):
+def _cambiar(anio_mes, de, a, evento, motivo, permiso="controlar_periodo"):
     ctx = actual()
     rol = rol_vigente(ctx.usuario, ctx.empresa)
-    if rol != ctx.rol or not puede(rol, "controlar_periodo"):
-        registrar("PERMISO_DENEGADO", {"permiso": "controlar_periodo", "periodo": anio_mes})
+    if rol != ctx.rol or not puede(rol, permiso):
+        registrar("PERMISO_DENEGADO", {"permiso": permiso, "periodo": anio_mes})
         raise ErrorPeriodo("PER-PERMISO", "Sólo el contador cierra o reabre un periodo.")
     motivo = " ".join(str(motivo or "").split())
     if not motivo:
@@ -63,6 +63,22 @@ def cerrar_periodo(anio_mes, motivo):
     return _cambiar(anio_mes, "abierto", "cerrado", "PERIODO_CERRADO", motivo)
 
 
-def reabrir_periodo(anio_mes, motivo):
-    """Reapertura trazable: el motivo y quién la hizo quedan en la bitácora."""
-    return _cambiar(anio_mes, "cerrado", "abierto", "PERIODO_REABIERTO", motivo)
+def reabrir_periodo(anio_mes, motivo, reapertura=None):
+    """Reapertura trazable: el motivo y quién la hizo quedan en la bitácora.
+
+    F07 · M31: un periodo con cierre liberado no se reabre de un golpe; pasa por su solicitud de reapertura (evidencia,
+    diferencia esperada, firmas), que deja el cierre anterior como «reabierto» antes de llegar aquí. Cuando la reapertura
+    llevó la firma del socio (DEC-40), es su cofirma la que la ejecuta.
+    """
+    from .models import Cierre, Reapertura
+    if Cierre.objects.filter(periodo=anio_mes, estado="cerrado").exists():
+        raise ErrorPeriodo("PER-CIERRE", f"{nombre_periodo(anio_mes).capitalize()} tiene un cierre liberado: se reabre con solicitud "
+                                         "de reapertura (evidencia, diferencia esperada y firmas), desde «Cierre».")
+    permiso = "controlar_periodo"
+    if reapertura is not None:
+        r = Reapertura.objects.filter(pk=reapertura, periodo=anio_mes, estado="reabierta").first()
+        if r is None:
+            raise ErrorPeriodo("PER-CIERRE", "La solicitud de reapertura no está autorizada para este periodo.")
+        if r.cofirmada_por is not None and r.cofirmada_por == actual().nombre_usuario:
+            permiso = "cofirmar_reapertura"
+    return _cambiar(anio_mes, "cerrado", "abierto", "PERIODO_REABIERTO", motivo, permiso=permiso)

@@ -1,0 +1,56 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Paquete del dueño{% endblock %}{% block m_cie %}on{% endblock %}{% block contenido %}
+<div class="kick">Paquete del dueño · {{ empresa.razon_social|default:empresa.rfc }} · {{ empresa.rfc }}</div>
+<h1>{{ periodo_nombre|capfirst }} <span class="st {% if p.estado == 'publicado' %}ok{% elif p.estado == 'sustituido' %}blq{% else %}rev{% endif %}" id="estado_paquete">{{ nombre_estado }} · v{{ p.version }}</span></h1>
+{% if p.estado == "sustituido" %}<div class="box err" id="sustituido"><b>Esta versión fue sustituida.</b> Se conserva tal como se entregó; la vigente está en el <a href="{% url 'libro:expediente' empresa.rfc ctx.periodo %}">expediente</a>.</div>{% endif %}
+<p class="small">Para: <b>{{ p.audiencia }}</b> · cifras al {{ p.contenido.al|slice:"8:10" }}/{{ p.contenido.al|slice:"5:7" }}/{{ p.contenido.al|slice:":4" }} · {% if p.aprobado_por %}aprobó {{ p.aprobado_por }} el {{ p.aprobado_en|date:"d/m/Y" }}{% else %}borrador sin aprobar{% endif %}{% if p.contenido.fiscal == "preliminar" %} · <span class="st rev">lo fiscal es preliminar</span>{% endif %} · <a href="{% url 'libro:expediente' empresa.rfc ctx.periodo %}">← Expediente</a></p>
+
+<div class="tiles" id="kpis">{% for clave, etiqueta in kpis %}<div><b id="k_{{ clave }}">{{ p.contenido.kpis|de:clave|dinero }}</b><span>{{ etiqueta }}</span></div>{% endfor %}</div>
+
+<h2>Nota ejecutiva</h2>
+<div class="box" id="nota">{{ p.nota_ejecutiva|linebreaksbr|default:"Sin nota: la escribe el contador antes de aprobar." }}</div>
+
+{% if p.diferencias %}<h2>Qué cambió contra la versión v{{ p.sustituye.version }}</h2>
+<p class="small">{{ p.motivo }}</p>
+<table id="t_dif_paquete"><thead><tr><th>Concepto</th><th class="r">Antes</th><th class="r">Ahora</th><th class="r">Diferencia</th></tr></thead>
+{% for d in p.diferencias %}<tr><td>{{ d.concepto }}</td><td class="r mono">{{ d.antes|dinero }}</td><td class="r mono">{{ d.ahora|dinero }}</td><td class="r mono">{{ d.diferencia|dinero }}</td></tr>{% endfor %}</table>{% endif %}
+
+<h2>Estado de resultados</h2>
+<table id="resultados"><thead><tr><th>Renglón</th><th class="r">{{ periodo_nombre|capfirst }}</th><th class="r">Acumulado</th></tr></thead>
+{% for r in e.resultados.renglones %}<tr{% if r.tipo != "rubro" %} class="tot"{% endif %}><td>{{ r.nombre }}</td><td class="r mono">{{ r.mes|dinero }}</td><td class="r mono">{{ r.acumulado|dinero }}</td></tr>{% endfor %}</table>
+
+<h2>Estado de situación financiera</h2>
+<table id="situacion"><thead><tr><th>Renglón</th><th class="r">Al cierre</th></tr></thead>
+{% for s in e.situacion.secciones %}<tr class="g"><td colspan="2"><b>{{ s.nombre }}</b></td></tr>
+{% for r in s.renglones %}<tr><td class="n2">{{ r.nombre }}</td><td class="r mono">{{ r.importe|dinero }}</td></tr>{% endfor %}
+<tr class="tot"><td>Total {{ s.nombre|lower }}</td><td class="r mono">{{ s.total|dinero }}</td></tr>{% endfor %}</table>
+
+<h2>Flujo de efectivo</h2>
+<table id="flujo"><thead><tr><th>Actividad</th><th class="r">{{ periodo_nombre|capfirst }}</th></tr></thead>
+{% for a in e.flujo.directo %}<tr><td>Flujo de {{ a.nombre|lower }}</td><td class="r mono">{{ a.total|dinero }}</td></tr>{% endfor %}
+<tr class="tot"><td>Aumento (disminución) de efectivo</td><td class="r mono">{{ e.flujo.total|dinero }}</td></tr>
+<tr><td>Efectivo al inicio</td><td class="r mono">{{ e.flujo.inicial|dinero }}</td></tr><tr class="tot"><td>Efectivo al final</td><td class="r mono">{{ e.flujo.final|dinero }}</td></tr></table>
+
+<h2>Ventas y cobros · compras y pagos</h2>
+<table id="t_operacion"><thead><tr><th></th><th class="r">Del mes</th><th class="r">Liquidado en el mes</th><th class="r">Saldo al cierre</th></tr></thead>
+<tr><td>Ventas facturadas y cobros</td><td class="r mono">{{ p.contenido.ventas_y_cobros.facturado|dinero }}</td><td class="r mono">{{ p.contenido.ventas_y_cobros.cobrado|dinero }}</td><td class="r mono">{{ p.contenido.ventas_y_cobros.por_cobrar|dinero }}</td></tr>
+<tr><td>Compras recibidas y pagos</td><td class="r mono">{{ p.contenido.compras_y_pagos.recibido|dinero }}</td><td class="r mono">{{ p.contenido.compras_y_pagos.pagado|dinero }}</td><td class="r mono">{{ p.contenido.compras_y_pagos.por_pagar|dinero }}</td></tr></table>
+
+<h2>Cartera vencida</h2>
+<table id="t_vencida"><thead><tr><th>Cliente</th><th>Documento</th><th class="r">Saldo</th><th class="r">Días vencido</th></tr></thead>
+{% for v in p.contenido.cartera_vencida %}<tr><td>{{ v.tercero }}</td><td>{{ v.folio }}</td><td class="r mono">{{ v.saldo|dinero }}</td><td class="r">{{ v.dias }}</td></tr>
+{% empty %}<tr><td colspan="4">Sin cartera vencida al cierre.</td></tr>{% endfor %}</table>
+
+<h2>Concentración de la cartera por cobrar</h2>
+<table id="t_concentracion"><thead><tr><th>Cliente</th><th class="r">Saldo</th><th class="r">Parte</th></tr></thead>
+{% for x in p.contenido.concentracion %}<tr><td>{{ x.tercero }}</td><td class="r mono">{{ x.saldo|dinero }}</td><td class="r">{{ x.parte }} %</td></tr>
+{% empty %}<tr><td colspan="3">Sin saldos por cobrar al cierre.</td></tr>{% endfor %}</table>
+
+<h2>Pendientes del cliente</h2>
+{% if p.contenido.pendientes_del_cliente %}<ul id="pendientes">{% for x in p.contenido.pendientes_del_cliente %}<li>{{ x }}</li>{% endfor %}</ul>{% else %}<p id="pendientes">Sin pendientes del cliente.</p>{% endif %}
+
+<h2>Cómo comprobar este paquete</h2>
+<table id="t_manifiesto"><thead><tr><th>Documento</th><th>Versión</th><th>Aprobó</th><th>Formato</th><th>Huella</th></tr></thead>
+{% for m in p.manifiesto %}<tr><td>{{ m.documento }}</td><td>{{ m.version|default:"—" }}</td><td>{{ m.aprobo|default:p.aprobado_por|default:"—" }}</td><td>{{ m.formato }}</td><td class="mono small">{{ m.hash }}</td></tr>{% endfor %}</table>
+<p class="small">Huella del paquete: <span class="mono" id="huella_paquete">{{ p.hash }}</span>. {% for que, ok in verificacion %}{% if ok %}✓{% else %}✗{% endif %} {{ que }}{% if not forloop.last %} · {% endif %}{% endfor %}.</p>
+<p class="small">Este paquete no incluye la auditoría interna del despacho (bitácora, hallazgos ni lista de cierre).</p>
+{% endblock %}

@@ -62,6 +62,18 @@ PERMISOS = {
     # F06A · M26: todos consultan; la ficha (vida útil, tasa fiscal), la cuota y la baja son del contador.
     "mantener_activos": {"contador"},
     "validar_depreciacion": {"contador"},
+    # F07 · M13 cierre: el contador documenta y libera. M31 reapertura: la solicita quien trabaja el periodo, la autoriza el
+    # contador y, con efecto externo, la cofirma el socio (DEC-40). M19 hallazgos y M15 expediente.
+    "documentar_cierre": {"contador"},
+    "solicitar_reapertura": {"auxiliar", "contador"},
+    "autorizar_reapertura": {"contador"},
+    "cofirmar_reapertura": {"socio"},
+    "registrar_efecto_externo": {"contador", "fiscalista"},
+    "generar_informe": {"contador"},
+    "gestionar_hallazgo": {"contador"},        # confirmar, descartar, verificar
+    "resolver_hallazgo": {"auxiliar", "contador"},
+    "aprobar_paquete": {"contador"},           # preparar, aprobar y sustituir el paquete del dueño
+    "entregar_paquete": {"auxiliar", "contador"},
 }
 
 # Quién puede entrar según el estado de la empresa.

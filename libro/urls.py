@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import (views, views_bancos as b, views_cartera as c, views_consultas as q, views_documentos as d, views_dolares as fx,
-               views_activos as af, views_estados as ef, views_nucleo as n, views_sucursales as s)
+               views_activos as af, views_cierre as ci, views_estados as ef, views_nucleo as n, views_sucursales as s)
 
 app_name = "libro"
 urlpatterns = [
@@ -19,7 +19,8 @@ urlpatterns = [
     path("<str:periodo>/facturas/", d.facturas, name="facturas"),
     path("<str:periodo>/facturas/<int:documento_id>/", d.factura, name="factura"),
     path("<str:periodo>/facturas/<int:documento_id>/sucursal/", s.documento_sucursal, name="documento_sucursal"),
-    path("<str:periodo>/hallazgos/", d.hallazgos, name="hallazgos"),
+    path("<str:periodo>/hallazgos/", ci.hallazgos, name="hallazgos"),
+    path("<str:periodo>/hallazgos/<int:hallazgo_id>/accion/", ci.hallazgo_accion, name="hallazgo_accion"),
     path("<str:periodo>/facturas/metadatos/<int:carga_id>/anular/", d.metadatos_anular, name="metadatos_anular"),
     path("<str:periodo>/bandeja/", d.bandeja, name="bandeja"),
     path("<str:periodo>/bandeja/validar/", d.bandeja_validar, name="bandeja_validar"),
@@ -104,4 +105,12 @@ urlpatterns = [
     path("<str:periodo>/activos/", af.inicio, name="activos"),
     path("<str:periodo>/activos/accion/", af.accion, name="activos_accion"),
     path("<str:periodo>/activos/<int:activo_id>/", af.ficha, name="activo"),
+    # F07 · M13 cierre (B-27), vista madre (B-17), informe D+1 y expediente con el paquete del dueño (B-28)
+    path("<str:periodo>/cierre/", ci.inicio, name="cierre"),
+    path("<str:periodo>/cierre/accion/", ci.accion, name="cierre_accion"),
+    path("<str:periodo>/madre/", ci.madre, name="madre"),
+    path("<str:periodo>/madre/accion/", ci.madre_accion, name="madre_accion"),
+    path("<str:periodo>/expediente/", ci.expediente_inicio, name="expediente"),
+    path("<str:periodo>/expediente/accion/", ci.expediente_accion, name="expediente_accion"),
+    path("<str:periodo>/expediente/paquete/<int:paquete_id>/", ci.paquete, name="paquete"),
 ]

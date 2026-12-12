@@ -1,11 +1,12 @@
 {% extends "despacho/base.html" %}{% load contable %}{% block titulo %}{{ p.folio }}{% endblock %}{% block m_pol %}on{% endblock %}{% block contenido %}
-<div class="kick">M05 · Póliza publicada · {{ empresa.rfc }}</div><h1>{{ p.folio }} · {{ tipo_nombre }}</h1>
+<div class="kick">M05 · Póliza publicada · {{ empresa.rfc }}</div><h1>{{ p.folio }} · {{ tipo_nombre }}{% if afecta %} <span class="st rev" id="afecta_periodo">Afectó periodo anterior · {{ afecta.periodo }}</span>{% endif %}</h1>
 <p><a href="{% url 'libro:polizas' empresa.rfc ctx.periodo %}">← Diario</a></p>
 <div class="cols"><div class="box"><b>Origen y soporte</b><dl class="ficha" style="margin-top:6px">
 <dt>Fecha económica</dt><dd>{{ p.fecha_economica|date:"d/m/Y" }}</dd><dt>Concepto</dt><dd>{{ p.concepto }}</dd><dt>Evidencia</dt><dd>{{ p.evidencia }}{% if p.fuente %} · original #{{ p.fuente.id }} {{ p.fuente.nombre }}{% endif %}</dd>
 <dt>Validó</dt><dd>{{ p.validado_por }} ({{ p.validado_rol }}) · {{ p.validado_en|date:"d/m/Y H:i" }}</dd>
 {% if evento %}<dt>Evento</dt><dd class="mono">{{ evento.tipo }} · {{ evento.origen }} · v{{ evento.version }}</dd>{% endif %}
 <dt>Huella vista</dt><dd class="mono" title="{{ p.huella_propuesta }}">{{ p.huella_propuesta|slice:":16" }}…</dd>
+{% if afecta %}<dt>Periodo anterior</dt><dd>Corresponde a <a href="{% url 'libro:cierre' empresa.rfc afecta.periodo %}">{{ afecta.periodo }}</a>, que ya estaba cerrado: se registró en este periodo y aquel quedó intacto. Motivo: {{ afecta.motivo }}</dd>{% endif %}
 {% if p.revierte_a %}<dt>Revierte a</dt><dd><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo p.revierte_a.id %}">{{ p.revierte_a.folio }}</a></dd>{% endif %}
 {% if contrapartida %}<dt>Revertida por</dt><dd><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo contrapartida.id %}">{{ contrapartida.folio }}</a></dd>{% endif %}</dl>
 <b>Soporte</b><ul id="soporte" style="margin:6px 0 0;padding-left:18px">{% for s in soportes %}<li>{% if s.clase == "banco" %}<a class="soporte" href="{% url 'libro:banco_movimiento' empresa.rfc ctx.periodo s.movimiento.id %}">{{ s.titulo }}</a>{% if s.url_original %} · <a href="{{ s.url_original }}">estado original</a>{% endif %}{% elif s.url_original %}<a class="soporte" href="{{ s.url_original }}">{{ s.titulo }}</a>{% if s.documento %} · <a href="{% url 'libro:factura' empresa.rfc ctx.periodo s.documento.id %}">ficha del comprobante</a>{% endif %}{% else %}{{ s.titulo }}{% endif %}<div class="small">{{ s.detalle }}</div></li>{% empty %}<li class="small">Sin original enlazado: el respaldo de esta póliza es la evidencia escrita arriba.</li>{% endfor %}</ul></div>

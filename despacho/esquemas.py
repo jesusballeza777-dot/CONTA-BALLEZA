@@ -103,6 +103,17 @@ PRIVILEGIOS = {
     "depreciacion": "SELECT",
     "activo_baja": "SELECT",
     "declaracion_activos": "SELECT, INSERT, UPDATE",   # UPDATE sólo retira
+    # F07 · cierre liberado, reapertura con firmas, informe D+1, recorrido del hallazgo y expediente. Nada es el diario.
+    "cierre": "SELECT, INSERT, UPDATE",                # UPDATE sólo lo marca reabierto o sustituido (lo vigila su disparador)
+    "pendiente_cierre": "SELECT, INSERT",
+    "efecto_externo": "SELECT, INSERT",
+    "reapertura": "SELECT, INSERT, UPDATE",            # UPDATE sólo avanza el estado y agrega firmas
+    "poliza_periodo_anterior": "SELECT",               # la escribe contabilizar() con la póliza
+    "documento_tardio": "SELECT, INSERT",
+    "informe_diario": "SELECT, INSERT",
+    "hallazgo_resolucion": "SELECT, INSERT",
+    "paquete": "SELECT, INSERT, UPDATE",               # UPDATE sólo en borrador o para avanzar el estado
+    "entrega": "SELECT, INSERT, UPDATE",               # UPDATE sólo agrega el acuse y el aviso de sustitución
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
@@ -123,6 +134,8 @@ PRIVILEGIOS_SERVICIO = {
     # F06A · la cuota mensual y la baja de un activo nacen con su póliza; UPDATE sólo las marca revertidas
     "depreciacion": "SELECT, INSERT, UPDATE",
     "activo_baja": "SELECT, INSERT, UPDATE",
+    # F07 · §10.7 opción B: el rótulo «afectó periodo anterior» nace con su póliza
+    "poliza_periodo_anterior": "SELECT, INSERT",
 }
 
 

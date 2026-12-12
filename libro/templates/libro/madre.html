@@ -1,0 +1,33 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Vista madre{% endblock %}{% block m_mad %}on{% endblock %}{% block contenido %}
+<div class="kick">B-17 · Vista madre del contador · {{ empresa.rfc }} · corte {{ m.corte }}</div>
+<h1>Vista madre · {% if m.desde == m.hasta %}{{ m.hasta|date:"d/m/Y" }}{% else %}{{ m.desde|date:"d/m/Y" }} al {{ m.hasta|date:"d/m/Y" }}{% endif %}</h1>
+<p id="rangos">{% for k, n in m.rangos.items %}<a class="btn{% if k == m.rango %} p{% endif %}" href="?rango={{ k }}">{{ n }}</a> {% endfor %}<span class="small">Hoy es {{ m.hoy|date:"d/m/Y" }}: se revisa el día anterior hábil. Las cifras cuentan documentos con fecha en el rango.</span></p>
+
+<div class="tiles" id="tiles"><div><b id="t_validadas">{{ m.validadas }}</b><span>Pólizas validadas por el auxiliar</span></div>
+<div><b id="t_devueltas">{{ m.devueltas }}</b><span>Devueltas o corregidas ({{ m.detalle_devueltas.devueltas }} devueltas · {{ m.detalle_devueltas.corregidas }} corregidas · {{ m.detalle_devueltas.contrapartidas }} contrapartidas)</span></div>
+<div><b id="t_bancos">{% if m.bancos_total %}{{ m.bancos_identificados }}/{{ m.bancos_total }}{% else %}Sin datos{% endif %}</b><span>Renglones bancarios identificados{% if not m.bancos_total %}: no hay renglones del banco en el rango{% endif %}</span></div>
+<div><b id="t_hallazgos">{{ m.abiertos }} · {{ m.altos }}</b><span>Hallazgos abiertos · altos</span></div></div>
+
+<h2 id="cobertura">Cobertura por fuente</h2>
+<table id="t_cobertura"><thead><tr><th>Fuente</th><th>Esperada</th><th>Continua completa</th><th>Pendiente</th><th>Acción</th></tr></thead>
+{% for c in m.cobertura %}<tr><td><a href="{{ c.url }}">{{ c.fuente }}</a></td><td>{{ c.esperada|date:"d/m/Y"|default:"—" }}</td>
+<td>{% if c.continua %}{{ c.continua|date:"d/m/Y" }}{% else %}<span class="st blq">Sin datos</span>{% endif %}</td>
+<td>{% if c.al_dia %}<span class="st ok">✓ al día</span>{% else %}{{ c.pendiente }}{% endif %}</td><td class="small">{{ c.accion }}</td></tr>{% endfor %}</table>
+<p class="small">«Continua completa» es el último día hasta el cual no falta nada: un hueco intermedio sigue siendo el pendiente aunque haya días posteriores cargados.</p>
+
+<h2 id="cuadres">Cuadres</h2>
+<table id="t_cuadres"><thead><tr><th>Cuadre</th><th>Resultado</th><th>Detalle</th></tr></thead>
+{% for c in m.cuadres %}<tr><td>{{ c.nombre }}</td><td>{% if c.ok %}<span class="st ok">✓ cuadra</span>{% else %}<span class="st blq">no cuadra</span>{% endif %}</td><td class="small">{{ c.detalle }}</td></tr>{% endfor %}</table>
+
+<h2 id="hallazgos">Hallazgos sin cerrar</h2>
+<table id="t_hallazgos_madre"><thead><tr><th>#</th><th>Severidad</th><th>Hallazgo</th><th>Evidencia</th><th class="r">Expuesto</th><th>Estado</th></tr></thead>
+{% for h in m.hallazgos %}<tr><td><a href="{% url 'libro:hallazgos' empresa.rfc ctx.periodo %}#h{{ h.id }}">{{ h.id }}</a></td><td><span class="st {% if h.severidad == 'alta' %}blq{% elif h.severidad == 'media' %}rev{% endif %}">{{ h.severidad }}</span></td><td>{{ h.titulo }}</td>
+<td class="small">{{ h.detalle.evidencia|default:h.tipo }}</td><td class="r mono">{% if h.expuesto %}{{ h.expuesto|dinero }}{% else %}<span class="small">Sin cifra</span>{% endif %}</td><td>{{ h.nombre_estado }}</td></tr>
+{% empty %}<tr><td colspan="6" id="sin_hallazgos">Sin hallazgos abiertos{% if not m.informe %}. El informe de hoy aún no se ha generado: «sin hallazgos» no es «sin revisar»{% endif %}.</td></tr>{% endfor %}</table>
+
+<div class="box" id="informe"><b>Informe D+1 del {{ m.hoy|date:"d/m/Y" }}:</b> {% if m.informe %}generado v{{ m.informe.version }} por {{ m.informe.generado_por }} a las {{ m.informe.generado_en|date:"H:i" }} · huella <span class="mono">{{ m.informe.hash|slice:":12" }}…</span> · {{ m.informe.contenido.resumen.abiertos }} hallazgo(s) sin cerrar, {{ m.informe.contenido.resumen.altos }} alto(s), expuesto {{ m.informe.contenido.resumen.expuesto|dinero }}{% if m.informe.contenido.resumen.sin_cifra %} más {{ m.informe.contenido.resumen.sin_cifra }} sin cifra{% endif %}.{% else %}<span class="st rev">sin generar</span>{% endif %}
+{% if puede_informe %}<form method="post" action="{% url 'libro:madre_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px">{% csrf_token %}<button>{% if m.informe %}Volver a correr las reglas{% else %}Generar informe D+1{% endif %}</button> <span class="small">Reglas fijas, sin IA: con las mismas entradas da la misma huella y no se duplica.</span></form>{% endif %}</div>
+
+<h2>Accesos</h2>
+<p id="accesos"><a class="btn" href="{% url 'libro:bandeja' empresa.rfc ctx.periodo %}">Captura D+1 · {{ m.por_validar }} por validar</a> <a class="btn" href="{% url 'libro:bancos' empresa.rfc ctx.periodo %}">Bancos y carteras</a> <a class="btn" href="{% url 'libro:estados' empresa.rfc ctx.periodo %}">Balanza y estados</a> <a class="btn" href="{% url 'libro:hallazgos' empresa.rfc ctx.periodo %}">Informe de inconsistencias</a> <a class="btn" href="{% url 'libro:cierre' empresa.rfc ctx.periodo %}">Cierre de {{ ctx.periodo }}</a></p>
+{% endblock %}

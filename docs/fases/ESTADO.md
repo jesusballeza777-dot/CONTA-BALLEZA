@@ -16,8 +16,9 @@
 | F06 · Estados financieros | ✅ Terminada (12/12/2026) | `make test`: 445 pruebas en verde (428 anteriores + 17 nuevas) · `make demo-f06`: 54 de 54 comprobaciones · las nueve demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 |
 | Auditoría F05–F06 | ✅ Aprobada con correcciones (12/12/2026) | `make test`: 478 pruebas en verde (445 anteriores + 33 de regresión de la auditoría) · las diez demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 |
 | F06A · Activos fijos | ✅ Terminada (12/12/2026) | `make test`: 500 pruebas en verde (478 anteriores + 22 nuevas) · `make demo-f06a`: 42 de 42 comprobaciones · las diez demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 |
-| F07 · Cierre, vista madre, reapertura y expediente | ⏳ Siguiente | — |
-| F08 … F12 | Pendientes | — |
+| F07 · Cierre, vista madre, reapertura y expediente | ✅ Terminada (12/12/2026) | `make test`: 539 pruebas en verde (500 anteriores + 39 nuevas) · `make demo-f07`: 65 de 65 comprobaciones · las once demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 |
+| F08 | ⏳ Siguiente | — |
+| F09 … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -1133,3 +1134,116 @@ y la cifra se mueve al aprobarlo (siguen siendo 54 comprobaciones).
   encima la lista, la balanza congelada con huella y la reapertura con firmas.
 - `estados.emitir` ya versiona y compara; F07 liga la emisión al cierre y a la reapertura (v1 preservada, v2 con diferencias).
 
+## F07 · Qué quedó construido
+- **F07.1 · Lista de cierre (M13 · §10.6)** — `libro/cierre.py`. `cierre.lista(periodo)` se calcula del libro cada vez que se
+  abre; nada de lo que muestra está guardado salvo la documentación del contador. Cuatro categorías: **bloqueo de integridad**
+  (balanza descuadrada, saldos guardados ≠ líneas, cartera ≠ mayor RQ-19, aplicación ≠ layout RQ-29, propuestas sin validar,
+  conciliación que no cuadra, CFDI que el SAT reporta y no está, activos con cuota o ficha pendiente o sin declaración HZ-19, mes
+  anterior sin cerrar), **pendiente fiscal** (REP faltante, perfil preliminar: no impiden cerrar y dejan lo fiscal «preliminar»),
+  **seguimiento** (partidas en tránsito, estado bancario provisional, conciliación sin revisar, días sin metadatos del SAT, XML que
+  los metadatos no traen, depósitos por identificar, cartera vencida, hallazgos sin cerrar, emisión que ya no coincide, cierre
+  anual) y **aviso** (concentración de cartera y variación atípica por parámetro, estados sin emitir, póliza de un mes posterior que
+  le corresponde). Un seguimiento se cierra **documentado por el contador** (`pendiente_cierre`: nota, evidencia, quién y cuándo) y
+  la nota sólo vale mientras el resultado sea el que documentó; una fuente esencial ausente es bloqueo «sustentable» (pasa con nota
+  **y** evidencia). Estados: En preparación → Conciliada → Cerrada vN.
+- **Liberación (RQ-40 · V-37)** — `cierre.liberar(periodo, confirmación, huella_vista)`: sólo el contador, escribiendo el periodo
+  y con la huella de la lista que vio (CIE-HUELLA si cambió). En **una transacción** congela la balanza con su SHA-256 (`cierre`
+  vN: balanza, cifras, seguimientos documentados, pendientes fiscales), cierra el periodo y lo anota en la bitácora. Como toda
+  escritura toma primero el candado de la bitácora, liberar y validar se serializan: el que llega segundo ve lo del primero (la
+  póliza recibe C03, o la liberación se detiene con CIE-HUELLA). `periodos.reabrir_periodo` sobre un periodo con cierre liberado
+  responde PER-CIERRE: sólo se reabre por su solicitud.
+- **F07.4 · Reapertura versionada (M31 · DEC-40)** — solicitud con motivo, evidencia y diferencia esperada (cualquier rol que
+  opera la empresa) → autoriza el contador → si hay **efecto externo** (declaración presentada o balanza enviada que el contador o
+  el fiscalista anotan en `efecto_externo`; paquete del dueño publicado, que se detecta solo; salida de un mes posterior) cofirma
+  el **socio, otra persona** (REA-5) → reabierta. La base lo exige también por fuera del sistema (disparador `reapertura_control`:
+  no hay «reabierta» sin la cofirma cuando hay efecto). El cierre v1 **no se toca** (queda «reabierto» y luego «sustituido», con
+  su balanza y sus cifras); al volver a liberar nace v2 con la **tabla de diferencias** (cifras y cuenta por cuenta). Los meses
+  posteriores cerrados quedan «retenidos» (su apertura cambió; EXP-RET en el expediente) hasta que una persona los reabre y libera.
+- **Documento tardío (§10.7)** — un CFDI con fecha de un periodo cerrado entra a Facturas y su póliza recibe C03; la pantalla de
+  cierre lo lista con los dos caminos. **Opción A:** reapertura, póliza en su fecha, cierre v2. **Opción B:** el contador decide
+  registrarlo en el periodo abierto (`documento_tardio`, con motivo); la propuesta se prepara de nuevo con la fecha de hoy,
+  **sólo la valida el contador** (C12) y `contabilizar()` rotula la póliza en `poliza_periodo_anterior` («Afectó periodo anterior
+  · AAAA-MM» en la póliza y aviso en la lista del mes cerrado, que queda intacto).
+- **F07.2 · Informe D+1 determinista (M19 · A53)** — `libro/informe.py`, **sin IA**: nueve reglas fijas (COB cobertura de CFDI,
+  FAL CFDI que el SAT reporta y no está, BAN renglón del banco sin póliza, CAR cartera ≠ mayor, LAY aplicación ≠ layout, PRO
+  propuestas sin validar, REP faltante, TRA partida en tránsito antigua, NAT saldo contrario a su naturaleza) con umbrales por
+  parámetro. Cada hallazgo trae severidad, evidencia, **monto expuesto** («sin cifra» cuando no hay importe) y la liga a donde se
+  resuelve. El informe guarda universo revisado, cobertura por fuente, **actividad del auxiliar** del día, los **tres cuadres**
+  (saldos = líneas, cartera = mayor, aplicación = layout) y el resumen, con huella: mismas entradas → misma huella y nada se
+  duplica; entradas distintas → vN y el anterior se conserva. Recorrido del hallazgo: Abierto → Confirmado (con asignado) o
+  Descartado con motivo → Resuelto → Verificado; «Verificar» se niega mientras la regla lo siga observando (HAL-4) y nada se borra
+  (`hallazgo_resolucion`). `python manage.py informe_d1 [RFC…]` es la tarea de las 06:00: corre por empresa activa, dentro de su
+  contexto, con el usuario de su contador.
+- **F07.3 · Vista madre (B-17)** — `/e/<RFC>/<AAAA-MM>/madre/` con día, semana y mes: pólizas validadas por el auxiliar,
+  devueltas/corregidas/contrapartidas, renglones bancarios identificados sobre el total («Sin datos» si no hay renglones),
+  hallazgos abiertos y altos, **cobertura por fuente** con «continua completa» (un hueco intermedio sigue siendo el pendiente
+  aunque haya días posteriores cargados), cuadres, informe del día y accesos a captura, bancos, estados, hallazgos y cierre.
+- **F07.5 · Expediente y paquete del dueño (M15 · RQ-38)** — `libro/expediente.py`. El paquete sale **sólo** de un periodo
+  cerrado y de la emisión congelada que corresponde a ese cierre (EXP-1, EXP-2). Borrador → Aprobado (contador, con la huella que
+  vio) → Publicado (al registrar la primera entrega) → Sustituido. Contenido: cuatro cifras, estados (emisión vN), balanza
+  congelada, nota ejecutiva **escrita por el contador**, ventas y cobros, compras y pagos, cartera vencida y concentración,
+  pendientes del cliente; manifiesto con la huella de cada pieza. **«Publicado» ≠ «recibido»**: cada entrega (destinatario, medio,
+  referencia) lleva su propio acuse. Un paquete que sustituye a uno publicado pide motivo, trae tabla de diferencias y deja un
+  **aviso pendiente** por cada destinatario del anterior hasta que alguien registra que se le avisó.
+- **Base de datos** — `despacho/sql/empresa/0015_cierre.sql`: diez tablas (`cierre`, `pendiente_cierre`, `efecto_externo`,
+  `reapertura`, `poliza_periodo_anterior`, `documento_tardio`, `informe_diario`, `hallazgo_resolucion`, `paquete`, `entrega`), con
+  disparadores que impiden editar o borrar lo congelado y que sólo dejan las transiciones válidas; cinco parámetros con fuente y
+  vigencia (`cierre.concentracion_aviso` 30, `cierre.variacion_aviso` 50, `informe.dias_sin_poliza` 3, `informe.dias_transito` 30,
+  `informe.hora_corte` 6). El rol web no escribe pólizas: el rótulo de periodo anterior lo inserta `contabilizar()`.
+- **Pantallas** — `views_cierre.py`: Cierre, Vista madre, Hallazgos (ahora con el informe y las acciones del recorrido),
+  Expediente y la vista del paquete; el menú enciende «Cierre» y «Vista madre». Diez permisos nuevos en `despacho/permisos.py`.
+
+## F07 · Cifras de aceptación obtenidas
+| Caso | Cifra | Obtenido |
+|---|---|---|
+| Diciembre V4 · cierre v1 | resultado 11,650.00 · CxP 4,760.00 | 11,650.00 · 4,760.00 · CxC 17,200.00 · movimientos 179,077.04 · 30 pólizas |
+| Factura vencida documentada | no bloquea | seguimiento documentado por el contador → «Conciliada» y se libera |
+| Descuadre, cartera ≠ mayor, aplicación ≠ layout | bloquean | CIE-1 y nada se escribe |
+| Publicar en periodo cerrado | C03 | «C03 · Diciembre 2026 está cerrado. Solicita reapertura.» |
+| Documento tardío · opción A (F-9001, 2,000.00 + 320.00) | resultado 9,650.00 · CxP 7,080.00 | cierre v2: 9,650.00 · 7,080.00 · movimientos 181,397.04 · 31 pólizas; v1 conservado con 11,650.00 |
+| Tabla de diferencias v1 → v2 | −2,000.00 al resultado · +2,320.00 a CxP | resultado (2,000.00) · pasivo 2,320.00 · activo 320.00 · tres cuentas: 119-01-000, 201-01-001, 601-03-000 |
+| Documento tardío · opción B | diciembre intacto (11,650.00) | diciembre sin cambio; la póliza de enero queda rotulada «afectó periodo anterior · 2026-12» |
+| Reapertura con efecto externo | dos firmas (contador y socio) | la misma persona no cofirma (REA-5); la base rechaza «reabierta» sin la cofirma |
+| Reapertura sin efecto externo | una firma | el contador autoriza y el periodo queda reabierto |
+| Cierre y validación a la vez (V-37) | serializados | dos pruebas con hilos: la validación espera y recibe C03, o la liberación ve la póliza y se detiene |
+| Informe D+1 de Cumbres (08/01/2027) | determinista | 4 hallazgos (2 altos sin cifra, 2 medios por 9,280.00); repetirlo da la misma huella |
+| Paquete del dueño v1 | cifras del cierre | ventas 29,500.00 · resultado 11,650.00 · efectivo 72,354.00 · por cobrar 17,200.00; concentración 67.4 % y 32.6 % |
+| Paquete v2 | sustituye con aviso | resultado 11,650.00 → 9,650.00 · por pagar 4,760.00 → 7,080.00; v1 «Sustituido», aviso pendiente al banco |
+
+## F07 · Pruebas nuevas (39)
+- **`libro/tests/test_cierre.py` (26):** lista de cierre sobre Diciembre V4 con sus cuatro categorías · un bloqueo no se documenta ·
+  el seguimiento se documenta con nombre · **factura vencida documentada no bloquea** · **descuadre, cartera ≠ mayor y aplicación ≠
+  layout bloquean** · fuente ausente con sustento · liberar pide periodo y huella y congela · **C03 en periodo cerrado** y
+  PER-CIERRE · barreras de la base · aislamiento · propuesta del cierre anual · **opción A: v2 con 9,650.00 y 7,080.00 y v1
+  conservada** · rechazo de la solicitud · **opción B: póliza de enero rotulada y diciembre intacto** · CFDI tardío por pantalla ·
+  resolver la solicitud en el periodo abierto · dos firmas con declaración presentada · dos personas distintas · efecto que aparece
+  después de solicitar · salida de un mes posterior retenida · tres recorridos de pantalla · **V-37 con hilos (2)**.
+- **`libro/tests/test_expediente.py` (13):** requisitos del paquete · borrador → aprobado → publicado con «publicado» ≠
+  «recibido» · barreras de la base y RQ-38 · reapertura con dos firmas y v2 que sustituye con aviso · aviso al mismo destinatario ·
+  reabrir retira el paquete no entregado · pantallas · informe determinista (misma huella, no duplica, cuadres y actividad) ·
+  recorrido del hallazgo · hueco intermedio en la cobertura · vista madre · pantallas de madre y hallazgos · tarea `informe_d1`.
+- Se ajustó una prueba anterior (`test_pantallas`): «Cierre» ya no está apagado en el menú; es un enlace.
+
+## F07 · Lo que quedó fuera y por qué
+- **Portal o acceso del dueño:** el paquete se ve en el despacho y se registra su entrega; no hay usuario externo (no está en
+  la ficha de F07).
+- **Nada se envía solo:** correo, WhatsApp o impresión los hace una persona y el sistema registra la entrega y el acuse. Tampoco
+  hay PDF ni Excel del paquete: es una vista HTML con su manifiesto de huellas.
+- **Nota ejecutiva por IA:** la escribe el contador (regla 8). Un borrador sugerido llegaría con los agentes de F08, nunca como texto
+  aprobado.
+- **Vista madre de portafolio** (todas las empresas ordenadas por riesgo): la vista es por RFC, dentro de su contexto. Cruzar
+  empresas en una pantalla pide una decisión de aislamiento que no está en la ficha.
+- **Programación de las 06:00:** existe `manage.py informe_d1`; el cron es del despliegue.
+- **Re-cierre automático de meses posteriores:** reabrir diciembre con enero cerrado marca enero como retenido; reabrirlo y
+  volver a liberarlo es decisión humana, mes por mes.
+- **Cierre anual:** `cierre.proponer_cierre_anual` arma la propuesta del traspaso del resultado y la lista lo deja como
+  seguimiento; no hay botón en pantalla ni se publica sola: se hará cuando el ejercicio quede definitivo.
+- **Efecto externo:** la declaración presentada o la balanza enviada se anotan a mano; no hay consulta al SAT (DEC-03).
+- **Retención sin constancia y declaraciones** en la lista de cierre: son de F09 (papeles fiscales).
+- **Medición de F05 con una persona** («≤ 4 clics y 60 s» de la póliza a su soporte): sigue pendiente; sólo existe el instrumento.
+
+## Notas para F08
+- F08 son los agentes de IA en modo observación. El informe D+1 (`informe.calcular`) y la lista de cierre (`cierre.lista`) son
+  deterministas y no llaman a ningún modelo: la prueba RQ-39 («IA apagada = mismo cierre y mismo informe») compara sus huellas.
+- La nota ejecutiva del paquete la escribe el contador; un borrador sugerido por AG-07 sería texto a revisar, nunca aprobado.
+- Los agentes leen con el rol de la sesión dentro de `contexto_empresa()`; ninguna tabla de 0015 les da escritura.

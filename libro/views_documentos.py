@@ -29,7 +29,7 @@ from .bancos import NOMBRE_EVENTO
 from .cfdi import IMPUESTOS, MAX_XML, TIPOS
 from .contabilidad import NOMBRES_TIPO, Rechazo, contabilizar
 from .models import (Aclaracion, CfdiMetadato, ClasificacionLinea, CorreccionClasificacion, Cuenta, DocumentoFiscal, DocumentoRelacion,
-                     Hallazgo, IngestaRechazo, MovimientoBancario, Periodo, PoliticaAgrupacion, Poliza, Propuesta, ReglaClasificacion)
+                     IngestaRechazo, MovimientoBancario, Periodo, PoliticaAgrupacion, Poliza, Propuesta, ReglaClasificacion)
 from .originales import MAX_BYTES
 from .views import _base
 from .views_nucleo import _lineas_para_pantalla, _totales
@@ -199,16 +199,6 @@ def factura(request, rfc, periodo, documento_id):
               or CfdiMetadato.objects.filter(uuid=doc.uuid).select_related("carga", "carga__fuente").first()),
         detenidas=list(Propuesta.objects.filter(documento=doc, estado="obsoleta").order_by("-version")[:3]),
         periodo_doc=_periodo_de(doc.fecha_economica, periodo)))
-
-
-@requiere("ver")
-def hallazgos(request, rfc, periodo):
-    """Hallazgos abiertos de la empresa. Aquí sólo se consultan; confirmar, descartar o resolver llega con F07 (A08)."""
-    lista = list(Hallazgo.objects.select_related("documento", "poliza"))
-    for h in lista:
-        # Lo que sustituye al comprobante se lee al momento: el sustituto puede llegar después de abierto el hallazgo.
-        h.sustitutos = relaciones.sustitutos(h.documento) if h.documento is not None and h.tipo == cancelaciones.TIPO_HALLAZGO else []
-    return render(request, "libro/hallazgos.html", _base(request, hallazgos=lista, abiertos=sum(h.estado == "abierto" for h in lista)))
 
 
 @requiere("anular_metadatos")

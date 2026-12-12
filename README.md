@@ -22,8 +22,8 @@ notas de crédito, anticipos, antigüedad y comparación por UUID) terminadas. S
    ```
    Para otra contraseña o servidor usa las variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`.
 2. Instala y migra: `make setup` (en Windows sin `make`: `pip install -r requirements.txt` y `python manage.py migrate`).
-3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06` y `make demo-f06a` (o `python manage.py test despacho libro`,
-   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx`, `python manage.py demo_f05`, `python manage.py demo_f06` y `python manage.py demo_f06a`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
+3. Prueba las fases: `make test`, `make demo-f00`, `make demo-f01`, `make demo-f01v`, `make demo-f02`, `make demo-f03`, `make demo-f03a`, `make demo-f04`, `make demo-f04fx`, `make demo-f05`, `make demo-f06`, `make demo-f06a` y `make demo-f07` (o `python manage.py test despacho libro`,
+   `python manage.py demo_f00`, `python manage.py demo_f01`, `python manage.py demo_f01v`, `python manage.py demo_f02`, `python manage.py demo_f03`, `python manage.py demo_f03a`, `python manage.py demo_f04`, `python manage.py demo_f04fx`, `python manage.py demo_f05`, `python manage.py demo_f06`, `python manage.py demo_f06a` y `python manage.py demo_f07`). Cada demostración reinicia los datos de demo; la última que corras es la que queda.
 4. Abre el sistema: `make run` (o `python manage.py runserver`) y entra a http://127.0.0.1:8000
 
 Usuarios de la demostración (contraseña `demo1234`): `francisco` (socio), `contador` (ambas empresas),
@@ -121,6 +121,19 @@ al mes desde febrero). En `/e/SNO2001019X1/2027-01/activos/` hay una camioneta c
 vendido, una impresora dada de baja y un proyector que sigue como «compra de activo sin ficha»: **confirma tú su ficha** — la vida
 útil y la tasa fiscal las validas tú; el sistema sólo propone el máximo vigente. En `/e/MIC180522AB3/2026-12/activos/` Cumbres no
 tiene activos y cierra con la declaración del contador. El papel fiscal es preliminar (sin INPC): lo valida el fiscalista.
+
+**Cierre, vista madre, reapertura y expediente (F07):** corre `make demo-f07` y `DESPACHO_HOY=2027-01-15 make run`. En
+http://127.0.0.1:8000/e/MIC180522AB3/2026-12/cierre/ (contador) diciembre de Cumbres está «Cerrada v2»: la lista de cierre con sus
+cuatro categorías (bloqueo de integridad, pendiente fiscal, seguimiento, aviso), la balanza congelada con su huella y, abajo, el
+historial con el **v1 conservado** (11,650.00 y 4,760.00) y la tabla de diferencias contra el v2 (9,650.00 y 7,080.00) que nació
+al reabrir por la factura tardía F-9001. Pulsa «Solicitar reapertura»: como el paquete ya se entregó, pide **dos firmas** — autoriza
+como `contador` y cofirma como `francisco` (socio). En `/e/MIC180522AB3/2026-12/expediente/` está el paquete del dueño v2
+«Publicado» y el v1 «Sustituido» con su aviso; «Ver el paquete tal como viaja» muestra lo que recibe el dueño (sin auditoría
+interna). En `/e/MIC180522AB3/2027-01/madre/` está la vista madre (día, semana, mes) con la cobertura por fuente y el informe D+1, y
+en `/hallazgos/` el recorrido de cada hallazgo. La póliza de F-9002 en enero trae el rótulo «Afectó periodo anterior · 2026-12».
+**Te toca a ti**: liberar cada cierre (escribiendo el periodo), documentar los seguimientos, escribir la nota ejecutiva y aprobar el
+paquete. El sistema no envía nada: registra la entrega y el acuse que una persona hizo. Para el informe diario programa
+`python manage.py informe_d1` a las 06:00 (cron o el programador de tareas de tu servidor).
 
 **Con datos reales (fuera de la demostración):** define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` (50 caracteres o más),
 `DB_PASSWORD` y `DJANGO_ALLOWED_HOSTS`; las cookies exigen HTTPS (`DJANGO_HTTP_SIN_TLS=1` sólo para probar en local). Los
