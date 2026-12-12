@@ -61,8 +61,12 @@ def diario(periodo, tipo=None, q=None, tercero=None, cuenta=None, sucursal=None,
     operaciones pertenece sólo a ese mes: no se repite en el diario del siguiente.
 
     tercero: texto del nombre, alias o RFC del tercero de alguna línea · cuenta: código de cualquier nivel ·
-    sucursal: código, o «-» para lo que no tiene · moneda: de alguna línea · desde/hasta: fechas dentro del periodo ·
+    sucursal: código, o «-» para lo que está por asignar · moneda · desde/hasta: fechas dentro del periodo ·
     importe: el de una línea o el total de la póliza.
+
+    Cuenta, sucursal, moneda e importe de línea los cumple UNA MISMA línea: «cuenta 102 e importe 2,068.97» no trae la
+    póliza cuyo banco es de 15,000.00 y cuyo IVA es de 2,068.97. La sucursal es la efectiva: la de la línea o la de su
+    asignación vigente (lo mismo que el reporte por sucursal); «por asignar» es lo que ese reporte pide asignar.
     """
     ini, _ = limites(periodo)
     filtro = Q(periodo=periodo)
@@ -78,31 +82,52 @@ def diario(periodo, tipo=None, q=None, tercero=None, cuenta=None, sucursal=None,
     if tercero:
         qs = qs.filter(Q(lineas__tercero__nombre__icontains=tercero) | Q(lineas__tercero__rfc__iexact=tercero)
                        | Q(lineas__tercero__alias__alias__icontains=tercero))
-    if cuenta:
-        qs = qs.filter(lineas__cuenta__codigo__startswith=prefijo(cuenta))
-    if sucursal == "-":
-        qs = qs.filter(lineas__sucursal__isnull=True, lineas__cuenta__tipo="resultados")
-    elif sucursal:
-        qs = qs.filter(lineas__sucursal=sucursal)
-    if moneda:
-        qs = qs.filter(lineas__moneda=moneda)
     if desde:
         qs = qs.filter(fecha_economica__gte=desde)
     if hasta:
         qs = qs.filter(fecha_economica__lte=hasta)
+    # Las condiciones de línea van en UNA sola llamada a filter(): así las cumple la misma línea, no una cada quien.
+    de_linea = Q()
+    if cuenta:
+        de_linea &= Q(lineas__cuenta__codigo__startswith=prefijo(cuenta))
+    if moneda:
+        de_linea &= Q(lineas__moneda=moneda)
     if importe is not None:
         con_total = Poliza.objects.annotate(cargos_=Sum("lineas__debe")).filter(cargos_=importe).values("id")
-        qs = qs.filter(Q(lineas__debe=importe) | Q(lineas__haber=importe) | Q(lineas__importe_original=importe) | Q(pk__in=con_total))
+        de_linea &= Q(lineas__debe=importe) | Q(lineas__haber=importe) | Q(lineas__importe_original=importe) | Q(pk__in=con_total)
+    if cuenta or moneda or importe is not None:
+        qs = qs.filter(de_linea)
     polizas = list(qs.distinct().select_related("revierte_a").prefetch_related(
-        Prefetch("lineas", queryset=PolizaLinea.objects.select_related("cuenta", "tercero").order_by("renglon"))))
+        Prefetch("lineas", queryset=PolizaLinea.objects.select_related("cuenta", "tercero", "poliza").order_by("renglon"))))
     for p in polizas:
         p.cargos = sum((l.debe for l in p.lineas.all()), CERO)
         p.abonos = sum((l.haber for l in p.lineas.all()), CERO)
+    if sucursal:
+        polizas = _con_sucursal(polizas, sucursal, cuenta, moneda, importe)
     clave = {"fecha": lambda p: (p.fecha_economica, p.id), "-fecha": lambda p: (-p.fecha_economica.toordinal(), -p.id),
              "folio": lambda p: (p.tipo, p.ejercicio, p.numero), "importe": lambda p: (p.cargos, p.id),
              "-importe": lambda p: (-p.cargos, p.id)}.get(orden or "fecha")
     polizas.sort(key=clave or (lambda p: (p.fecha_economica, p.id)))
     return polizas
+
+
+def _con_sucursal(polizas, sucursal, cuenta=None, moneda=None, importe=None):
+    """Pólizas con una línea cuya sucursal EFECTIVA es la pedida (y que además cumple cuenta, moneda e importe de línea)."""
+    from . import sucursales
+    pref = prefijo(cuenta) if cuenta else None
+
+    def cumple(l, p):
+        if pref and not l.cuenta_id.startswith(pref):
+            return False
+        if moneda and l.moneda != moneda:
+            return False
+        return importe is None or importe in (l.debe, l.haber, l.importe_original) or p.cargos == importe
+    if sucursal == "-":
+        ids = {x.linea.id for x in sucursales.pendientes()}
+        return [p for p in polizas if any(l.id in ids and cumple(l, p) for l in p.lineas.all())]
+    lineas = [l for p in polizas for l in p.lineas.all() if l.cuenta.tipo == "resultados"]
+    dist = sucursales.distribucion(lineas)
+    return [p for p in polizas if any(dist.get(l.id, {}).get(sucursal) and cumple(l, p) for l in p.lineas.all())]
 
 
 def totales_diario(polizas):
@@ -247,14 +272,31 @@ class Auxiliar:
 
 
 def _lineas_de(codigo, hasta, sucursal=None, moneda=None):
+    """Líneas de la cuenta hasta la fecha. Con `sucursal`, sólo la parte de cada línea que es de esa sucursal: la sucursal con
+    que nació o la de su asignación vigente (F05.4), igual que el reporte por sucursal. «-» es lo que no tiene ninguna."""
     qs = PolizaLinea.objects.filter(cuenta__codigo__startswith=prefijo(codigo), poliza__fecha_economica__lte=hasta)
-    if sucursal == "-":
-        qs = qs.filter(sucursal__isnull=True)
-    elif sucursal:
-        qs = qs.filter(sucursal=sucursal)
     if moneda:
         qs = qs.filter(moneda=moneda)
-    return qs.select_related("poliza", "poliza__revierte_a", "cuenta", "tercero").order_by("poliza__fecha_economica", "poliza_id", "renglon")
+    qs = qs.select_related("poliza", "poliza__revierte_a", "cuenta", "tercero").order_by("poliza__fecha_economica", "poliza_id", "renglon")
+    if not sucursal:
+        return qs
+    from . import sucursales
+    lineas = list(qs)
+    dist = sucursales.distribucion([l for l in lineas if l.cuenta.tipo == "resultados"])
+    clave, out = (None if sucursal == "-" else sucursal), []
+    for l in lineas:
+        if l.id not in dist:                                   # tesorería: no lleva sucursal, ni propia ni asignada
+            if sucursal == "-" and not l.sucursal or l.sucursal == sucursal:
+                out.append(l)
+            continue
+        parte = dist[l.id].get(clave)
+        if not parte:
+            continue
+        if abs(parte) != l.debe + l.haber:                     # asignada en partes: aquí va sólo la de esta sucursal
+            l.importe_completo = l.debe + l.haber
+            l.debe, l.haber = (abs(parte), CERO) if l.debe else (CERO, abs(parte))
+        out.append(l)
+    return out
 
 
 def auxiliar(codigo, desde, hasta, sucursal=None, moneda=None):
@@ -282,6 +324,12 @@ def auxiliar(codigo, desde, hasta, sucursal=None, moneda=None):
         l.revertida_por = contrapartidas.get(l.poliza_id)
         debe += l.debe
         haber += l.haber
+    from . import sucursales
+    asignadas = sucursales.asignaciones_de([l for l in movimientos if not l.sucursal]) if movimientos and sucursales.activa() else {}
+    for l in movimientos:
+        a = asignadas.get(l.id)
+        # Lo que se ve y se exporta en la columna «Sucursal»: la propia, la asignación vigente o «Por asignar».
+        l.sucursal_texto = l.sucursal or (f"asignada: {a.texto}" if a is not None else "")
     return Auxiliar(cuenta=cuenta, desde=desde, hasta=hasta, inicial=inicial, movimientos=movimientos, debe=debe, haber=haber,
                     sucursal=sucursal, moneda=moneda, unidades=cuenta.moneda != "MXN" or any(l.importe_original for l in movimientos))
 

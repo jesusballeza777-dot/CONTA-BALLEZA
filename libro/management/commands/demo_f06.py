@@ -280,17 +280,19 @@ class Command(F03A):
         with self.con(self.sno, DIC):
             mv = catalogo.asignar_rubro(COMISION, "RESULTADO_FINANCIERO", "N_RESULTADO_FINANCIERO", "Las comisiones bancarias se presentan en el RIF")
         e2 = self.calc(self.sno, DIC)
-        c2 = e2.contenido
-        self.ok((res(c2)["GASTOS_GENERALES"], res(c2)["_GASTOS_GENERALES"], res(c2)["RESULTADO_FINANCIERO"], res(c2)["_RESULTADO"])
-                == ("-5000.00", "15689.66", "-100.00", "15589.66") and c2["situacion"]["activo"] == "51800.00" and e2.huella_libro == e.huella_libro,
-                "Comisiones (100.00) pasan de «Gastos generales» al «Resultado integral de financiamiento»; el resultado sigue en 15,589.66",
-                "gastos (5,000.00) · utilidad de operación 15,689.66 · RIF (100.00)")
-        self.ok((mv.version, mv.estado) == (2, "borrador") and [b[0] for b in e2.bloqueos] == ["EST-MAPA"]
-                and self.no_emite(self.sno, DIC, e2.hash, motivo="x") == "EST-MAPA",
-                "El cambio abre el mapa v2 en borrador: se ve, pero no se emite hasta que el contador lo apruebe")
+        t = plano(con.get(f"{S}/estados/"))
+        self.ok((mv.version, mv.estado) == (2, "borrador") and (e2.hash, e2.mapa.version, e2.bloqueos) == (e.hash, 1, []) and len(e2.avisos) == 1
+                and "borrador del mapa de rubros (v2) sin aprobar" in t and "Emitido v1" in t,
+                "El cambio abre el mapa v2 en borrador: los estados siguen con el mapa aprobado v1, lo avisan y lo emitido no «difiere»")
         with self.con(self.sno, DIC):
             catalogo.aprobar_mapa()
             m = estados.marca(estados.calcular(DIC))
+        e2 = self.calc(self.sno, DIC)
+        c2 = e2.contenido
+        self.ok((res(c2)["GASTOS_GENERALES"], res(c2)["_GASTOS_GENERALES"], res(c2)["RESULTADO_FINANCIERO"], res(c2)["_RESULTADO"])
+                == ("-5000.00", "15689.66", "-100.00", "15589.66") and c2["situacion"]["activo"] == "51800.00" and e2.huella_libro == e.huella_libro,
+                "Aprobado el mapa v2, las comisiones (100.00) pasan de «Gastos generales» al «Resultado integral de financiamiento»; "
+                "el resultado sigue en 15,589.66", "gastos (5,000.00) · utilidad de operación 15,689.66 · RIF (100.00)")
         t = plano(con.get(f"{S}/estados/"))
         self.ok(m["texto"] == "Borrador · difiere de lo emitido v1" and m["causa"] == "el mapa de rubros cambió después de la emisión"
                 and "Lo que ves ya no es lo emitido." in t and "Aprobar y emitir v2" in t,
@@ -402,5 +404,5 @@ class Command(F03A):
             eventos = list(Bitacora.objects.filter(evento__in=("ESTADOS_EMITIDOS", "ESTADOS_NO_EMITIDOS", "MAPA_APROBADO")).order_by("id")
                            .values_list("evento", flat=True))
         self.ok(all(cadenas), "La bitácora de las cuatro empresas conserva su cadena de huellas")
-        self.ok(eventos.count("ESTADOS_EMITIDOS") == 2 and eventos.count("ESTADOS_NO_EMITIDOS") >= 3 and eventos.count("MAPA_APROBADO") == 2,
+        self.ok(eventos.count("ESTADOS_EMITIDOS") == 2 and eventos.count("ESTADOS_NO_EMITIDOS") >= 2 and eventos.count("MAPA_APROBADO") == 2,
                 "Quedan registradas las dos emisiones, los intentos rechazados y las dos aprobaciones del mapa", " · ".join(eventos))

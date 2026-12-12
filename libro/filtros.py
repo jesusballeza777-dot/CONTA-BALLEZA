@@ -20,15 +20,30 @@ PANTALLAS = {"polizas": ("tipo", "q", "tercero", "cuenta", "sucursal", "moneda",
 MAX_POR_ROL = 30
 
 
+MAX_VALOR = 80           # caracteres por valor: lo mismo que se aplica en pantalla, se exporta y se guarda
+MAX_CONSULTA = 600       # la consulta ya codificada (lo que admite la tabla)
+
+
+def recortar(valor):
+    """El valor de un filtro tal como se usa: sin espacios repetidos ni caracteres de control, y de 80 caracteres a lo más."""
+    return " ".join("".join(ch for ch in str(valor or "") if ch.isprintable() or ch.isspace()).split())[:MAX_VALOR]
+
+
 def canonica(pantalla, pares):
     """Cadena de consulta con sólo las claves de la pantalla, en orden fijo y sin vacíos."""
     validas = PANTALLAS[pantalla]
     d = {}
     for k, v in pares:
-        v = " ".join(str(v or "").split())
+        v = recortar(v)
         if k in validas and v and k not in d:
-            d[k] = v[:80]
+            d[k] = v
     return urlencode([(k, d[k]) for k in validas if k in d])
+
+
+def _negado(mensaje):
+    e = ErrorCatalogo("FIL-1", mensaje)
+    e.permiso_denegado = {"permiso": "guardar_filtro"}     # `transaccion_empresa` lo registra después de revertir
+    return e
 
 
 def de_texto(pantalla, consulta):
@@ -45,16 +60,18 @@ def guardar(pantalla, nombre, consulta):
     """Guarda la consulta para el rol de quien la guarda. Repetir el mismo nombre con la misma consulta no duplica."""
     ctx = actual()
     if not puede(ctx.rol, "guardar_filtro"):
-        registrar("PERMISO_DENEGADO", {"permiso": "guardar_filtro"})
-        raise ErrorCatalogo("FIL-1", "Tu función consulta: los filtros los guarda el auxiliar, el contador o el fiscalista.")
+        raise _negado("Tu función consulta: los filtros los guarda el auxiliar, el contador o el fiscalista.")
     if pantalla not in PANTALLAS:
         raise ErrorCatalogo("FIL-2", "Esa pantalla no guarda filtros.")
-    nombre = " ".join(str(nombre or "").split())[:60]
+    nombre = recortar(nombre)[:60]
     consulta = de_texto(pantalla, consulta)
     if not nombre:
         raise ErrorCatalogo("FIL-2", "Ponle nombre al filtro.")
     if not consulta:
         raise ErrorCatalogo("FIL-2", "No hay filtros activos que guardar.")
+    if len(consulta) > MAX_CONSULTA:
+        raise ErrorCatalogo("FIL-2", f"La consulta es demasiado larga para guardarse ({len(consulta)} caracteres; el máximo es {MAX_CONSULTA}): "
+                                     "acorta el texto de los filtros.")
     vigentes = FiltroGuardado.objects.select_for_update().filter(pantalla=pantalla, rol=ctx.rol, retirado_en__isnull=True)
     mismo = next((f for f in vigentes if f.nombre.lower() == nombre.lower()), None)
     if mismo is not None:
@@ -72,8 +89,7 @@ def guardar(pantalla, nombre, consulta):
 def retirar(filtro_id):
     ctx = actual()
     if not puede(ctx.rol, "guardar_filtro"):
-        registrar("PERMISO_DENEGADO", {"permiso": "guardar_filtro"})
-        raise ErrorCatalogo("FIL-1", "Tu función consulta: los filtros los retira el auxiliar, el contador o el fiscalista.")
+        raise _negado("Tu función consulta: los filtros los retira el auxiliar, el contador o el fiscalista.")
     f = FiltroGuardado.objects.select_for_update().filter(pk=filtro_id, rol=ctx.rol, retirado_en__isnull=True).first()
     if f is None:
         raise ErrorCatalogo("FIL-2", "El filtro no existe para tu función o ya estaba retirado.")

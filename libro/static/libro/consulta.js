@@ -13,7 +13,8 @@
 
   function escribiendo(e) {
     var t = e.target, n = t && t.tagName;
-    return n === "INPUT" || n === "TEXTAREA" || n === "SELECT" || (t && t.isContentEditable);
+    // Un botón o un enlace con el foco hacen lo suyo con Enter: no se abre el renglón marcado en su lugar.
+    return n === "INPUT" || n === "TEXTAREA" || n === "SELECT" || n === "BUTTON" || n === "A" || (t && t.isContentEditable);
   }
   function marca(i, mover) {
     if (!filas.length) return;

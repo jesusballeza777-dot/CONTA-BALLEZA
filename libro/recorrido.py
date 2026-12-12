@@ -23,6 +23,7 @@ from .models import MedicionRecorrido
 
 DESTINOS = {"xml": "XML del comprobante", "banco": "renglón bancario"}
 MAX_PASOS = 200
+CADUCA_MIN = 15          # una medición abierta más de esto ya no mide el recorrido: se abandona sola y no cuenta para la meta
 
 
 def metas(fecha=None):
@@ -79,6 +80,12 @@ def _contar(ruta, destino):
     if m.clics == 0 and ruta == m.origen and destino is None:
         return m                                           # el punto de partida, no un clic
     ahora = timezone.now()
+    if (ahora - m.inicio_en).total_seconds() > CADUCA_MIN * 60:
+        # Quien pulsó «Medir» y siguió trabajando no está midiendo: el siguiente XML que abra días después no es el fin
+        # de aquel recorrido. La medición se abandona (queda registrada como abandonada) y no entra a la meta.
+        MedicionRecorrido.objects.filter(pk=m.pk).update(estado="abandonada", fin_en=ahora)
+        registrar("RECORRIDO_CADUCADO", {"medicion": m.id, "minutos": CADUCA_MIN, "clics": m.clics})
+        return None
     pasos = list(m.pasos or [])
     if len(pasos) < MAX_PASOS:
         pasos.append({"ruta": ruta[:300], "s": f"{(ahora - m.inicio_en).total_seconds():.1f}"})

@@ -84,11 +84,23 @@ def exportar(request, rfc, periodo):
                   f"Rango: {desde:%Y-%m-%d} a {hasta:%Y-%m-%d}", f"Moneda: importes en {ctx.empresa.moneda_registro}",
                   "Filtros: (ninguno)", f"Generado: {ahora:%Y-%m-%d %H:%M} por {ctx.nombre_usuario}"):
         w.writerow([f"# {linea}"])
+    d = sucursales.dimension()
+    if not d.activa:
+        w.writerow(["# Esta empresa no lleva sucursales: el reporte no reparte nada. El resultado de la empresa está en los estados financieros."])
+    elif rep.antes:
+        # Regla 7: lo anterior a la dimensión no desaparece en silencio del archivo.
+        w.writerow([f"# Las filas y columnas sólo incluyen movimientos desde el {d.vigente_desde:%Y-%m-%d}, cuando la empresa empezó a llevar "
+                    f"sucursales. Lo anterior del rango va en el renglón «ANTES DE LLEVAR SUCURSALES»."])
+    if rep.revertido:
+        w.writerow([f"# «{sucursales.POR_ASIGNAR}» incluye {rep.revertido} de pólizas revertidas en otro periodo: su par las cancela y no se asignan."])
     w.writerow(["cuenta", "nombre"] + [c or sucursales.POR_ASIGNAR for c in cols] + ["consolidado"])
     for f in filas:
         w.writerow([f["cuenta"].codigo if f["clase"] == "cuenta" else "", celda_csv(f["nombre"] if f["clase"] == "cuenta" else f"TOTAL {f['nombre']}")]
                    + f["celdas"] + [f["total"]])
     w.writerow(["", "RESULTADO"] + resultado + [rep.consolidado - rep.antes])
+    if rep.antes:
+        w.writerow(["", "ANTES DE LLEVAR SUCURSALES"] + [""] * len(resultado) + [rep.antes])
+        w.writerow(["", "RESULTADO DE LA EMPRESA EN EL RANGO"] + [""] * len(resultado) + [rep.consolidado])
     registrar("EXPORTACION", {"reporte": "sucursales", "filtros": {"periodo": periodo, "desde": desde.isoformat(), "hasta": hasta.isoformat()},
                               "renglones": len(filas)})
     resp = HttpResponse(buf.getvalue().encode("utf-8-sig"), content_type="text/csv; charset=utf-8")
@@ -147,8 +159,9 @@ def accion(request, rfc, periodo):
     except ValueError:
         messages.error(request, "SUC-0 · La solicitud no se pudo leer: vuelve a intentarlo desde la pantalla.")
     destino = redirect("libro:sucursales", rfc=rfc, periodo=periodo)
-    if P.get("volver", "").startswith("?"):
-        destino["Location"] += P["volver"][:200]
+    volver = P.get("volver", "")
+    if volver.startswith("?") and volver.isprintable():
+        destino["Location"] += volver[:200]
     return destino
 
 

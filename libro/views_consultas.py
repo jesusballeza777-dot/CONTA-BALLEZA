@@ -5,6 +5,7 @@ corte viajan en la cadena de consulta, así que «atrás» (Alt+←) devuelve la
 filtros activos, el rango, la moneda y el RFC.
 """
 import csv
+import hashlib
 import io
 from datetime import date
 
@@ -50,7 +51,7 @@ def buscar(request, rfc, periodo):
     r = busqueda.buscar(request.GET.get("q", ""), rol=request.contexto.rol)
     return render(request, "libro/buscar.html", _base(
         request, q=r.q, r=r, originales=r.originales, eventos=r.eventos, polizas=r.polizas, cuentas=r.cuentas, terceros=r.terceros,
-        documentos=r.documentos, cartera=r.cartera, movimientos=r.movimientos))
+        documentos=r.documentos, cartera=r.cartera, movimientos=r.movimientos, limite=busqueda.LIMITE))
 
 
 # ════════════════════════════════════════════════════════════════════════════════ M05/M09 · Diario con filtros
@@ -66,8 +67,9 @@ def _filtros_diario(request, periodo):
     """
     G = request.GET
     ini, fin = consultas.limites(periodo)
-    crudo = {k: " ".join(G.get(k, "").split()) for k in filtros.PANTALLAS["polizas"]}
-    crudo["tercero"] = crudo["tercero"] or " ".join((G.get("cliente") or G.get("proveedor") or "").split())
+    # El valor que se aplica es el mismo que se muestra, se exporta y se guarda: sin caracteres de control y de 80 a lo más.
+    crudo = {k: filtros.recortar(G.get(k, "")) for k in filtros.PANTALLAS["polizas"]}
+    crudo["tercero"] = crudo["tercero"] or filtros.recortar(G.get("cliente") or G.get("proveedor") or "")
     kw, avisos, textos = {}, [], {}
     if crudo["tipo"]:
         if crudo["tipo"] in PREFIJOS:
@@ -110,7 +112,7 @@ def _filtros_diario(request, periodo):
             avisos.append(f"«{crudo['importe']}» no es un importe: no se aplicó.")
         else:
             kw["importe"], textos["importe"] = v, f"{v:,.2f}"
-    if crudo["orden"]:
+    if crudo["orden"] and crudo["orden"] != "fecha":           # «fecha» es el orden por omisión: no es un filtro activo
         if crudo["orden"] in consultas.ORDENES:
             kw["orden"], textos["orden"] = crudo["orden"], consultas.ORDENES[crudo["orden"]]
         else:
@@ -155,16 +157,23 @@ def exportar_polizas(request, rfc, periodo):
     ini, fin = consultas.limites(periodo)
     buf = io.StringIO()
     w = csv.writer(buf)
+    fuera = [p for p in lista if p.fecha_economica < kw.get("desde", ini)]      # la apertura del último día del mes anterior
     ahora = _encabezado_csv(w, ctx, periodo, _texto_filtros(activos), extra=(
         f"Rango: {kw.get('desde', ini):%Y-%m-%d} a {kw.get('hasta', fin):%Y-%m-%d}",
         f"Moneda: importes en {ctx.empresa.moneda_registro}" + (f"; sólo pólizas con líneas en {kw['moneda']}" if kw.get("moneda") else "")))
+    for p in fuera:
+        w.writerow([f"# Fuera del rango: incluye además la apertura {p.folio} del {p.fecha_economica:%Y-%m-%d} (saldos iniciales). "
+                    "En la balanza va en el saldo inicial, no en los movimientos del periodo: los totales de este archivo la suman."])
+    sin_suc = [l for p in lista for l in p.lineas.all() if not l.sucursal]
+    asignadas = sucursales.asignaciones_de(sin_suc) if sin_suc and sucursales.activa() else {}
     w.writerow(["poliza", "fecha", "tipo", "concepto", "cuenta", "nombre", "sucursal", "documento", "moneda", "importe_original",
                 "tipo_cambio", "debe", "haber"])
     n = 0
     for p in lista:
         for l in p.lineas.all():
             w.writerow([p.folio, p.fecha_economica.isoformat(), p.tipo, celda_csv(p.concepto), l.cuenta_id, celda_csv(l.cuenta.nombre),
-                        l.sucursal or "", celda_csv(l.documento or ""), l.moneda, l.importe_original if l.importe_original is not None else "",
+                        l.sucursal or (f"asignada: {asignadas[l.id].texto}" if l.id in asignadas else ""), celda_csv(l.documento or ""),
+                        l.moneda, l.importe_original if l.importe_original is not None else "",
                         l.tipo_cambio if l.tipo_cambio is not None else "", l.debe, l.haber])
             n += 1
     cargos, abonos = consultas.totales_diario(lista)
@@ -222,15 +231,15 @@ def _filtros_auxiliar(request, periodo):
     if desde > hasta:
         avisos.append("La fecha inicial es posterior a la de corte: el auxiliar arranca el día 1 del mes del corte.")
         desde = hasta.replace(day=1)
-    suc = " ".join(G.get("sucursal", "").split()).upper() or None
+    suc = filtros.recortar(G.get("sucursal", "")).upper() or None
     if suc and suc != SIN_SUCURSAL and not Sucursal.objects.filter(codigo=suc).exists():
         avisos.append(f"La sucursal «{suc}» no existe en esta empresa: no se aplicó.")
         suc = None
-    moneda = " ".join(G.get("moneda", "").split()).upper() or None
+    moneda = filtros.recortar(G.get("moneda", "")).upper() or None
     if moneda and not Moneda.objects.filter(codigo=moneda).exists():
         avisos.append(f"La moneda «{moneda}» no está habilitada en esta empresa: no se aplicó.")
         moneda = None
-    return G.get("cuenta", "").strip(), desde, hasta, suc, moneda, al, avisos
+    return filtros.recortar(G.get("cuenta", "")), desde, hasta, suc, moneda, al, avisos
 
 
 def _control(cuenta, hasta):
@@ -292,7 +301,7 @@ def exportar_auxiliar(request, rfc, periodo):
     w.writerow(["", "", "Saldo inicial", "", "", "", "", "", "", "", a.inicial])
     for l in a.movimientos:
         w.writerow([l.poliza.fecha_economica.isoformat(), l.poliza.folio, celda_csv(l.concepto or l.poliza.concepto), l.cuenta_id,
-                    l.sucursal or "", celda_csv(l.documento or ""), l.moneda, l.importe_original if l.importe_original is not None else "",
+                    l.sucursal_texto, celda_csv(l.documento or ""), l.moneda, l.importe_original if l.importe_original is not None else "",
                     l.debe, l.haber, l.saldo])
     w.writerow(["", "", "Movimientos y saldo final", "", "", "", "", "", a.debe, a.haber, a.final])
     registrar("EXPORTACION", {"reporte": "auxiliar", "filtros": {"periodo": periodo, "consulta": "; ".join(partes)}, "renglones": len(a.movimientos)})
@@ -315,6 +324,12 @@ def original_ver(request, rfc, periodo, fuente_id):
         contenido = ruta_absoluta(request.contexto.empresa, fa.ruta).read_bytes()
     except OSError:
         raise Http404("El archivo del original no está en el almacén: avisa al contador.")
+    # Regla 5 · se entrega «tal como se recibió» sólo si lo es: el archivo se coteja con su huella antes de servirlo.
+    if hashlib.sha256(contenido).hexdigest() != fa.huella:
+        registrar("ORIGINAL_ALTERADO", {"fuente": fa.id, "nombre": fa.nombre, "huella": fa.huella})
+        return HttpResponse(f"El archivo del original #{fa.id} ya no coincide con la huella con que se recibió ({fa.huella[:12]}…): "
+                            "no se entrega. Avisa al contador; el respaldo conserva el original.",
+                            status=409, content_type="text/plain; charset=utf-8")
     if fa.tipo in TEXTO:
         resp = HttpResponse(contenido, content_type="text/plain; charset=utf-8")
         resp["Content-Disposition"] = f'inline; filename="{fa.huella[:12]}.{fa.tipo}.txt"'
@@ -333,10 +348,12 @@ def original_ver(request, rfc, periodo, fuente_id):
 @require_POST
 def recorrido_iniciar(request, rfc, periodo):
     """«Medir recorrido»: desde esta pantalla se cuentan los clics y los segundos hasta el XML o el renglón bancario."""
-    base = f"/e/{request.contexto.rfc}/{periodo}/"
+    # El recorrido que se mide parte de una cifra de la balanza: cualquier otro origen (la propia pantalla del soporte,
+    # por ejemplo) daría una medición de un clic que no mide nada.
+    base = f"/e/{request.contexto.rfc}/{periodo}/balanza/"
     origen = request.POST.get("origen", "")
-    if not origen.startswith(base) or "\n" in origen or "//" in origen[1:]:
-        origen = base + "balanza/"
+    if not origen.startswith(base) or not origen.isprintable() or "//" in origen[1:]:
+        origen = base
     recorrido.iniciar(origen)
     messages.info(request, "Midiendo: abre la cifra y sigue hasta su XML o su renglón bancario. Cada pantalla cuenta un clic.")
     return redirect(origen)

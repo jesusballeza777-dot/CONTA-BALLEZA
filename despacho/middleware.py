@@ -2,6 +2,7 @@
 import re
 
 from django.contrib.auth.views import redirect_to_login
+from django.http import HttpResponseBadRequest
 from django.shortcuts import render
 
 from .bitacora import registrar_despacho
@@ -29,6 +30,11 @@ class EmpresaMiddleware:
             return self.get_response(request)
         if not request.user.is_authenticated:
             return redirect_to_login(request.get_full_path())
+        # Un carácter NUL en un parámetro no es un dato: PostgreSQL lo rechaza en texto y la pantalla daría un error 500.
+        if "%00" in request.META.get("QUERY_STRING", "") or (request.method == "POST" and any(
+                "\x00" in v for k in request.POST for v in request.POST.getlist(k))):
+            return HttpResponseBadRequest("La solicitud trae caracteres de control que no son datos. Vuelve a intentarlo desde la pantalla.",
+                                          content_type="text/plain; charset=utf-8")
 
         rfc = normalizar_rfc(m["rfc"])
         empresa = Empresa.objects.filter(rfc=rfc).first()

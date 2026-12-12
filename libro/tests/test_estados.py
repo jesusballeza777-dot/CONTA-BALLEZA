@@ -170,21 +170,23 @@ class MX01Estados(Nucleo, TestCase):
         with _ctx(self, "contador"):
             v = catalogo.asignar_rubro(COMISION, "RESULTADO_FINANCIERO", "N_RESULTADO_FINANCIERO", "Las comisiones bancarias van al RIF")
         e = self.calc()
-        c = e.contenido
         self.assertEqual((v.version, v.estado), (2, "borrador"))
+        # Auditoría F05–F06 · rige el mapa aprobado: el borrador se avisa, pero no mueve las cifras ni impide emitir.
+        self.assertEqual((e.hash, e.mapa.version, e.bloqueos), (antes.hash, 1, []))
+        self.assertEqual(len(e.avisos), 1)
+        self.assertIn("borrador del mapa de rubros (v2)", e.avisos[0])
+        with _ctx(self, "contador"):
+            catalogo.aprobar_mapa()
+        e = self.calc()
+        c = e.contenido
         self.assertEqual(res(c), {"INGRESOS": "20689.66", "_COSTO_DE_VENTAS": "20689.66", "GASTOS_GENERALES": "-5000.00",
                                   "_GASTOS_GENERALES": "15689.66", "RESULTADO_FINANCIERO": "-100.00", "_RESULTADO": "15589.66"})
         self.assertEqual((c["situacion"]["activo"], c["situacion"]["capital"], cuadres(c)), ("51800.00", "45589.66", TODO_OK))
         self.assertNotEqual(e.hash, antes.hash)
         self.assertEqual(e.huella_libro, antes.huella_libro, "el libro no cambió: sólo la presentación")
-        self.assertEqual([k for k, _ in e.bloqueos], ["EST-MAPA"], "con el mapa en borrador se ve, pero no se emite")
+        self.assertEqual((e.bloqueos, e.avisos), ([], []))
         with _ctx(self, "contador"):
-            with self.assertRaises(ErrorEstados) as cm:
-                estados.emitir(PER, e.hash)
-            self.assertEqual((cm.exception.codigo, cm.exception.mensaje),
-                             ("EST-MAPA", "El mapa de rubros está en borrador: el contador lo aprueba antes de emitir."))
-            catalogo.aprobar_mapa()
-            em, nueva = estados.emitir(PER, estados.calcular(PER).hash)
+            em, nueva = estados.emitir(PER, e.hash)
             self.assertEqual((em.version, nueva, em.mapa_version_id), (1, True, 2))
 
     def test_cuenta_relevante_sin_rubro_bloquea_la_emision(self):
@@ -225,8 +227,8 @@ class MX01Estados(Nucleo, TestCase):
         f = e.contenido["flujo"]
         self.assertEqual((f["total"], f["variacion"], f["final"]), ("8584.00", "7584.00", "37584.00"))
         self.assertEqual(cuadres(e.contenido), dict(TODO_OK, efectivo=False))
-        self.assertEqual(e.bloqueos, [("EST-FLUJO", "El flujo (8,584.00) ≠ variación del efectivo y equivalentes (7,584.00): no se emite; revisa las "
-                                                    f"clases de flujo. Cuentas donde la clase de flujo y el rubro no coinciden: {CAJA}.")])
+        self.assertEqual(e.bloqueos, [("EST-FLUJO", "El flujo (8,584.00) ≠ variación del efectivo y equivalentes (7,584.00): no se emite; el contador "
+                                                    f"corrige la clase de flujo de la cuenta en Cuentas. Cuentas donde la clase de flujo y el rubro no coinciden: {CAJA}.")])
         with _ctx(self, "contador"), self.assertRaises(ErrorEstados) as cm:
             estados.emitir(PER, e.hash)
         self.assertEqual(cm.exception.codigo, "EST-FLUJO")
@@ -336,10 +338,18 @@ class MX01Estados(Nucleo, TestCase):
             with self.assertRaises(DatabaseError) as cm, transaction.atomic():
                 sql_dueno(self.a, sql)
             self.assertIn(mensaje, str(cm.exception), sql)
-        # una emisión sustituida tampoco vuelve a ser la vigente
-        sql_dueno(self.a, "UPDATE @.emision_estado SET estado = 'sustituido', sustituido_en = now()")
+        # Auditoría F05–F06 · una emisión no queda «sustituida» sin la versión que la sustituye…
         with self.assertRaises(DatabaseError) as cm, transaction.atomic():
-            sql_dueno(self.a, "UPDATE @.emision_estado SET estado = 'emitido', sustituido_en = NULL")
+            sql_dueno(self.a, "UPDATE @.emision_estado SET estado = 'sustituido', sustituido_en = now()")
+            sql_dueno(self.a, "SET CONSTRAINTS ALL IMMEDIATE")
+        self.assertIn("no puede quedar sustituida sin la versión que la sustituye", str(cm.exception))
+        # …y una sustituida de verdad tampoco vuelve a ser la vigente
+        with _ctx(self, "contador"):
+            self.val(self.pol([linea(COMISION, debe="50.00"), linea(BANCO, haber="50.00")], fecha=date(2026, 12, 30)), periodo=PER)
+            v2, _ = estados.emitir(PER, estados.calcular(PER).hash, motivo="Comisión omitida")
+        self.assertEqual(v2.version, 2)
+        with self.assertRaises(DatabaseError) as cm, transaction.atomic():
+            sql_dueno(self.a, f"UPDATE @.emision_estado SET estado = 'emitido', sustituido_en = NULL WHERE id = {v1.pk}")
         self.assertIn("está congelada", str(cm.exception))
 
     def test_aislamiento_por_empresa(self):
@@ -521,7 +531,7 @@ class P2Estados(Nucleo, TestCase):
             c = e.contenido
             self.assertEqual((c["resultados"]["provisional"], c["resultados"]["mes"], res(c)["_COSTO_DE_VENTAS"]), (True, "3000.00", "23000.00"))
             self.assertEqual(sit(c)["activo"]["INVENTARIOS"], "30000.00")
-            self.assertEqual(e.bloqueos, [("EST-COSTO", "Costo pendiente · margen provisional: hay inventario y ventas sin costo de ventas registrado. "
+            self.assertEqual(e.bloqueos, [("EST-COSTO", "Costo pendiente · margen provisional: hay inventario y ventas sin costo de ventas registrado (enero 2027). "
                                                         "No se emite hasta que el contador registre el costo con el reporte de almacén.")])
             self.assertIn("Costo pendiente · margen provisional", [n["titulo"] for n in c["notas"]])
             self.assertEqual(cuadres(c), TODO_OK)

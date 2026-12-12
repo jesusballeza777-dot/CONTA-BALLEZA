@@ -503,8 +503,8 @@ def _nota_de_credito(doc):
         lineas.append(linea(cartera.cuenta_id, haber=_dos(total), documento=cartera.folio))
     else:
         lineas = [linea(cartera.cuenta_id, debe=_dos(total), documento=cartera.folio)]
-        for cuenta, importe in _gasto_original(cartera, neto, defs, pendientes):
-            lineas.append(linea(cuenta, haber=_dos(importe)))
+        for cuenta, importe, suc in _gasto_original(cartera, neto, defs, pendientes):
+            lineas.append(linea(cuenta, haber=_dos(importe), **({"sucursal": suc} if suc else {})))
         if iva:
             lineas.append(linea(_de_funcion(defs, "iva.acreditable.pendiente", usadas, pendientes), haber=_dos(iva)))
     apl = [dict(documento_id=cartera.id, importe=_dos(total), tercero_id=cartera.tercero_id, clase="nota", iva=_dos(iva), uuid_cfdi=str(doc.uuid))]
@@ -515,20 +515,25 @@ def _nota_de_credito(doc):
 def _gasto_original(cartera, neto, defs, pendientes):
     """M24 · «Se calcula base e IVA por línea en proporción»: la nota de un proveedor disminuye las mismas cuentas que
     cargó la provisión original, en su proporción. El centavo de redondeo va a la línea de mayor importe."""
+    from . import sucursales
     iva = defs.get("iva.acreditable.pendiente")
+    originales = [l for l in PolizaLinea.objects.filter(poliza_id=cartera.poliza_id, debe__gt=0).select_related("poliza", "cuenta").order_by("id")
+                  if iva is None or l.cuenta_id != iva.cuenta_id]
+    # F05.4 · la nota disminuye el gasto en las mismas sucursales en que quedó (como nació la línea o como se asignó después):
+    # una regla de reparto posterior no manda sobre un gasto que ya tiene sucursal.
+    reparto = sucursales.distribucion(originales) if originales and sucursales.activa(originales[0].poliza.fecha_economica) else {}
     cargos = {}
-    for l in PolizaLinea.objects.filter(poliza_id=cartera.poliza_id, debe__gt=0).order_by("id"):
-        if iva is not None and l.cuenta_id == iva.cuenta_id:
-            continue
-        cargos[l.cuenta_id] = cargos.get(l.cuenta_id, CERO) + l.debe
+    for l in originales:
+        for suc, importe in (reparto.get(l.id) or {None: l.debe}).items():
+            cargos[(l.cuenta_id, suc)] = cargos.get((l.cuenta_id, suc), CERO) + abs(importe)
     suma = sum(cargos.values(), CERO)
     if not cargos or suma <= 0 or neto > suma:
         pendientes.append(f"La nota por {fm(neto)} no se puede repartir sobre el gasto original de {cartera.folio} ({fm(suma)}): lo revisa el contador.")
-        return [("", neto)]
+        return [("", neto, None)]
     partes = {c: (neto * v / suma).quantize(CENT, ROUND_HALF_UP) for c, v in cargos.items()}
-    mayor = max(partes, key=lambda c: (partes[c], c))
+    mayor = max(partes, key=lambda c: (partes[c], c[0], c[1] or ""))
     partes[mayor] += neto - sum(partes.values(), CERO)
-    return [(c, v) for c, v in partes.items() if v != 0]
+    return [(c, v, suc) for (c, suc), v in partes.items() if v != 0]
 
 
 def _anticipo_de_cliente(doc):

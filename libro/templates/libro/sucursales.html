@@ -23,6 +23,7 @@
 {% if p.regla %}<button name="modo" value="regla" title="Reparte con la regla aprobada #{{ p.regla.id }}">Con regla #{{ p.regla.id }}</button><input type="hidden" name="regla" value="{{ p.regla.id }}">{% endif %}</form>{% else %}<span class="small">Lo asigna el auxiliar o el contador.</span>{% endif %}</td></tr>{% endfor %}</table>
 <p class="small">Asignar no edita la póliza: registra un evento al lado cuya suma es el importe original. La base de datos rechaza una asignación parcial.</p>
 {% else %}<p>✓ Ninguna línea de resultados del rango está sin sucursal.</p>{% endif %}
+{% if rep.revertido %}<p class="small" id="revertido">La columna «Por asignar» del reporte incluye {{ rep.revertido|dinero }} de pólizas revertidas en otro periodo: su contrapartida las cancela, así que no se pide asignarlas.</p>{% endif %}
 
 {% if asignaciones %}<h2>Asignaciones vigentes</h2><table id="asignaciones"><thead><tr><th>Póliza</th><th>Cuenta</th><th>Reparto</th><th>Motivo</th><th>Quién · cuándo</th><th></th></tr></thead>
 {% for a in asignaciones %}<tr><td class="pf"><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo a.linea.poliza_id %}">{{ a.linea.poliza.folio }}</a></td><td><span class="mono">{{ a.linea.cuenta_id }}</span> {{ a.linea.cuenta.nombre }}</td><td class="mono">{{ a.texto }}</td><td>{{ a.motivo }}</td><td>{{ a.asignado_por }} · {{ a.asignado_en|date:"d/m/Y H:i" }}</td>

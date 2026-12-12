@@ -122,6 +122,10 @@ def cuenta(request, rfc, periodo, codigo):
             elif accion == "reactivar":
                 catalogo.cambiar_estado_cuenta(codigo, True)
                 messages.success(request, f"{codigo} reactivada.")
+            elif accion == "clase_flujo":
+                x = catalogo.cambiar_clase_flujo(codigo, P.get("clase_flujo"), P.get("motivo"))
+                messages.success(request, f"{codigo}: clase de flujo «{x.clase_flujo}». El flujo de efectivo se presenta con ella desde ahora; "
+                                          "lo emitido sigue congelado.")
             elif accion == "rubro":
                 v = catalogo.asignar_rubro(codigo, P.get("rubro_b3"), P.get("rubro_b3_2028"), P.get("motivo") or "Cambio de rubro")
                 messages.success(request, f"Rubro asignado en el mapa v{v.version} (borrador): falta que el contador lo apruebe.")

@@ -6,6 +6,7 @@ Un disparador impide UPDATE y DELETE. `verificar_cadena` recalcula todo y dice d
 import functools
 import hashlib
 import json
+import threading
 from datetime import timezone as tz
 
 from django.db import connection, transaction
@@ -55,13 +56,30 @@ def reservar_cadena():
         c.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema() || %s))", ["bitacora"])
 
 
+_anidamiento = threading.local()
+
+
 def transaccion_empresa(funcion):
-    """Decorador: una transacción de escritura de la empresa en contexto, con la cadena reservada desde el principio."""
+    """Decorador: una transacción de escritura de la empresa en contexto, con la cadena reservada desde el principio.
+
+    Una negación de permiso (excepción con `permiso_denegado`) se registra DESPUÉS de revertir la transacción más externa:
+    registrarla dentro se la llevaría el ROLLBACK y el intento no dejaría rastro.
+    """
     @functools.wraps(funcion)
     def envoltura(*args, **kwargs):
-        with transaction.atomic():
-            reservar_cadena()
-            return funcion(*args, **kwargs)
+        _anidamiento.n = getattr(_anidamiento, "n", 0) + 1
+        try:
+            with transaction.atomic():
+                reservar_cadena()
+                return funcion(*args, **kwargs)
+        except Exception as e:
+            negado = getattr(e, "permiso_denegado", None)
+            if negado and _anidamiento.n == 1:
+                e.permiso_denegado = None
+                registrar("PERMISO_DENEGADO", negado)
+            raise
+        finally:
+            _anidamiento.n -= 1
     return envoltura
 
 

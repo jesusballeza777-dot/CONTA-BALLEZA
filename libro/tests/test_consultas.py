@@ -223,7 +223,7 @@ class P2(Nucleo, TestCase):
             with self.assertRaises(ErrorSucursal) as cm:
                 sucursales.nombrar_responsable(linea_id, "nadie")
             self.assertEqual(cm.exception.codigo, "SUC-9")
-            self.assertEqual(sucursales.personas(), ["aux_a", "contador", "socio"])      # quienes ya trabajan esta empresa
+            self.assertEqual(sucursales.personas(), ["aux_a", "contador"])      # quienes ya trabajan esta empresa
             sucursales.nombrar_responsable(linea_id, "contador")
             p = sucursales.pendientes(INI, FIN)[0]
             self.assertEqual((p.responsable, p.nombrado), ("contador", True))

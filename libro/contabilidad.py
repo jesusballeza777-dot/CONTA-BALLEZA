@@ -377,6 +377,12 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     if tipo in FECHA_AL_CIERRE and fecha != _ultimo_dia(fecha) and not reversion_dia_1:
         raise Rechazo("C04", f"Una póliza de {NOMBRES_TIPO[tipo].lower()} se fecha el último día del periodo "
                              f"({_ultimo_dia(fecha):%d/%m}), no el {dia}.", "Corrige la fecha.")
+    if tipo == "cierre" and fecha.month != 12:
+        # El cierre traspasa el resultado del ejercicio a capital: va el 31 de diciembre del ejercicio que cierra. Fechado
+        # en el ejercicio siguiente, la situación financiera mostraría como «por cerrar» un resultado ya cerrado.
+        raise Rechazo("C04", f"La póliza de cierre se fecha el último día del ejercicio (31/12/{fecha.year - 1 if fecha.month < 12 else fecha.year}), "
+                             f"no el {fecha:%d/%m/%Y}.",
+                      "Fecha el cierre el 31 de diciembre del ejercicio que cierra; si ese periodo ya está cerrado, solicita su reapertura.")
 
     # ── C05 · evento económico único: tipo de evento, UUID o movimiento, versión ─────────────────────────
     ev = canonica(p)["evento"]

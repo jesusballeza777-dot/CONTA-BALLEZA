@@ -13,7 +13,8 @@ Lo publicado no se edita: una línea que nació sin sucursal se asigna después 
 """
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+import re
+from decimal import ROUND_DOWN, Decimal, InvalidOperation
 
 from django.db import connection
 from django.db.models import Q
@@ -25,13 +26,14 @@ from despacho.permisos import puede
 
 from . import catalogo
 from .models import (AsignacionDimension, Bitacora, AsignacionDimensionParte, Cuenta, Dimension, DocumentoFiscal, DocumentoRelacion,
-                     DocumentoSucursal, Poliza, PolizaLinea, Propuesta, ReglaReparto, ReglaRepartoParte, ResponsableDimension,
-                     Rubro, Sucursal)
+                     DocumentoSucursal, Periodo, Poliza, PolizaLinea, Propuesta, ReglaReparto, ReglaRepartoParte, ResponsableDimension,
+                     Rubro, Sucursal, Tercero)
 
 CENT = Decimal("0.01")
 CERO = Decimal("0.00")
 CIEN = Decimal("100")
 POR_ASIGNAR = "Por asignar"
+_CODIGO = re.compile(r"^[A-Z0-9]{1,10}$")
 
 
 class ErrorSucursal(ValueError):
@@ -42,8 +44,26 @@ class ErrorSucursal(ValueError):
 
 def _exigir(permiso, codigo, mensaje):
     if not puede(actual().rol, permiso):
-        registrar("PERMISO_DENEGADO", {"permiso": permiso})
-        raise ErrorSucursal(codigo, mensaje)
+        e = ErrorSucursal(codigo, mensaje)
+        e.permiso_denegado = {"permiso": permiso}      # `transaccion_empresa` lo registra después de revertir: el rastro no se pierde
+        raise e
+
+
+def _numero(texto):
+    """Decimal finito de lo que escribió la persona, o None («NaN», «Infinity» y «1e30» no son importes)."""
+    try:
+        d = Decimal(str(texto).replace(",", "").strip() or "0")
+    except (InvalidOperation, ValueError):
+        return None
+    return d if d.is_finite() and abs(d) < Decimal("1e14") else None
+
+
+def _periodo_abierto(fecha, codigo, que):
+    """Lo cerrado no cambia sin reapertura: el reporte por sucursal de un mes cerrado tampoco."""
+    per = Periodo.objects.filter(anio_mes=f"{fecha:%Y-%m}").first()
+    if per is not None and per.estado != "abierto":
+        raise ErrorSucursal(codigo, f"{fecha:%m/%Y} ya no está abierto: {que} cambiaría el reporte por sucursal de un periodo cerrado. "
+                                    "Solicita la reapertura.")
 
 
 # ── La dimensión y sus valores ──────────────────────────────────────────────────────────────────────────
@@ -77,6 +97,10 @@ def activar(desde):
         raise ErrorSucursal("SUC-2", "Indica desde qué fecha se llevan sucursales.")
     if Sucursal.objects.count() < 2:
         raise ErrorSucursal("SUC-2", "Da de alta al menos dos sucursales antes de activar la dimensión.")
+    # La activación no se deshace: una fecha fuera de los periodos de la empresa (un error de dedo) no se acepta.
+    if not Periodo.objects.filter(anio_mes=f"{desde:%Y-%m}").exists():
+        raise ErrorSucursal("SUC-2", f"El {desde:%d/%m/%Y} no cae en ningún periodo de la empresa: la dimensión se activa desde una fecha "
+                                     "de un periodo que exista (la activación no se deshace).")
     if not _activar(desde, actual().nombre_usuario):
         raise ErrorSucursal("SUC-2", "La dimensión ya está activa: no se activa dos veces.")
     return dimension()
@@ -93,8 +117,8 @@ def _cp(texto):
 def alta(codigo, nombre, desde, lugar_expedicion=None):
     _exigir("mantener_sucursales", "SUC-1", "Las sucursales las da de alta el contador.")
     codigo, nombre = "".join(str(codigo or "").split()).upper(), " ".join(str(nombre or "").split())
-    if not codigo or not codigo.isalnum() or len(codigo) > 10 or not nombre:
-        raise ErrorSucursal("SUC-3", "Indica un código de hasta 10 letras o dígitos y el nombre de la sucursal.")
+    if not _CODIGO.match(codigo) or not nombre:
+        raise ErrorSucursal("SUC-3", "Indica un código de hasta 10 letras (A–Z, sin acentos ni Ñ) o dígitos y el nombre de la sucursal.")
     if not isinstance(desde, date):
         raise ErrorSucursal("SUC-3", "Indica desde qué fecha está vigente la sucursal.")
     if Sucursal.objects.filter(codigo=codigo).exists():
@@ -168,6 +192,9 @@ def decir_del_documento(documento_id, sucursal, motivo):
     if Propuesta.objects.filter(documento=doc, estado="validada").exists():
         raise ErrorSucursal("SUC-5", f"{doc.referencia} ya está publicado y lo publicado no se edita: si su línea quedó sin sucursal, "
                                      "asígnala en «Por asignar».")
+    ultimo = DocumentoSucursal.objects.filter(documento=doc).order_by("-id").first()
+    if ultimo is not None and (ultimo.sucursal or None) == codigo and ultimo.motivo == motivo:
+        return doc                                         # el mismo clic dos veces: ya estaba dicho
     DocumentoSucursal.objects.create(documento=doc, sucursal=codigo, motivo=motivo, asignado_por=actual().nombre_usuario)
     registrar("DOCUMENTO_SUCURSAL", {"documento": doc.id, "referencia": doc.referencia, "sucursal": codigo, "motivo": motivo})
     _preparar_de_nuevo([doc])
@@ -179,9 +206,8 @@ def _porcentajes(partes):
     out = {}
     for suc, pct in (partes.items() if isinstance(partes, dict) else partes):
         suc = "".join(str(suc or "").split()).upper()
-        try:
-            pct = Decimal(str(pct).strip())
-        except (InvalidOperation, ValueError):
+        pct = _numero(pct)
+        if pct is None:
             raise ErrorSucursal("SUC-6", f"El porcentaje de {suc or 'la sucursal'} no es un número.")
         if not suc or pct == 0:
             continue
@@ -216,6 +242,12 @@ def proponer_regla(cuenta, partes, desde, motivo, tercero_id=None):
     validas = {s.codigo for s in vigentes(desde)}
     if set(pct) - validas:
         raise ErrorSucursal("SUC-6", f"Sucursal no vigente al {desde:%d/%m/%Y}: {', '.join(sorted(set(pct) - validas))}.")
+    if tercero_id and not Tercero.objects.filter(pk=tercero_id).exists():
+        raise ErrorSucursal("SUC-6", "El tercero de la regla no existe en esta empresa.")
+    # El mismo clic dos veces no deja dos propuestas iguales: la segunda ya no podría aprobarse y quedaría viva.
+    for igual in ReglaReparto.objects.filter(cuenta=cta, tercero_id=tercero_id or None, vigente_desde=desde, estado="propuesta"):
+        if {x.sucursal: x.porcentaje for x in igual.partes.all()} == pct:
+            return igual
     r = ReglaReparto.objects.create(cuenta=cta, tercero_id=tercero_id or None, vigente_desde=desde, motivo=motivo,
                                     propuesta_por=actual().nombre_usuario)
     ReglaRepartoParte.objects.bulk_create([ReglaRepartoParte(regla=r, sucursal=s, porcentaje=p) for s, p in sorted(pct.items())])
@@ -278,13 +310,18 @@ def fmt_pct(p):
 
 
 def repartir(importe, porcentajes):
-    """Reparte un importe por porcentajes, al centavo: Σ partes = importe. El centavo que sobra o falta va a la parte mayor."""
+    """Reparte un importe por porcentajes, al centavo: Σ partes = importe y ninguna parte es negativa.
+
+    Cada parte se trunca al centavo y los centavos que faltan se dan, de uno en uno, a quien más fracción perdió; en el
+    empate, al porcentaje mayor. (Redondear cada parte y cargar la diferencia a una sola podía dejarla en −0.01.)
+    """
     importe = Decimal(importe)
-    partes = {s: (importe * Decimal(p) / CIEN).quantize(CENT, ROUND_HALF_UP) for s, p in porcentajes.items()}
-    diferencia = importe - sum(partes.values(), CERO)
-    if diferencia:
-        mayor = max(partes, key=lambda s: (partes[s], s))
-        partes[mayor] += diferencia
+    exactas = {s: importe * Decimal(p) / CIEN for s, p in porcentajes.items()}
+    partes = {s: v.quantize(CENT, ROUND_DOWN) for s, v in exactas.items()}
+    faltan = int((importe - sum(partes.values(), CERO)) / CENT)
+    orden = sorted(partes, key=lambda s: (-(exactas[s] - partes[s]), -Decimal(porcentajes[s]), s))
+    for s in orden[:max(faltan, 0)]:
+        partes[s] += CENT
     return [(s, partes[s]) for s in sorted(partes) if partes[s] != 0]
 
 
@@ -341,7 +378,8 @@ class Pendiente:
 
 
 def _lineas_de_resultados(desde=None, hasta=None):
-    qs = PolizaLinea.objects.filter(cuenta__tipo="resultados").select_related("poliza", "cuenta")
+    # Como el estado de resultados: la apertura trae saldos y el cierre los cancela contra capital; ninguno es movimiento del mes.
+    qs = PolizaLinea.objects.filter(cuenta__tipo="resultados").exclude(poliza__tipo__in=("apertura", "cierre")).select_related("poliza", "cuenta")
     if desde is not None:
         qs = qs.filter(poliza__fecha_economica__gte=desde)
     if hasta is not None:
@@ -370,13 +408,21 @@ def pendientes(desde=None, hasta=None):
     nombrados = {}
     for r in ResponsableDimension.objects.filter(linea_id__in=[l.id for l in lineas]).order_by("id"):
         nombrados[r.linea_id] = r.responsable
+    terceros = _terceros_de({l.poliza_id for l in lineas})
     out = []
     for l in lineas:
         if l.id in asignadas:
             continue
         out.append(Pendiente(linea=l, importe=l.debe + l.haber, responsable=nombrados.get(l.id, l.poliza.validado_por),
-                             nombrado=l.id in nombrados, regla=regla_vigente(l.cuenta_id, l.poliza.fecha_economica, l.tercero_id)))
+                             nombrado=l.id in nombrados,
+                             regla=regla_vigente(l.cuenta_id, l.poliza.fecha_economica, l.tercero_id or terceros.get(l.poliza_id))))
     return out
+
+
+def _terceros_de(polizas):
+    """{póliza: tercero de su comprobante}. La línea de gasto no lleva tercero; la regla por tercero se busca con el del documento."""
+    return dict(Propuesta.objects.filter(poliza_id__in=polizas, documento__isnull=False, documento__tercero__isnull=False)
+                .values_list("poliza_id", "documento__tercero_id"))
 
 
 def _linea_asignable(linea_id):
@@ -392,6 +438,8 @@ def _linea_asignable(linea_id):
                                      "Si es un error, se corrige con contrapartida.")
     if l.poliza_id in _revertidas():
         raise ErrorSucursal("SUC-7", f"La póliza {l.poliza.folio} está revertida: no hay importe que asignar.")
+    if l.poliza.tipo in ("apertura", "cierre"):
+        raise ErrorSucursal("SUC-7", f"{l.poliza.folio} es una póliza de {l.poliza.tipo}: no es un movimiento del periodo y no lleva sucursal.")
     return l
 
 
@@ -401,6 +449,7 @@ def asignar(linea_id, partes=None, motivo="", regla_id=None):
     una regla aprobada. Σ asignaciones = importe original (lo repite la base de datos)."""
     _exigir("asignar_sucursal", "SUC-1", "«Por asignar» lo resuelve el auxiliar o el contador.")
     l = _linea_asignable(linea_id)
+    _periodo_abierto(l.poliza.fecha_economica, "SUC-10", "asignar la línea")
     original = l.debe + l.haber
     motivo = " ".join(str(motivo or "").split())
     regla = None
@@ -408,15 +457,19 @@ def asignar(linea_id, partes=None, motivo="", regla_id=None):
         regla = ReglaReparto.objects.filter(pk=regla_id, estado="aprobada", cuenta_id=l.cuenta_id).first()
         if regla is None:
             raise ErrorSucursal("SUC-8", "La regla de reparto no está aprobada para la cuenta de esa línea.")
+        tercero = l.tercero_id or _terceros_de({l.poliza_id}).get(l.poliza_id)
+        vigente = regla_vigente(l.cuenta_id, l.poliza.fecha_economica, tercero)
+        if vigente is None or vigente.id != regla.id:
+            raise ErrorSucursal("SUC-8", f"La regla #{regla.id} no es la que rige esa línea al {l.poliza.fecha_economica:%d/%m/%Y}"
+                                         + (f": rige la #{vigente.id}." if vigente is not None else ": no rige ninguna."))
         importes = dict(repartir(original, {p.sucursal: p.porcentaje for p in regla.partes.all()}))
         motivo = motivo or f"Regla de reparto #{regla.id}: {regla.motivo}"
     else:
         importes = {}
         for suc, imp in (partes or {}).items():
             suc = "".join(str(suc or "").split()).upper()
-            try:
-                imp = Decimal(str(imp).replace(",", "").strip() or "0")
-            except (InvalidOperation, ValueError):
+            imp = _numero(imp)
+            if imp is None:
                 raise ErrorSucursal("SUC-8", f"El importe de {suc} no es un número.")
             if imp == 0:
                 continue
@@ -455,6 +508,7 @@ def anular_asignacion(asignacion_id, motivo):
     motivo = " ".join(str(motivo or "").split())
     if not motivo:
         raise ErrorSucursal("SUC-8", "Indica el motivo de la anulación.")
+    _periodo_abierto(a.linea.poliza.fecha_economica, "SUC-10", "anular la asignación")
     AsignacionDimension.objects.filter(pk=a.id).update(anulada_por=actual().nombre_usuario, anulada_en=timezone.now(),
                                                        motivo_anulacion=motivo)
     registrar("SUCURSAL_ASIGNACION_ANULADA", {"asignacion": a.id, "poliza": a.linea.poliza.folio, "renglon": a.linea.renglon,
@@ -466,8 +520,12 @@ def personas():
     """Quienes ya trabajan esta empresa, según su propia bitácora: de ahí se elige al responsable.
 
     El rol de la empresa no lee las cuentas de usuario del despacho (DEC-19); su bitácora sí es suya.
+    Sólo quienes pueden resolver la línea: su función más reciente en esta empresa permite asignar sucursal.
     """
-    return sorted(u for u in Bitacora.objects.order_by().values_list("usuario", flat=True).distinct() if u and u != "sistema")
+    ultimo = {}
+    for u, rol in Bitacora.objects.exclude(usuario__in=("", "sistema")).exclude(rol="").order_by("id").values_list("usuario", "rol"):
+        ultimo[u] = rol
+    return sorted(u for u, rol in ultimo.items() if puede(rol, "asignar_sucursal"))
 
 
 @transaccion_empresa
@@ -477,7 +535,11 @@ def nombrar_responsable(linea_id, responsable):
     l = _linea_asignable(linea_id)
     responsable = " ".join(str(responsable or "").split())
     if responsable not in personas():
-        raise ErrorSucursal("SUC-9", "El responsable debe ser una persona que ya trabaja esta empresa.")
+        raise ErrorSucursal("SUC-9", "El responsable debe ser una persona que ya trabaja esta empresa y puede asignar sucursales "
+                                     "(auxiliar o contador).")
+    actual_ = ResponsableDimension.objects.filter(linea=l).order_by("-id").first()
+    if actual_ is not None and actual_.responsable == responsable:
+        return l                                           # el mismo clic dos veces
     ResponsableDimension.objects.create(linea=l, responsable=responsable, nombrado_por=actual().nombre_usuario)
     registrar("SUCURSAL_RESPONSABLE", {"poliza": l.poliza.folio, "renglon": l.renglon, "responsable": responsable})
     return l
@@ -538,6 +600,7 @@ class Reporte:
     secciones: list
     resultado: dict                                          # código → resultado (ingresos − costos − gastos); None → por asignar
     antes: Decimal = CERO                                    # resultado de líneas anteriores a la dimensión (fuera del reparto)
+    revertido: Decimal = CERO                                # parte de «Por asignar» que es de pólizas revertidas: no se asigna
 
     @property
     def consolidado(self):
@@ -597,8 +660,9 @@ def reporte(desde, hasta):
     dist = distribucion(lineas)
     efectivos = catalogo.rubros_efectivos()
     rubros = {r.clave: r for r in Rubro.objects.filter(presentacion="B3", estado_financiero="resultados")}
-    secciones, columnas, antes = {}, set(), CERO
+    secciones, columnas, antes, revertido = {}, set(), CERO, CERO
     resultado = {}
+    pares = _revertidas()
     for l in lineas:
         clave = (efectivos.get(l.cuenta_id) or (None, None))[0]
         clave = clave if clave in rubros else "SIN_RUBRO"
@@ -620,17 +684,27 @@ def reporte(desde, hasta):
             resultado[suc] = resultado.get(suc, CERO) - importe
             if suc is not None:
                 columnas.add(suc)
+            elif l.poliza_id in pares:
+                revertido += importe                         # su par (en otro periodo) la cancela: se ve, pero no se pide asignar
+    cuenta_nat = {}
+    for codigo, nat in Cuenta.objects.filter(tipo="resultados").values_list("codigo", "naturaleza"):
+        clave = (efectivos.get(codigo) or (None, None))[0]
+        clave = clave if clave in rubros else "SIN_RUBRO"
+        cuenta_nat[clave] = cuenta_nat.get(clave, 0) + (1 if nat == "acreedora" else -1)
+    naturalezas = {k: (-1 if v > 0 else 1) for k, v in cuenta_nat.items()}
     out = []
     for s in sorted(secciones.values(), key=lambda x: x.orden):
         if not s.filas:
             continue
         s.filas.sort(key=lambda f: f.cuenta.codigo)
         # Cada rubro se presenta en su naturaleza: ventas en positivo (abonos − cargos), costos y gastos en positivo (cargos − abonos).
-        s.signo = -1 if s.filas[0].cuenta.naturaleza == "acreedora" else 1
+        # La naturaleza del rubro es la de la mayoría de sus cuentas en el catálogo (no la de la primera que se movió en el
+        # rango): una devolución sola en el mes no vuelve positivas las «ventas netas». En el empate se presenta como gasto.
+        s.signo = naturalezas.get(s.clave, 1)
         for f in s.filas:
             f.por_sucursal = {k: s.signo * v for k, v in f.por_sucursal.items()}
             for k, v in f.por_sucursal.items():
                 s.totales[k] = s.totales.get(k, CERO) + v
         out.append(s)
     columnas = sorted(columnas | {x.codigo for x in vigentes(hasta)}) if d is not None else []
-    return Reporte(desde=desde, hasta=hasta, columnas=columnas, secciones=out, resultado=resultado, antes=antes)
+    return Reporte(desde=desde, hasta=hasta, columnas=columnas, secciones=out, resultado=resultado, antes=antes, revertido=revertido)

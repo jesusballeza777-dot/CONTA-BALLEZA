@@ -14,6 +14,7 @@
 | Auditoría F03–F04FX | ✅ Aprobada con correcciones (11/12/2026) | `make test`: 407 pruebas en verde (379 anteriores + 28 de regresión de la auditoría) · las ocho demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 |
 | F05 · Consultas, auxiliares y sucursales | ✅ Terminada (12/12/2026) · **medición con una persona pendiente** | `make test`: 428 pruebas en verde (407 anteriores + 21 nuevas) · `make demo-f05`: 57 de 57 comprobaciones · las ocho demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · La meta «≤ 4 clics y 60 s» la mide Francisco con el instrumento de la balanza |
 | F06 · Estados financieros | ✅ Terminada (12/12/2026) | `make test`: 445 pruebas en verde (428 anteriores + 17 nuevas) · `make demo-f06`: 54 de 54 comprobaciones · las nueve demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 |
+| Auditoría F05–F06 | ✅ Aprobada con correcciones (12/12/2026) | `make test`: 478 pruebas en verde (445 anteriores + 33 de regresión de la auditoría) · las diez demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 |
 | F06A · Activos fijos | ⏳ Siguiente | — |
 | F07 … F12 | Pendientes | — |
 
@@ -940,7 +941,8 @@ Directo = indirecto por actividad y los cinco cuadres en verde en los cuatro cas
 ## F06 · Lo que quedó fuera y por qué
 - **Clase de flujo guardada en la póliza**: no se añadió una columna; la clase se deriva de las cuentas de la contrapartida y se muestra
   póliza por póliza para revisarla. Guardarla exigiría cambiar `contabilizar()` y las pólizas ya publicadas son inmutables. Si el contador
-  necesita reclasificar una póliza concreta, hoy se corrige la clase de flujo de la cuenta; una excepción por póliza queda anotada para F07.
+  necesita reclasificar una póliza concreta, hoy se corrige la clase de flujo de la cuenta (desde la auditoría F05–F06 el contador lo hace
+  en la pantalla de la cuenta, con motivo y bitácora); una excepción por póliza queda anotada para F07.
 - **Emitir exige que el mes haya terminado, no que el periodo esté cerrado**: el cierre con sus cuatro semáforos es F07. Por eso el visor
   avisa cuando el libro cambia después de emitir y obliga a una v2 con motivo; F07 debe ligar la emisión al cierre y a la reapertura.
 - **Estado «Aprobado» separado de «Emitido»**: la aprobación del contador y la congelación ocurren en el mismo acto («Aprobar y emitir
@@ -953,6 +955,90 @@ Directo = indirecto por actividad y los cinco cuadres en verde en los cuatro cas
 - **Mapa de la nueva NIF B-3**: es el de la plantilla (prefijo `N_`), preliminar. Lo valida el contador contra la norma definitiva.
 - **Comparativo con periodos emitidos**: el comparativo se recalcula del libro, no de la emisión del año anterior.
 - **Estados por sucursal**: el reporte por sucursal es el de F05 (`/sucursales/`); los estados son de la empresa.
+
+## Auditoría F05–F06 · Qué se revisó y qué se corrigió
+Revisión completa de F05 y F06 (código, SQL, permisos, pantallas y demostraciones) con tres revisores independientes de
+sólo lectura (consultas y búsqueda · sucursales · estados financieros); cada hallazgo se verificó contra el código antes
+de tocar nada. Ninguna cifra aceptada cambió. Cada corrección tiene su prueba en `libro/tests/test_auditoria_3.py` (33);
+seis pruebas existentes se ajustaron al comportamiento corregido (se dice cuáles abajo). Sin hallazgos en escritor único,
+validación individual, aislamiento por empresa, aritmética `Decimal` ni trato del XML como dato.
+
+**Consultas y búsqueda (F05.1–F05.3)**
+- **La sucursal de un filtro es la efectiva (C1):** el diario y el auxiliar filtraban por la sucursal con que nació la
+  línea; una línea asignada después a A no aparecía en A y seguía en «por asignar». Ahora usan lo mismo que el reporte
+  por sucursal (la propia o la asignación vigente) y el auxiliar muestra sólo la parte de esa sucursal («parte de …»).
+- **Cuenta, moneda e importe los cumple la misma línea (C5):** «banco de 2,068.97» traía I-02 (banco 15,000.00, IVA
+  2,068.97). Las condiciones de línea van en un solo filtro.
+- **La búsqueda dice lo que no cabe (C2):** el tope por sección cortaba en silencio y dejaba fuera lo más reciente.
+  Ahora ordena de lo más nuevo a lo más viejo y avisa qué secciones tienen más coincidencias de las que muestra.
+- **UUID sin guiones (C11)** y fragmentos que cruzan un guion también se encuentran.
+- **Medición del recorrido (C3):** sólo parte de la balanza; una medición abierta más de 15 minutos se abandona sola
+  (`RECORRIDO_CADUCADO`) y no cuenta para la meta; mientras se mide, todas las pantallas lo dicen y permiten abandonar.
+- **El original se coteja con su huella antes de servirse (C7):** si el archivo ya no coincide, responde 409, no lo
+  entrega y deja `ORIGINAL_ALTERADO` en la bitácora.
+- **Entradas raras:** un carácter NUL en la ruta o en un formulario responde 400 (antes, error 500) (C4); los valores de
+  los filtros se limpian igual en pantalla, exportación y guardado; una consulta de más de 600 caracteres no se guarda a
+  medias (`FIL-2`) (C8); el orden por omisión ya no cuenta como filtro activo (C13); Enter sobre un botón o un enlace ya
+  no dispara la búsqueda (C12).
+- **El CSV del diario dice que incluye la apertura (C6)** del último día del mes anterior, en un renglón aparte.
+- **La negación de permiso no se pierde (C9):** se registraba dentro de la transacción que luego se revertía.
+  `transaccion_empresa` la registra después de revertir la más externa (una sola vez aunque los servicios se aniden).
+- **Barreras de la base (C10):** `0013_auditoria_3.sql` impide vaciar (`TRUNCATE`) las seis tablas de F05 que no lo
+  tenían.
+
+**Sucursales (F05.4)**
+- **El cierre y la apertura no son movimientos del mes (S1):** el reporte por sucursal los contaba y el cierre anual
+  dejaba el consolidado de diciembre en cero. Tampoco se les puede asignar sucursal (`SUC-7`).
+- **Lo revertido en otro periodo (S2)** se ve en «Por asignar», con nota y en el CSV, pero no se pide asignar.
+- **La nota de crédito de un proveedor disminuye el gasto en sus sucursales (S3):** abonaba la cuenta sin sucursal y
+  dejaba un «Por asignar» negativo.
+- **El signo de cada rubro (S5)** es el de la mayoría de sus cuentas, no el de la primera que se movió en el rango: un
+  día con sólo una devolución ya no muestra ventas positivas.
+- **Regla por tercero (S7):** la línea de gasto no lleva tercero; la regla se busca con el del documento. Asignar «con
+  la regla» exige que esa regla sea la que rige la línea (`SUC-8`).
+- **Reparto al centavo sin partes negativas (S8):** se trunca y los centavos se dan de uno en uno (antes una parte podía
+  quedar en −0.01).
+- **Periodo cerrado (S13):** asignar o anular una asignación de un mes que ya no está abierto se rechaza (`SUC-10`).
+- **Entradas y dobles clics:** «NaN», «Infinity» o un código con Ñ dan rechazo con código, no error 500 (S10); el
+  responsable debe poder asignar (S11); la activación exige una fecha de un periodo existente (S12); repetir el clic no
+  duplica propuesta de regla, responsable ni lo dicho del documento (S14); el CSV distingue lo anterior a la dimensión y
+  cuadra con el resultado de la empresa (S6).
+
+**Estados financieros (F06)**
+- **El pago de un activo comprado a crédito es de inversión (E1):** el flujo clasificaba el pago por la cuenta del
+  proveedor («pagos a proveedores»). Ahora mira de qué nació el documento que se liquida y presenta en inversión o
+  financiamiento la parte que lo fue, por ambos métodos. Los saldos iniciales (apertura) se quedan en operación.
+- **Rige el mapa aprobado (E7):** dar de alta una cuenta abría un borrador y bloqueaba toda emisión (`EST-MAPA`). El
+  borrador se avisa y no mueve cifras hasta que el contador lo aprueba; mismas cifras = misma emisión aunque el mapa se
+  apruebe de nuevo.
+- **Costo pendiente por mes (E4):** se evalúa cada mes del ejercicio y con el costo neto (un costo y su contrapartida no
+  son costo registrado); el mensaje dice qué meses.
+- **Clase de flujo (E5):** las cuentas de resultados sólo admiten «operación» (`CAT-3`); el contador corrige la clase de
+  una cuenta de balance desde su pantalla, con motivo (`CUENTA_CLASE_FLUJO`). El mensaje `EST-FLUJO` distingue «el flujo
+  no da la variación del efectivo» de «los dos métodos no coinciden por actividad».
+- **La póliza de cierre se fecha el 31 de diciembre (E3, C04).**
+- **Sin datos no es cero (E8, E10):** un mes sin pólizas no se emite (`EST-VACIO`) y el mes que sólo recibe la apertura
+  tampoco (`EST-PERIODO`).
+- **El reverso de un cobro es menos cobro (E9),** no otro concepto del flujo directo.
+- **Diferencias entre versiones (E6, E11):** también se calculan cuando cambia la presentación (con las cifras que no
+  dependen de ella) y un rubro con el mismo nombre en activo y pasivo ya no se confunde.
+- **La copia congelada se coteja con su huella** al verla, y la base no deja una emisión «sustituida» sin la versión
+  que la sustituye (disparador diferido en `0013`).
+
+**Pruebas y demostración que cambiaron con las correcciones** (el comportamiento anterior era el defecto):
+`test_estados` — mapa en borrador (ahora no bloquea), barrera de la emisión sustituida, textos de `EST-FLUJO` y
+`EST-COSTO`; `test_consultas` — responsables posibles (sin el socio); `demo_f06` paso 6 — el borrador del mapa se avisa
+y la cifra se mueve al aprobarlo (siguen siendo 54 comprobaciones).
+
+**Límites conocidos que no se corrigieron** (se dicen para que no sorprendan):
+- La medición del recorrido cuenta pantallas pedidas, no clics físicos: una ruta pegada o una segunda pestaña cuentan.
+  **La meta «≤ 4 clics y 60 s» sigue sin medirse con una persona.**
+- Vender un activo en una sola póliza de banco se clasifica por su línea mayor; el camino correcto es la baja de F06A.
+- La compra de divisas con diferencia cambiaria queda en operación.
+- `EST-COSTO` puede avisar de más en una empresa de servicios que tenga saldo en inventarios.
+- Las líneas anteriores a la activación de sucursales aparecen sin sucursal en el auxiliar.
+- Las filas de un mapa ya aprobado no tienen disparador que las congele (lo emitido guarda su propia copia).
+- El comparativo se recalcula del libro, no de la emisión del año anterior.
 
 ## Notas para F06A
 - `estados.calcular()` ya trata el rubro `PROPIEDADES_Y_EQUIPO`: las cuentas de clase «inversión» dan la adquisición y las de clase

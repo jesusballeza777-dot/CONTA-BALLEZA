@@ -253,6 +253,10 @@ def crear_cuenta(*, codigo, nombre, tipo=None, naturaleza=None, agrupador_sat=No
                                      f"(recibido: «{agrupador_sat or ''}»).")
     if clase_flujo not in CLASES_FLUJO:
         raise ErrorCatalogo("CAT-3", f"La clase de flujo de {codigo} debe ser efectivo, operación, inversión o financiamiento.")
+    if tipo == "resultados" and clase_flujo != "operacion":
+        # El flujo indirecto parte del resultado, que es de operación; las otras actividades salen de cuentas de balance.
+        raise ErrorCatalogo("CAT-3", f"{codigo} es una cuenta de resultados: su clase de flujo es operación (la inversión y el "
+                                     "financiamiento se leen de las cuentas de balance).")
     # CAT-4 · sin nombres repetidos bajo la misma cuenta superior.
     hermanas = Cuenta.objects.filter(padre_id=cod_padre) if cod_padre else Cuenta.objects.filter(padre__isnull=True)
     if any(_sin_acentos(h.nombre) == _sin_acentos(nombre) for h in hermanas):
@@ -289,6 +293,30 @@ def renombrar_cuenta(codigo, nombre):
     anterior = cuenta.nombre
     Cuenta.objects.filter(codigo=codigo).update(nombre=nombre)
     registrar("CUENTA_RENOMBRADA", {"codigo": codigo, "antes": anterior, "despues": nombre})
+
+
+@transaccion_empresa
+def cambiar_clase_flujo(codigo, clase_flujo, motivo):
+    """El contador corrige la clase de flujo de una cuenta (RQ-34). No toca el diario: cambia cómo se presenta el flujo de
+    efectivo, también el de lo ya publicado; lo emitido sigue congelado y el visor dirá que difiere."""
+    _exigir("mantener_catalogo", "CAT-7", "La clase de flujo la corrige el contador.")
+    cuenta = Cuenta.objects.select_for_update().filter(codigo=codigo).first()
+    if cuenta is None:
+        raise ErrorCatalogo("CAT-2", f"La cuenta {codigo} no existe.")
+    motivo = " ".join(str(motivo or "").split())
+    if clase_flujo not in CLASES_FLUJO:
+        raise ErrorCatalogo("CAT-3", "La clase de flujo debe ser efectivo, operación, inversión o financiamiento.")
+    if cuenta.tipo == "resultados" and clase_flujo != "operacion":
+        raise ErrorCatalogo("CAT-3", f"{codigo} es una cuenta de resultados: su clase de flujo es operación.")
+    if not motivo:
+        raise ErrorCatalogo("CAT-3", "Indica el motivo del cambio: queda en la bitácora.")
+    if cuenta.clase_flujo == clase_flujo:
+        return cuenta
+    anterior = cuenta.clase_flujo
+    Cuenta.objects.filter(codigo=codigo).update(clase_flujo=clase_flujo)
+    registrar("CUENTA_CLASE_FLUJO", {"codigo": codigo, "antes": anterior, "despues": clase_flujo, "motivo": motivo})
+    cuenta.refresh_from_db()
+    return cuenta
 
 
 @transaccion_empresa

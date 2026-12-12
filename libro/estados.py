@@ -38,7 +38,7 @@ from despacho.permisos import puede
 
 from . import catalogo, consultas, parametros
 from .contabilidad import fm, nombre_periodo
-from .models import Cuenta, EmisionEstado, MapaVersion, Poliza, Rubro
+from .models import Cuenta, EmisionEstado, MapaVersion, Periodo, Poliza, Rubro
 
 CERO = Decimal("0.00")
 PRESENTACIONES = {"B3": "NIF B-3 vigente", "B3_2028": "Nueva NIF B-3 (2028)"}
@@ -76,6 +76,7 @@ class Estados:
     huella_libro: str                       # huella de la balanza a la fecha
     mapa: MapaVersion | None
     bloqueos: list = field(default_factory=list)      # [(código, mensaje)] que impiden emitir
+    avisos: list = field(default_factory=list)        # lo que conviene saber y no impide emitir
 
     @property
     def emisible(self):
@@ -127,6 +128,15 @@ def _saldos(desde, hasta, ejercicio):
         return {k: dict(inicial=i, mes=m, cierre=ci, acumulado=a, anteriores=an, final=f, lineas=n) for k, i, m, ci, a, an, f, n in c.fetchall()}
 
 
+def _por_mes(desde, hasta):
+    """(periodo, cuenta, cargos − abonos) de las cuentas de resultados entre dos fechas, sin apertura ni cierre."""
+    with connection.cursor() as c:
+        c.execute("SELECT p.periodo, l.cuenta, sum(l.debe - l.haber)::numeric(18,2) FROM poliza_linea l JOIN poliza p ON p.id = l.poliza_id "
+                  "JOIN cuenta k ON k.codigo = l.cuenta WHERE k.tipo = 'resultados' AND p.fecha_economica BETWEEN %s AND %s "
+                  "AND p.tipo NOT IN ('apertura', 'cierre') GROUP BY p.periodo, l.cuenta", [desde, hasta])
+        return c.fetchall()
+
+
 def _hay_polizas(desde, hasta):
     return Poliza.objects.filter(fecha_economica__range=(desde, hasta)).exclude(tipo="apertura").exists()
 
@@ -142,14 +152,41 @@ def _huella_libro(hasta):
 def _por_poliza(desde, hasta):
     """Neto por cuenta de cada póliza del rango (sin apertura ni cierre), en orden de fecha."""
     with connection.cursor() as c:
-        c.execute("SELECT p.id, p.folio, p.tipo, p.fecha_economica, p.concepto, l.cuenta, sum(l.debe - l.haber)::numeric(18,2) "
+        c.execute("SELECT p.id, p.folio, p.tipo, p.fecha_economica, p.concepto, p.revierte_a, l.cuenta, sum(l.debe - l.haber)::numeric(18,2) "
                   "FROM poliza_linea l JOIN poliza p ON p.id = l.poliza_id "
                   "WHERE p.fecha_economica BETWEEN %s AND %s AND p.tipo NOT IN ('apertura', 'cierre') "
-                  "GROUP BY p.id, p.folio, p.tipo, p.fecha_economica, p.concepto, l.cuenta ORDER BY p.fecha_economica, p.id, l.cuenta", [desde, hasta])
+                  "GROUP BY p.id, p.folio, p.tipo, p.fecha_economica, p.concepto, p.revierte_a, l.cuenta "
+                  "ORDER BY p.fecha_economica, p.id, l.cuenta", [desde, hasta])
         out = {}
-        for pid, folio, tipo, fecha, concepto, cuenta, neto in c.fetchall():
-            out.setdefault(pid, dict(id=pid, folio=folio, tipo=tipo, fecha=fecha, concepto=concepto, lineas=[]))["lineas"].append((cuenta, neto))
+        for pid, folio, tipo, fecha, concepto, revierte, cuenta, neto in c.fetchall():
+            out.setdefault(pid, dict(id=pid, folio=folio, tipo=tipo, fecha=fecha, concepto=concepto, revierte=revierte is not None,
+                                     lineas=[]))["lineas"].append((cuenta, neto))
         return list(out.values())
+
+
+def _de_cartera(desde, hasta):
+    """Por póliza del rango, lo que liquida de documentos de cartera: [(importe en libros con el signo de su cuenta de control,
+    póliza que dio de alta el documento, cuenta de control)]. Con esto el pago de un activo comprado a crédito se presenta
+    en inversión (NIF B-2), no como «pago a proveedores»."""
+    with connection.cursor() as c:
+        c.execute("SELECT a.poliza_id, CASE WHEN d.tipo = 'CXC' THEN -a.importe ELSE a.importe END, d.poliza_id, d.cuenta "
+                  "FROM aplicacion a JOIN documento_cartera d ON d.id = a.documento_id JOIN poliza p ON p.id = a.poliza_id "
+                  "JOIN poliza o ON o.id = d.poliza_id "
+                  # Un saldo inicial entra por la apertura contra capital: de dónde vino no se sabe, y se queda en operación.
+                  "WHERE p.fecha_economica BETWEEN %s AND %s AND a.clase <> 'iva_cheque' AND a.importe <> 0 AND d.poliza_id <> a.poliza_id "
+                  "AND o.tipo <> 'apertura'", [desde, hasta])
+        filas = c.fetchall()
+        origenes = sorted({o for _, _, o, _ in filas})
+        lineas = {}
+        if origenes:
+            c.execute("SELECT poliza_id, cuenta, sum(debe - haber)::numeric(18,2) FROM poliza_linea WHERE poliza_id = ANY(%s) "
+                      "GROUP BY poliza_id, cuenta", [origenes])
+            for pid, cuenta, neto in c.fetchall():
+                lineas.setdefault(pid, []).append((cuenta, neto))
+    out = {}
+    for pid, importe, origen, control in filas:
+        out.setdefault(pid, []).append((importe, lineas.get(origen, []), control))
+    return out
 
 
 # ══════════════════════════════════════════════════════════════════════════════ Cálculo
@@ -160,7 +197,10 @@ def calcular(periodo, presentacion="B3"):
     idx = 0 if presentacion == "B3" else 1
     desde, hasta = consultas.limites(periodo)
     ejercicio = _ejercicio(periodo)
-    mapa = catalogo.mapa_vigente()
+    # Rige el mapa APROBADO. Un borrador abierto (basta dar de alta una cuenta con rubro) no cambia lo emitido ni impide
+    # emitir: sus cambios cuentan cuando el contador lo aprueba. Sin ninguno aprobado, se muestra el borrador y no se emite.
+    borrador = catalogo.mapa_vigente()
+    mapa = MapaVersion.objects.filter(estado="aprobado").order_by("-version").first() or borrador
     efectivos = catalogo.rubros_efectivos(mapa) if mapa else {}
     rubros = {r.clave: r for r in Rubro.objects.filter(presentacion=presentacion)}
     cuentas = {c.codigo: c for c in Cuenta.objects.all()}
@@ -236,10 +276,20 @@ def calcular(periodo, presentacion="B3"):
     def clave_b3(codigo):
         par = efectivos.get(codigo)
         return par[0] if par else None
-    ventas = sum((-S[k]["mes"] for k in de_resultados if clave_b3(k) == "INGRESOS"), CERO)
-    costo_mes = any(S[k]["lineas"] for k in de_resultados if clave_b3(k) == "COSTO_DE_VENTAS")
+    # Se mira cada mes del ejercicio hasta este, no sólo el último: un mes con ventas y sin costo deja provisional el
+    # acumulado de los siguientes aunque ellos sí traigan costo. El costo cuenta por su importe neto (un costo y su
+    # contrapartida no son «costo registrado») y sin la póliza de cierre.
     inventario = sum((S[k]["final"] for k in de_situacion if clave_b3(k) == "INVENTARIOS"), CERO)
-    provisional = bool(ventas and inventario and not costo_mes)
+    sin_costo = []
+    if inventario:
+        por_mes = {}
+        for per, cuenta, neto in _por_mes(ejercicio, hasta):
+            r = clave_b3(cuenta)
+            if r in ("INGRESOS", "COSTO_DE_VENTAS"):
+                m = por_mes.setdefault(per, dict(INGRESOS=CERO, COSTO_DE_VENTAS=CERO))
+                m[r] += neto
+        sin_costo = sorted(per for per, m in por_mes.items() if m["INGRESOS"] and not m["COSTO_DE_VENTAS"])
+    provisional = bool(sin_costo)
 
     # ── Situación financiera al cierre del periodo y comparativo al cierre del ejercicio anterior
     signo = {"activo": 1, "pasivo": -1, "capital": -1}
@@ -287,6 +337,8 @@ def calcular(periodo, presentacion="B3"):
     directo = {c: {} for c, _ in CLASES}                              # clase → concepto → {importe, polizas}
     fx, internos, por_poliza = CERO, [], []
     sin_efectivo = dict(inversion=CERO, financiamiento=CERO)          # operaciones que no movieron efectivo, por clase
+    traslado = dict(inversion=CERO, financiamiento=CERO)              # pagos y cobros de cartera que son de inversión o financiamiento
+    de_cartera = _de_cartera(desde, hasta)
     for p in _por_poliza(desde, hasta):
         ef = sum((n for k, n in p["lineas"] if clase(k) == "efectivo"), CERO)
         otras = [(k, n) for k, n in p["lineas"] if clase(k) != "efectivo" and n]
@@ -307,19 +359,42 @@ def calcular(periodo, presentacion="B3"):
                     sin_efectivo[clase(k)] += n
             continue
         clases_p = []
-        for c, _ in CLASES:
-            lineas_c = [(k, n) for k, n in otras if clase(k) == c]
-            importe = -sum((n for _, n in lineas_c), CERO)
-            if not importe:
-                continue
-            principales = [x for x in lineas_c if clave_b3(x[0]) not in IMPUESTOS] or lineas_c
-            principal = max(principales, key=lambda x: (abs(x[1]), x[0]))[0]
+
+        def anota(c, importe, principal):
             par = CONCEPTOS.get(clave_b3(principal))
-            concepto = (par[0] if importe > 0 else par[1]) if par else nombre(principal)
+            # El reverso de un cobro es menos cobro (no una «devolución a clientes»): toma el concepto de la póliza que revierte.
+            entra = (importe > 0) != p["revierte"]
+            concepto = (par[0] if entra else par[1]) if par else nombre(principal)
             d = directo[c].setdefault(concepto, dict(importe=CERO, polizas=[]))
             d["importe"] += importe
             d["polizas"].append(dict(id=p["id"], folio=p["folio"], importe=_s(importe)))
-            clases_p.append(c)
+            if c not in clases_p:
+                clases_p.append(c)
+
+        # Lo que esta póliza liquida de un documento cuyo origen fue de inversión o financiamiento (un activo comprado a
+        # crédito) se presenta en esa actividad, en la proporción en que el documento nació de ella.
+        movido = CERO
+        for importe_ctrl, origen, control in de_cartera.get(p["id"], ()):
+            base = -sum((n for k, n in origen if k == control), CERO)
+            if not base:
+                continue
+            for c in ("inversion", "financiamiento"):
+                de_c = [(k, n) for k, n in origen if clase(k) == c and k != control]
+                fraccion = min(max(sum((n for _, n in de_c), CERO) / base, Decimal(0)), Decimal(1))
+                parte = (-importe_ctrl * fraccion).quantize(CERO)
+                if parte:
+                    anota(c, parte, max(de_c, key=lambda x: (abs(x[1]), x[0]))[0])
+                    traslado[c] += parte
+                    movido += parte
+        for c, _ in CLASES:
+            lineas_c = [(k, n) for k, n in otras if clase(k) == c]
+            importe = -sum((n for _, n in lineas_c), CERO) - (movido if c == "operacion" else CERO)
+            if not importe:
+                continue
+            principales = [x for x in lineas_c if clave_b3(x[0]) not in IMPUESTOS] or lineas_c
+            if not principales:
+                continue
+            anota(c, importe, max(principales, key=lambda x: (abs(x[1]), x[0]))[0])
         por_poliza.append(dict(id=p["id"], folio=p["folio"], fecha=p["fecha"].isoformat(), concepto=p["concepto"],
                                clase=clases_p[0] if len(clases_p) == 1 else "mixta", importe=_s(ef)))
     dir_tot = {c: sum((d["importe"] for d in directo[c].values()), CERO) for c, _ in CLASES}
@@ -342,19 +417,25 @@ def calcular(periodo, presentacion="B3"):
     aj_inv, sum_inv = ajustes_indirecto("inversion")
     aj_fin, sum_fin = ajustes_indirecto("financiamiento")
     no_efectivo = sin_efectivo["inversion"] + sin_efectivo["financiamiento"]
-    ind_tot = dict(operacion=resultado_mes + sum_op - fx - no_efectivo, inversion=sum_inv + sin_efectivo["inversion"],
-                   financiamiento=sum_fin + sin_efectivo["financiamiento"])
+    trasladado = traslado["inversion"] + traslado["financiamiento"]
+    ind_tot = dict(operacion=resultado_mes + sum_op - fx - no_efectivo - trasladado, inversion=sum_inv + sin_efectivo["inversion"] + traslado["inversion"],
+                   financiamiento=sum_fin + sin_efectivo["financiamiento"] + traslado["financiamiento"])
     indirecto = [dict(nombre="Resultado del periodo", importe=_s(resultado_mes), tipo="base")] + [dict(a, tipo="ajuste") for a in aj_op]
     if fx:
         indirecto.append(dict(nombre="Menos: efecto por cambios en el valor del efectivo (se presenta aparte)", importe=_s(-fx), tipo="ajuste"))
     if no_efectivo:
         indirecto.append(dict(nombre="Menos: operaciones de inversión o financiamiento que no movieron efectivo", importe=_s(-no_efectivo), tipo="ajuste"))
+    if trasladado:
+        indirecto.append(dict(nombre="Menos: pagos y cobros de inversiones o financiamientos a crédito (se presentan en su actividad)",
+                              importe=_s(-trasladado), tipo="ajuste"))
     indirecto.append(dict(nombre="Flujo de operación (indirecto)", importe=_s(ind_tot["operacion"]), tipo="total"))
     for c, etiqueta, aj in (("inversion", "Inversión", aj_inv), ("financiamiento", "Financiamiento", aj_fin)):
-        if aj or sin_efectivo[c]:
+        if aj or sin_efectivo[c] or traslado[c]:
             indirecto += [dict(a, tipo="ajuste") for a in aj]
             if sin_efectivo[c]:
                 indirecto.append(dict(nombre="Más: operaciones que no movieron efectivo", importe=_s(sin_efectivo[c]), tipo="ajuste"))
+            if traslado[c]:
+                indirecto.append(dict(nombre="Más: pagos y cobros de lo adquirido o vendido a crédito", importe=_s(traslado[c]), tipo="ajuste"))
             indirecto.append(dict(nombre=f"Flujo de {etiqueta.lower()} (indirecto)", importe=_s(ind_tot[c]), tipo="total"))
 
     # Efectivo y equivalentes según el mapa (rubro EFECTIVO de la situación financiera) y según la clase de flujo.
@@ -411,26 +492,44 @@ def calcular(periodo, presentacion="B3"):
     ]
 
     # ── Lo que impide emitir (decisiones de M10)
+    avisos = []
     if not S:
         bloqueos.append(("EST-VACIO", f"Sin datos: no hay pólizas publicadas hasta {nombre_periodo(periodo)}."))
+    elif not Poliza.objects.filter(periodo=periodo).exists():
+        # Regla 7 · «sin datos» no es cero: un mes sin una sola póliza (la captura D+1 puede venir atrasada) no se emite en ceros.
+        bloqueos.append(("EST-VACIO", f"Sin datos: {nombre_periodo(periodo)} no tiene ninguna póliza publicada. No se emite un estado en ceros."))
+    if Periodo.objects.filter(anio_mes=periodo, solo_apertura=True).exists():
+        bloqueos.append(("EST-PERIODO", f"{nombre_periodo(periodo).capitalize()} es anterior al inicio de la contabilidad: sólo recibe la "
+                                        "apertura y no tiene estados que emitir."))
     if hasta >= reloj.hoy():                                          # el último día todavía se procesa al día siguiente (rutina D+1)
         bloqueos.append(("EST-PERIODO", f"{nombre_periodo(periodo).capitalize()} no ha terminado: los estados se emiten al cierre del mes."))
     if presentacion not in presentaciones_permitidas(periodo):
         bloqueos.append(("EST-PRES", f"La presentación «{PRESENTACIONES[presentacion]}» no se puede usar en el ejercicio {hasta.year} (DEC-36)."))
     if mapa is None or mapa.estado != "aprobado":
         bloqueos.append(("EST-MAPA", "El mapa de rubros está en borrador: el contador lo aprueba antes de emitir."))
+    elif borrador is not None and borrador.version != mapa.version:
+        avisos.append(f"Hay un borrador del mapa de rubros (v{borrador.version}) sin aprobar: estos estados usan el mapa aprobado "
+                      f"v{mapa.version}. Los cambios del borrador cuentan cuando el contador lo apruebe.")
     if sin_rubro or fuera:
         lista = ", ".join(f"{k} {nombre(k)}" for k in (sin_rubro + fuera)[:8]) + ("…" if len(sin_rubro + fuera) > 8 else "")
         bloqueos.append(("EST-RUBRO", f"Pendiente de mapeo: {len(sin_rubro + fuera)} cuenta(s) con saldo o movimientos sin rubro en esta presentación ({lista}). No se emite."))
     if not (cuadres[0]["ok"] and cuadres[1]["ok"] and cuadres[2]["ok"]):
         bloqueos.append(("EST-CUADRE", f"Activo {fm(activo)} ≠ pasivo {fm(pasivo)} + capital {fm(capital)}: no se emite."))
-    if not (cuadres[3]["ok"] and cuadres[4]["ok"]):
+    if not cuadres[4]["ok"]:
         difieren = sorted(en_rubro ^ por_clase)
         pista = f" Cuentas donde la clase de flujo y el rubro no coinciden: {', '.join(difieren)}." if difieren else ""
         bloqueos.append(("EST-FLUJO", f"El flujo ({fm(flujo_total)}) ≠ variación del efectivo y equivalentes ({fm(ef_fin - ef_ini)}): "
-                                      f"no se emite; revisa las clases de flujo.{pista}"))
+                                      f"no se emite; el contador corrige la clase de flujo de la cuenta en Cuentas.{pista}"))
+    elif not cuadres[3]["ok"]:
+        # El total sí da la variación del efectivo: lo que no coincide es el reparto por actividad entre los dos métodos.
+        cual = "; ".join(f"{n.lower()} {fm(dir_tot[c])} (directo) ≠ {fm(ind_tot[c])} (indirecto)" for c, n in CLASES if dir_tot[c] != ind_tot[c])
+        raras = sorted(k for k in de_resultados if clase(k) != "operacion" and (S[k]["mes"]))
+        pista = f" Cuentas de resultados con clase distinta de operación: {', '.join(raras)}." if raras else ""
+        bloqueos.append(("EST-FLUJO", f"El flujo directo y el indirecto no coinciden por actividad: {cual}. No se emite; el contador corrige "
+                                      f"la clase de flujo de la cuenta en Cuentas.{pista}"))
     if provisional:
-        bloqueos.append(("EST-COSTO", "Costo pendiente · margen provisional: hay inventario y ventas sin costo de ventas registrado. "
+        meses = ", ".join(nombre_periodo(x) for x in sin_costo)
+        bloqueos.append(("EST-COSTO", f"Costo pendiente · margen provisional: hay inventario y ventas sin costo de ventas registrado ({meses}). "
                                       "No se emite hasta que el contador registre el costo con el reporte de almacén."))
 
     contenido = dict(
@@ -445,7 +544,7 @@ def calcular(periodo, presentacion="B3"):
     contenido["notas"] = _notas(contenido, mapa, S, cuentas, de_situacion, hasta, provisional, sin_rubro + fuera)
     canon = json.dumps(contenido, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return Estados(periodo=periodo, presentacion=presentacion, contenido=contenido, hash=hashlib.sha256(canon.encode()).hexdigest(),
-                   huella_libro=_huella_libro(hasta), mapa=mapa, bloqueos=bloqueos)
+                   huella_libro=_huella_libro(hasta), mapa=mapa, bloqueos=bloqueos, avisos=avisos)
 
 
 def _notas(contenido, mapa, S, cuentas, de_situacion, hasta, provisional, sin_rubro):
@@ -497,14 +596,17 @@ def vigente(periodo):
     return EmisionEstado.objects.filter(periodo=periodo, estado="emitido").first()
 
 
-def _plano(contenido):
-    """Cifras clave de unos estados: {(estado, renglón): importe}. Con esto se arma la tabla de diferencias."""
+def _plano(contenido, comunes=False):
+    """Cifras clave de unos estados: {(estado, renglón): importe}. Con esto se arma la tabla de diferencias.
+    `comunes`: sólo lo que se llama igual en las dos presentaciones (de resultados, el total), para comparar una con otra."""
     out = {}
     for r in contenido["resultados"]["renglones"]:
-        out[("Resultados", r["nombre"])] = r["mes"]
+        if not comunes or r["clave"] == "_RESULTADO":
+            out[("Resultados", r["nombre"])] = r["mes"]
     for s in contenido["situacion"]["secciones"]:
         for r in s["renglones"]:
-            out[("Situación financiera", r["nombre"])] = r["importe"]
+            # La sección forma parte de la clave: un rubro con el mismo nombre en activo y en pasivo son dos renglones.
+            out[("Situación financiera", s["clave"], r["nombre"])] = r["importe"]
         out[("Situación financiera", f"Total {s['nombre'].lower()}")] = s["total"]
     f = contenido["flujo"]
     for c, n in CLASES:
@@ -516,14 +618,30 @@ def _plano(contenido):
 
 
 def diferencias(antes, ahora):
-    """Tabla de diferencias entre dos contenidos: sólo los renglones que cambiaron."""
-    a, b = _plano(antes), _plano(ahora)
+    """Tabla de diferencias entre dos contenidos: sólo los renglones que cambiaron. Entre dos presentaciones distintas se
+    comparan las cifras que no dependen de la presentación (resultado, situación financiera, flujo y capital): un cambio
+    de presentación no esconde que las cifras también cambiaron."""
+    otra = antes.get("presentacion") != ahora.get("presentacion")
+    a, b = _plano(antes, otra), _plano(ahora, otra)
     filas = []
     for clave in list(a) + [k for k in b if k not in a]:
         x, y = Decimal(a.get(clave, "0.00")), Decimal(b.get(clave, "0.00"))
         if x != y:
-            filas.append(dict(estado=clave[0], renglon=clave[1], antes=_s(x), ahora=_s(y), diferencia=_s(y - x)))
+            filas.append(dict(estado=clave[0], renglon=clave[-1], antes=_s(x), ahora=_s(y), diferencia=_s(y - x)))
     return filas
+
+
+def _cifras(contenido):
+    """El contenido sin lo que no es cifra (versión del mapa y redacción de las notas): dos emisiones con las mismas
+    cifras son la misma emisión aunque el mapa se haya aprobado de nuevo sin mover nada."""
+    return json.dumps({k: v for k, v in contenido.items() if k not in ("mapa_version", "notas")}, sort_keys=True, ensure_ascii=False,
+                      separators=(",", ":"))
+
+
+def integra(emision):
+    """La copia congelada sigue siendo la que se aprobó: su contenido da la misma huella con que se emitió (regla 5)."""
+    canon = json.dumps(emision.contenido, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canon.encode()).hexdigest() == emision.hash
 
 
 def marca(e):
@@ -531,7 +649,7 @@ def marca(e):
     v = vigente(e.periodo)
     if v is None:
         return dict(texto="Borrador", emision=None, difiere=False, diferencias=[], causa="")
-    if v.hash == e.hash:
+    if v.hash == e.hash or (v.presentacion == e.presentacion and _cifras(v.contenido) == _cifras(e.contenido)):
         return dict(texto=f"Emitido v{v.version}", emision=v, difiere=False, diferencias=[], causa="")
     if v.presentacion != e.presentacion:
         causa = f"se emitió con la presentación «{PRESENTACIONES[v.presentacion]}»"
@@ -542,7 +660,7 @@ def marca(e):
     else:
         causa = "el cálculo cambió después de la emisión"
     return dict(texto=f"Borrador · difiere de lo emitido v{v.version}", emision=v, difiere=True,
-                diferencias=diferencias(v.contenido, e.contenido) if v.presentacion == e.presentacion else [], causa=causa)
+                diferencias=diferencias(v.contenido, e.contenido), causa=causa)
 
 
 def emitir(periodo, huella_vista, presentacion="B3", motivo="", nota=""):
@@ -571,14 +689,14 @@ def _emitir(periodo, huella_vista, presentacion, motivo, nota):
     if huella_vista != e.hash:
         return ErrorEstados("EST-HUELLA", "Los estados cambiaron desde que los viste: revísalos de nuevo antes de aprobar.")
     previa = EmisionEstado.objects.select_for_update().filter(periodo=periodo, estado="emitido").first()
-    if previa is not None and previa.hash == e.hash:
-        return previa, False                                # idempotente: mismos estados, misma emisión
+    if previa is not None and (previa.hash == e.hash or (previa.presentacion == presentacion and _cifras(previa.contenido) == _cifras(e.contenido))):
+        return previa, False                                # idempotente: mismas cifras, misma emisión
     motivo, nota = " ".join(str(motivo or "").split()), str(nota or "").strip()[:4000]
     difs = []
     if previa is not None:
         if not motivo:
             return ErrorEstados("EST-MOTIVO", f"Ya existe la emisión v{previa.version}: di por qué se sustituye (reapertura, corrección, cambio de mapa).")
-        difs = diferencias(previa.contenido, e.contenido) if previa.presentacion == presentacion else []
+        difs = diferencias(previa.contenido, e.contenido)     # también si cambió la presentación: las cifras pueden haber cambiado
         EmisionEstado.objects.filter(pk=previa.pk).update(estado="sustituido", sustituido_en=timezone.now())
     nueva = EmisionEstado.objects.create(
         periodo=periodo, version=(previa.version + 1) if previa else 1, presentacion=presentacion, mapa_version_id=e.mapa.version, hash=e.hash,
@@ -590,4 +708,5 @@ def _emitir(periodo, huella_vista, presentacion, motivo, nota):
     return nueva, True
 
 
-__all__ = ["ErrorEstados", "Estados", "calcular", "emitir", "emisiones", "vigente", "marca", "diferencias", "presentaciones_permitidas"]
+__all__ = ["ErrorEstados", "Estados", "calcular", "emitir", "emisiones", "vigente", "marca", "diferencias", "integra",
+           "presentaciones_permitidas"]

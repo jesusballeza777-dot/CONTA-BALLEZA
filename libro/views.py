@@ -13,7 +13,7 @@ from despacho.contexto import cache_get, cache_set
 from despacho.permisos import PERMISOS, puede, requiere
 from despacho.servicios import perfil_en
 
-from .models import Bitacora, Dimension, FuenteArchivo, Periodo, Sucursal
+from .models import Bitacora, Dimension, FuenteArchivo, MedicionRecorrido, Periodo, Sucursal
 from .originales import celda_csv, guardar_original, leer_carga
 
 
@@ -29,7 +29,8 @@ def _base(request, **extra):
     sucursales = list(Sucursal.objects.all())
     d = dict(ctx=ctx, empresa=ctx.empresa, periodo=periodo, sucursales=sucursales,
              lleva_sucursales=Dimension.objects.filter(clave="sucursal", activa=True).exists(),      # M35: la columna sólo si se activó
-             puede_subir=puede(ctx.rol, "subir_original"), puede_bitacora=puede(ctx.rol, "ver_bitacora"))
+             puede_subir=puede(ctx.rol, "subir_original"), puede_bitacora=puede(ctx.rol, "ver_bitacora"),
+             midiendo_recorrido=MedicionRecorrido.objects.filter(usuario=ctx.nombre_usuario, estado="en_curso").first() if ctx.periodo else None)
     d.update(extra)
     return d
 

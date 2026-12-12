@@ -6,7 +6,7 @@
 <div class="box {% if emision.estado == 'emitido' %}ok{% else %}warn{% endif %}" id="congelada"><b>Copia congelada.</b> Se muestra tal como se aprobó; no se recalcula ni se edita.
 <dl class="ficha" style="margin-top:8px"><dt>Versión</dt><dd>v{{ emision.version }} · {{ emision.estado }}{% if emision.sustituye %} · sustituye a la v{{ emision.sustituye.version }}{% endif %}</dd>
 <dt>Aprobó y emitió</dt><dd>{{ emision.aprobado_por }} · {{ emision.emitido_en|date:"d/m/Y H:i" }}</dd>
-<dt>Huella</dt><dd class="mono" id="huella">{{ emision.hash }}</dd><dt>Mapa de rubros</dt><dd>v{{ emision.mapa_version_id }} · {{ nombre_pres }}</dd>
+<dt>Huella</dt><dd class="mono" id="huella">{{ emision.hash }}{% if integra %} <span class="st ok" id="integra">✓ la copia coincide con su huella</span>{% else %} <span class="st blq" id="alterada">✗ la copia ya no coincide con su huella: avisa al contador</span>{% endif %}</dd><dt>Mapa de rubros</dt><dd>v{{ emision.mapa_version_id }} · {{ nombre_pres }}</dd>
 {% if emision.motivo %}<dt>Motivo de la sustitución</dt><dd>{{ emision.motivo }}</dd>{% endif %}{% if emision.nota %}<dt>Nota del contador</dt><dd>{{ emision.nota|linebreaksbr }}</dd>{% endif %}
 {% if emision.sustituido_en %}<dt>Sustituida</dt><dd>{{ emision.sustituido_en|date:"d/m/Y H:i" }}</dd>{% endif %}</dl>
 <p class="small"><a href="{% url 'libro:estados' empresa.rfc emision.periodo %}">Ver los estados como están hoy en el libro</a></p></div>
@@ -22,6 +22,7 @@
 {% if marca.diferencias %}<table id="diferencias"><thead><tr><th>Estado</th><th>Renglón</th><th class="r">Emitido v{{ marca.emision.version }}</th><th class="r">Hoy</th><th class="r">Diferencia</th></tr></thead>
 {% for d in marca.diferencias %}<tr><td>{{ d.estado }}</td><td>{{ d.renglon }}</td><td class="r mono">{{ d.antes|dinero }}</td><td class="r mono">{{ d.ahora|dinero }}</td><td class="r mono">{{ d.diferencia|dinero }}</td></tr>{% endfor %}</table>{% endif %}</div>
 {% elif marca.emision %}<div class="box ok" id="vigente">Estos estados son la <a href="{% url 'libro:estados_emision' empresa.rfc ctx.periodo marca.emision.id %}">emisión v{{ marca.emision.version }}</a>: los aprobó {{ marca.emision.aprobado_por }} el {{ marca.emision.emitido_en|date:"d/m/Y H:i" }}.</div>{% endif %}
+{% if e.avisos %}<div class="box" id="avisos">{% for a in e.avisos %}<div>{{ a }}</div>{% endfor %}</div>{% endif %}
 {% if e.bloqueos %}<div class="box warn" id="bloqueos"><b>No se pueden emitir todavía.</b><ul style="margin:6px 0 0;padding-left:18px">{% for cod, msg in e.bloqueos %}<li><span class="mono">{{ cod }}</span> · {{ msg }}</li>{% endfor %}</ul></div>{% endif %}
 {% endif %}
 

@@ -26,4 +26,5 @@
 {% endif %}
 {% if user.is_authenticated %}<form id="salir" method="post" action="{% url 'salir' %}" style="display:none">{% csrf_token %}</form>{% endif %}
 <main>{% if messages %}<ul class="msgs">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
+{% if midiendo_recorrido %}<div class="box warn" id="midiendo_recorrido"><b>Midiendo el recorrido</b> desde las {{ midiendo_recorrido.inicio_en|date:"H:i:s" }} · {{ midiendo_recorrido.clics }} clic{{ midiendo_recorrido.clics|pluralize }}. Cada pantalla que abras cuenta hasta llegar al XML o al renglón bancario. <form method="post" action="{% url 'libro:recorrido_abandonar' empresa.rfc ctx.periodo %}" style="display:inline">{% csrf_token %}<button class="lnk">Abandonar la medición</button></form></div>{% endif %}
 {% block contenido %}{% endblock %}</main>{% if ctx %}<script src="{% static 'libro/consulta.js' %}"></script>{% endif %}{% block scripts %}{% endblock %}</body></html>

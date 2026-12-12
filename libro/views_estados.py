@@ -69,4 +69,4 @@ def emision(request, rfc, periodo, emision_id):
     return render(request, "libro/estados.html", _base(
         request, c=em.contenido, e=None, marca=None, emision=em, pres=em.presentacion, presentaciones=estados.PRESENTACIONES,
         nombre_pres=estados.PRESENTACIONES[em.presentacion], nombre_mes=nombre_periodo(em.periodo), emisiones=estados.emisiones(em.periodo),
-        puede_emitir=False, nombres_clase=estados.NOMBRE_CLASE))
+        puede_emitir=False, nombres_clase=estados.NOMBRE_CLASE, integra=estados.integra(em)))
