@@ -1,0 +1,14 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Retenciones{% endblock %}{% block m_fis %}on{% endblock %}{% block contenido %}
+{% include "libro/_fiscal_cabeza.html" %}
+<div class="tiles" id="cifras"><div><b id="ret_practicadas">{{ c.practicadas_del_mes|dinero }}</b><span>Practicadas en el mes</span></div><div><b id="ret_enterado">{{ c.enterado|dinero }}</b><span>Enteradas en el mes</span></div><div><b id="ret_por_enterar">{{ c.por_enterar|dinero }}</b><span>Por enterar al cierre</span></div><div><b id="ret_sufridas">{{ c.sufridas_del_mes|dinero }}</b><span>Sufridas en el mes</span></div><div><b id="ret_por_acreditar">{{ c.por_acreditar|dinero }}</b><span>Por acreditar al cierre</span></div></div>
+<p class="small">Las retenciones que el RFC practica a terceros (por enterar) y las que sus clientes le retienen (por acreditar) se muestran por separado: no se compensan entre sí.</p>
+<h2 id="cuentas">Por impuesto y cuenta</h2>
+<table id="t_cuentas"><thead><tr><th>Grupo</th><th>Impuesto</th><th>Cuenta</th><th class="r">Saldo inicial</th><th class="r">Del mes</th><th class="r">Enterado · acreditado</th><th class="r">Saldo final</th></tr></thead>
+{% for k, x in c.cuentas.items %}<tr id="cta_{{ k }}"><td>{% if "practicadas" in k %}Practicada · por enterar{% else %}Sufrida · por acreditar{% endif %}</td><td>{{ x.impuesto }}</td><td class="mono">{{ x.cuenta }}</td><td class="r mono">{{ x.inicial|dinero }}</td><td class="r mono">{{ x.del_mes|dinero }}</td><td class="r mono">{{ x.aplicado|dinero }}</td><td class="r mono"><b>{{ x.final|dinero }}</b></td></tr>
+{% empty %}<tr><td colspan="7" class="small">El catálogo no define cuentas de retenciones.</td></tr>{% endfor %}</table>
+<h2 id="movimientos">Movimientos del periodo</h2>
+{% if p.filas %}<table id="t_filas"><thead><tr><th>Fecha</th><th>Póliza</th><th>Grupo</th><th>Impuesto</th><th>Movimiento</th><th>Documento</th><th>Tercero</th><th class="r">En el CFDI</th><th class="r">Importe</th></tr></thead>
+{% for f in p.filas %}<tr><td>{{ f.fecha|fecha_iso }}</td><td><a href="{% url 'libro:poliza' empresa.rfc ctx.periodo f.poliza %}">{{ f.folio }}</a></td><td>{{ f.grupo }}</td><td>{{ f.impuesto }}</td><td>{{ f.movimiento }}</td><td>{% if f.documento %}{{ f.documento }}{% else %}<span class="small">{{ f.detalle }}</span>{% endif %}</td><td>{{ f.tercero }}{% if f.rfc %} <span class="small mono">{{ f.rfc }}</span>{% endif %}</td><td class="r mono">{% if f.en_cfdi %}{{ f.en_cfdi|dinero }}{% endif %}</td><td class="r mono">{{ f.importe|dinero }}</td></tr>{% endfor %}</table>
+{% else %}<p class="small" id="sin_movimientos">Sin retenciones ni enteros en el periodo.</p>{% endif %}
+{% include "libro/_fiscal_pie.html" %}
+{% endblock %}

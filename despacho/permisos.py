@@ -81,6 +81,13 @@ PERMISOS = {
     "decidir_observacion": {"contador"},
     "administrar_agentes": {"contador"},
     "preguntar_ia": TODOS,
+    # F09 · M14 papeles fiscales: todos los consultan; el parámetro lo propone el contador o el fiscalista y lo firma el
+    # fiscalista; revisar, devolver y resolver un faltante es del fiscalista; el acuse lo registra quien presentó o el contador.
+    "proponer_parametro_fiscal": {"contador", "fiscalista"},
+    "firmar_parametro_fiscal": {"fiscalista"},
+    "revisar_papel": {"fiscalista"},
+    "resolver_faltante": {"fiscalista"},
+    "registrar_acuse": {"contador", "fiscalista"},
 }
 
 # Quién puede entrar según el estado de la empresa.

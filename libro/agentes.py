@@ -530,9 +530,10 @@ def casos_ag03(periodo, hoy=None, **_):
     """Revisión fiscal: con perfil preliminar se abstiene; con perfil confirmado, los cobros a plazo sin REP ya vencido."""
     _, fin = consultas.limites(periodo)
     perfil = perfil_en(fin)
-    if perfil is None or perfil.confirmado_por is None or perfil.estado_fiscal == "preliminar":
-        return [Caso(clave=f"AG-03|{periodo}", abstencion=f"Perfil fiscal preliminar al {fin:%d/%m/%Y}: la revisión fiscal espera al "
-                                                          "fiscalista (los papeles llegan con F09).")]
+    from . import fiscal
+    if perfil is None or perfil.confirmado_por is None or fiscal.perfil_preliminar(fin):
+        return [Caso(clave=f"AG-03|{periodo}", abstencion=f"Perfil fiscal preliminar al {fin:%d/%m/%Y}: la revisión fiscal espera a "
+                                                          "que el fiscalista firme el régimen del ejercicio (pantalla «Fiscal»).")]
     out = []
     for f in cartera.filas("CXC", hoy or reloj.hoy()):
         if f.rep.get("falta") and f.rep.get("vencido"):

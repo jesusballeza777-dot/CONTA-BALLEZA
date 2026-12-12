@@ -31,7 +31,7 @@ ERRORES = (ErrorCierre, ErrorInforme, ErrorExpediente, ErrorPeriodo)
 LIGAS = {"balanza": ("balanza", {}), "polizas": ("polizas", {}), "cartera": ("cartera", {"clave": "cxc"}), "bancos": ("bancos", {}),
          "cobertura": ("facturas", {}), "facturas": ("facturas", {}), "bandeja": ("bandeja", {}), "estados": ("estados", {}),
          "activos": ("activos", {}), "dolares": ("dolares", {}), "inicio": ("inicio", {}), "mayor": ("mayor", {}),
-         "hallazgos": ("hallazgos", {}), "cierre": ("cierre", {})}
+         "hallazgos": ("hallazgos", {}), "cierre": ("cierre", {}), "fiscal": ("fiscal", {})}
 
 
 def _fecha(texto):
@@ -133,7 +133,9 @@ def madre(request, rfc, periodo):
     m = informe.madre(request.GET.get("rango", "dia"))
     for c in m["cobertura"]:
         c["url"] = _url(request, "bancos" if c["clave"].startswith("banco") else "facturas")
-    return render(request, "libro/madre.html", _base(request, m=m, observaciones=agentes.observaciones(), **_permisos(request), m_mad="on"))
+    from . import fiscal                                   # F09 · DEC-35: el aviso del umbral también vive en el tablero del contador
+    return render(request, "libro/madre.html", _base(request, m=m, observaciones=agentes.observaciones(), umbral=fiscal.umbral(periodo),
+                                                     **_permisos(request), m_mad="on"))
 
 
 @requiere("ver")

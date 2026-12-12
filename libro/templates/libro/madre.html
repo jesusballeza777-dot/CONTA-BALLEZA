@@ -8,6 +8,7 @@
 <div><b id="t_bancos">{% if m.bancos_total %}{{ m.bancos_identificados }}/{{ m.bancos_total }}{% else %}Sin datos{% endif %}</b><span>Renglones bancarios identificados{% if not m.bancos_total %}: no hay renglones del banco en el rango{% endif %}</span></div>
 <div><b id="t_hallazgos">{{ m.abiertos }} · {{ m.altos }}</b><span>Hallazgos abiertos · altos</span></div></div>
 
+{% if umbral.nivel == "alerta_1" or umbral.nivel == "alerta_2" or umbral.nivel == "rebasado" %}<div class="box {% if umbral.nivel == 'alerta_1' %}warn{% else %}err{% endif %}" id="umbral_madre"><b>Umbral del Capítulo X (DEC-35).</b> {{ umbral.texto }} <a href="{% url 'libro:fiscal_papel' empresa.rfc ctx.periodo 'isr' %}">Papel de ISR</a></div>{% endif %}
 <h2 id="cobertura">Cobertura por fuente</h2>
 <table id="t_cobertura"><thead><tr><th>Fuente</th><th>Esperada</th><th>Continua completa</th><th>Pendiente</th><th>Acción</th></tr></thead>
 {% for c in m.cobertura %}<tr><td><a href="{{ c.url }}">{{ c.fuente }}</a></td><td>{{ c.esperada|date:"d/m/Y"|default:"—" }}</td>

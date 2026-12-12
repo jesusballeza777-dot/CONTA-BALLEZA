@@ -1,0 +1,49 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Fiscal{% endblock %}{% block m_fis %}on{% endblock %}{% block contenido %}
+<div class="kick">M14 · Papeles fiscales · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>Papeles fiscales de {{ periodo_nombre }}</h1>
+<p class="small" id="nada_se_presenta"><b>Nada se presenta desde la aplicación.</b> Cada papel se calcula del libro al abrirlo, trae su base, su puente a libros y su lista de faltantes. El fiscalista lo revisa y una persona presenta fuera de aquí; después se registra su acuse. El sistema no guarda la e.firma ni contraseñas del SAT (DEC-03). <a href="{% url 'libro:cierre' empresa.rfc ctx.periodo %}">Lista de cierre</a></p>
+{% if preliminar %}<div class="box warn" id="perfil_preliminar"><b>Perfil fiscal preliminar.</b> {{ preliminar }} Mientras tanto, todo papel de este ejercicio sale marcado «preliminar».</div>{% endif %}
+
+<div class="cols" style="grid-template-columns:1fr 1fr 1fr" id="papeles">
+{% for x in papeles %}<div class="box {% if x.version and x.al_dia %}ok{% elif x.detienen %}warn{% endif %}" id="papel_{{ x.clase }}"><b>{{ x.nombre }}</b> <span class="st {% if x.version and x.al_dia %}ok{% elif x.detienen or x.version %}blq{% else %}rev{% endif %}" id="estado_{{ x.clase }}">{{ x.marca }}</span>
+<div style="font-size:22px;margin:6px 0" class="mono" id="cifra_{{ x.clase }}">{% if x.titular.importe is None %}—{% else %}{{ x.titular.importe|dinero }}{% endif %}</div>
+<div class="small">{{ x.titular.etiqueta }}{% if x.titular.importe is None %} · sin cifra: falta un parámetro firmado{% endif %}</div>
+<div class="small" style="margin-top:4px">{{ x.texto }}</div>
+<div class="small">{{ x.detienen|length }} faltante(s) que lo detienen · {{ x.avisos|length }} por atender</div>
+<div style="margin-top:6px"><a href="{% url 'libro:fiscal_papel' empresa.rfc ctx.periodo x.clase %}" id="abrir_{{ x.clase }}">Abrir el papel</a></div></div>{% endfor %}
+</div>
+
+<h2 id="umbral">Vigilancia del umbral del Capítulo X (DEC-35)</h2>
+<div class="box {% if umbral.nivel == 'alerta_2' or umbral.nivel == 'rebasado' %}err{% elif umbral.nivel == 'alerta_1' or umbral.nivel == 'sin_parametro' %}warn{% endif %}" id="caja_umbral">
+<dl class="ficha"><dt>Últimos 12 meses</dt><dd class="mono" id="umbral_doce">{{ umbral.doce|dinero }}</dd><dt>Ejercicio en curso</dt><dd class="mono" id="umbral_ejercicio">{{ umbral.ejercicio|dinero }}</dd>
+<dt>Umbral</dt><dd class="mono">{% if umbral.umbral %}{{ umbral.umbral|dinero }} · avisos al {{ umbral.alerta_1 }} % y al {{ umbral.alerta_2 }} %{% else %}sin parámetro firmado{% endif %}</dd>
+<dt>Estado</dt><dd><span class="st {% if umbral.nivel == 'sin_alerta' %}ok{% elif umbral.nivel == 'alerta_1' or umbral.nivel == 'sin_parametro' %}rev{% else %}blq{% endif %}" id="umbral_nivel">{% if umbral.nivel == 'sin_alerta' %}Sin alerta{% elif umbral.nivel == 'alerta_1' %}Alerta {{ umbral.alerta_1 }} %{% elif umbral.nivel == 'alerta_2' %}Alerta {{ umbral.alerta_2 }} %{% elif umbral.nivel == 'rebasado' %}Umbral rebasado{% else %}Sin vigilar{% endif %}</span> <span id="umbral_texto">{{ umbral.texto }}</span></dd>
+<dt>Fuente</dt><dd class="small">{{ umbral.fuente }}</dd></dl></div>
+
+<h2 id="parametros">Parámetros fiscales al {{ fin|date:"d/m/Y" }}</h2>
+<p class="small">Tasas, topes, factores y umbrales no viven en el código: cada valor tiene su fuente, la fecha en que se consultó, su vigencia dentro de un ejercicio y la firma del fiscalista. Sin firma o sin vigencia para el ejercicio, el papel que lo necesita queda «preliminar» (RQ-36).</p>
+<table id="t_parametros"><thead><tr><th>Parámetro</th><th class="r">Valor</th><th>Fuente</th><th>Consultado</th><th>Vigencia</th><th>Estado</th>{% if puede_firmar %}<th></th>{% endif %}</tr></thead>
+{% for x in parametros %}<tr id="par_{{ x.clave }}"><td>{{ x.nombre }}<br><span class="small mono">{{ x.clave }}</span></td>
+{% if x.parametro %}<td class="r mono">{{ x.parametro.valor|decimal_corto }}</td><td class="small">{{ x.parametro.fuente }}</td><td class="small">{{ x.parametro.consultado_el|date:"d/m/Y" }}</td><td class="small">{{ x.parametro.vigente_desde|date:"d/m/Y" }} – {{ x.parametro.vigente_hasta|date:"d/m/Y" }}</td>
+<td>{% if x.estado == "firmado" %}<span class="st ok">firmado</span> <span class="small">{{ x.parametro.firmado_por }} · {{ x.parametro.firmado_en|date:"d/m/Y" }}</span>{% else %}<span class="st rev">sin firma</span> <span class="small">propuso {{ x.parametro.propuesto_por }}</span>{% endif %}</td>
+{% if puede_firmar %}<td>{% if x.estado == "sin_firma" %}<form method="post" action="{% url 'libro:fiscal_accion' empresa.rfc ctx.periodo %}" class="inline">{% csrf_token %}<input type="hidden" name="parametro" value="{{ x.parametro.id }}"><button name="accion" value="firmar" id="firmar_{{ x.clave }}">Firmar</button></form>{% endif %}</td>{% endif %}
+{% else %}<td class="r">—</td><td colspan="3" class="small">Sin valor con vigencia al {{ fin|date:"d/m/Y" }}</td><td><span class="st blq">falta</span></td>{% if puede_firmar %}<td></td>{% endif %}{% endif %}</tr>{% endfor %}
+</table>
+{% if puede_proponer %}<details id="proponer"><summary>Proponer un valor con su fuente</summary>
+<form method="post" action="{% url 'libro:fiscal_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px">{% csrf_token %}
+<select name="clave" required aria-label="Parámetro">{% for k, v in claves.items %}<option value="{{ k }}">{{ k }} · {{ v.0 }}</option>{% endfor %}</select>
+<input type="text" name="valor" required placeholder="Valor" size="12" inputmode="decimal" aria-label="Valor">
+<input type="text" name="fuente" required minlength="5" placeholder="Fuente: ley, regla o declaración" size="44" aria-label="Fuente">
+<label class="small">Consultado <input type="date" name="consultado_el" required></label>
+<label class="small">Rige desde <input type="date" name="desde" required></label>
+<label class="small">hasta <input type="date" name="hasta"></label>
+<button name="accion" value="proponer">Proponer</button></form>
+<p class="small">La vigencia termina dentro del mismo ejercicio en que empieza: cada enero se vuelve a consultar la fuente y a firmar. Un valor firmado no se edita; el que lo sustituye rige desde una fecha posterior.</p></details>{% endif %}
+{% if historial %}<details id="historial"><summary>Historial de parámetros ({{ historial|length }})</summary><table><thead><tr><th>Parámetro</th><th class="r">Valor</th><th>Fuente</th><th>Vigencia</th><th>Propuso</th><th>Firmó</th></tr></thead>
+{% for h in historial %}<tr><td class="mono small">{{ h.clave }}</td><td class="r mono">{{ h.valor|decimal_corto }}</td><td class="small">{{ h.fuente }} · consultado {{ h.consultado_el|date:"d/m/Y" }}</td><td class="small">{{ h.vigente_desde|date:"d/m/Y" }} – {{ h.vigente_hasta|date:"d/m/Y" }}</td><td class="small">{{ h.propuesto_por }}</td><td class="small">{% if h.firmado_por %}{{ h.firmado_por }} · {{ h.firmado_en|date:"d/m/Y H:i" }}{% else %}<span class="st rev">sin firma</span>{% endif %}</td></tr>{% endfor %}</table></details>{% endif %}
+
+<h2 id="acuses">Acuses de {{ periodo_nombre }}</h2>
+{% if acuses %}<table id="t_acuses"><thead><tr><th>Papel</th><th>Operación</th><th>Presentado</th><th>Presentó</th><th class="r">Importe pagado</th><th>Registró</th><th>Archivo</th></tr></thead>
+{% for a in acuses %}<tr><td><a href="{% url 'libro:fiscal_papel' empresa.rfc ctx.periodo a.papel.clase %}?v={{ a.papel.version }}">{{ a.papel.clase|upper }} v{{ a.papel.version }}</a>{% if a.papel.estado == "sustituido" %} <span class="st rev">sustituido</span>{% endif %}</td><td class="mono">{{ a.numero_operacion }}</td><td>{{ a.fecha_presentacion|date:"d/m/Y" }}</td><td>{{ a.presento }}</td><td class="r mono">{{ a.importe|dinero }}</td><td class="small">{{ a.registrado_por }} · {{ a.registrado_en|date:"d/m/Y H:i" }}</td><td class="small">{% if a.fuente %}{{ a.fuente.nombre }} <span class="mono" title="{{ a.fuente.huella }}">{{ a.fuente.huella|slice:":12" }}…</span>{% else %}sin archivo{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p class="small" id="sin_acuses">Sin acuses registrados: nada de {{ periodo_nombre }} consta como presentado. «Revisado» no es «presentado».</p>{% endif %}
+{% endblock %}

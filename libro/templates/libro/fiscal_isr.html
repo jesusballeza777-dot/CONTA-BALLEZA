@@ -1,0 +1,22 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}ISR provisional{% endblock %}{% block m_fis %}on{% endblock %}{% block contenido %}
+{% include "libro/_fiscal_cabeza.html" %}
+<div class="tiles" id="cifras"><div><b id="isr_ingresos">{{ c.ingresos|dinero }}</b><span>Ingresos del ejercicio al cierre del mes</span></div><div><b id="isr_ingresos_mes">{{ c.ingresos_mes|dinero }}</b><span>Ingresos del mes</span></div><div><b id="isr_base">{% if c.base is None %}—{% else %}{{ c.base|dinero }}{% endif %}</b><span>Base del pago provisional</span></div><div><b id="isr_causado">{% if c.causado is None %}—{% else %}{{ c.causado|dinero }}{% endif %}</b><span>ISR causado</span></div><div><b id="isr_a_pagar">{% if c.a_pagar is None %}—{% else %}{{ c.a_pagar|dinero }}{% endif %}</b><span>ISR provisional a pagar</span></div></div>
+<dl class="ficha" id="perfil"><dt>Régimen</dt><dd>{{ c.regimen|default:"sin perfil" }} · {{ c.regimen_nombre }}</dd>
+<dt>Método</dt><dd>{% if c.metodo == "coeficiente" %}Coeficiente de utilidad: ingresos acumulados × coeficiente − pérdidas, por la tasa, menos pagos anteriores y retenciones{% elif c.metodo == "flujo" %}Flujo: ingresos cobrados − deducciones pagadas{% else %}sin regla de cálculo en el sistema{% endif %}</dd>
+{% if c.coeficiente %}<dt>Coeficiente de utilidad</dt><dd class="mono">{{ c.coeficiente }} · utilidad estimada {{ c.utilidad_estimada|dinero }}</dd>{% endif %}
+{% if c.metodo == "flujo" %}<dt>Flujo del ejercicio</dt><dd class="mono">cobrado {{ c.ingresos_cobrados|dinero }} − pagado {{ c.deducciones_pagadas|dinero }}</dd>{% endif %}
+{% if c.perdidas %}<dt>Pérdidas por amortizar</dt><dd class="mono">{{ c.perdidas|dinero }}</dd>{% endif %}
+<dt>Pagos provisionales anteriores</dt><dd class="mono">{{ c.pagos_anteriores|dinero }}{% for x in c.pagos_detalle %} · {{ x.periodo }} {{ x.importe|dinero }} (op. {{ x.operacion }}){% endfor %}</dd>
+<dt>ISR retenido por clientes</dt><dd class="mono">{{ c.retenido|dinero }}</dd></dl>
+
+<h2 id="umbral">Umbral del Capítulo X (DEC-35 · RQ-37)</h2>
+<div class="box {% if c.umbral.nivel == 'alerta_2' or c.umbral.nivel == 'rebasado' %}err{% elif c.umbral.nivel != 'sin_alerta' %}warn{% endif %}" id="caja_umbral"><span id="umbral_texto">{{ c.umbral.texto }}</span>
+<div class="small">Últimos 12 meses <span class="mono">{{ c.umbral.doce|dinero }}</span> · ejercicio <span class="mono">{{ c.umbral.ejercicio|dinero }}</span> · {{ c.umbral.fuente }}.</div>
+{% if c.decision_capx %}<div id="decision_capx"><b>Decisión documentada:</b> {% if c.decision_capx == "aplica" %}aplica el factor del Capítulo X{% elif c.decision_capx == "excepcion" %}no aplica, excepción del art. 78-E{% else %}no aplica, los ingresos acumulables no rebasan el umbral{% endif %}.</div>{% endif %}</div>
+
+<h2 id="calculos">Cálculo{% if c.calculos|length > 1 %} con y sin factor{% endif %}</h2>
+{% if c.calculos %}<table id="t_calculos"><thead><tr><th>Escenario</th><th class="r">Coeficiente</th><th class="r">Base</th><th class="r">ISR causado</th><th class="r">A pagar</th></tr></thead>
+{% for x in c.calculos %}<tr id="calculo_{{ forloop.counter }}"><td>{{ x.etiqueta }}</td><td class="r mono">{{ x.coeficiente|default:"" }}</td><td class="r mono">{{ x.base|dinero }}</td><td class="r mono">{% if x.causado is None %}—{% else %}{{ x.causado|dinero }}{% endif %}</td><td class="r mono"><b>{% if x.a_pagar is None %}—{% else %}{{ x.a_pagar|dinero }}{% endif %}</b></td></tr>{% endfor %}</table>
+{% else %}<p class="small" id="sin_calculo">Sin cálculo: falta un parámetro firmado o el régimen no tiene regla en el sistema. Ver la lista de faltantes.</p>{% endif %}
+{% include "libro/_fiscal_pie.html" %}
+{% endblock %}

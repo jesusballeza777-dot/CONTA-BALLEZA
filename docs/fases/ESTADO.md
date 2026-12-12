@@ -18,8 +18,9 @@
 | F06A · Activos fijos | ✅ Terminada (12/12/2026) | `make test`: 500 pruebas en verde (478 anteriores + 22 nuevas) · `make demo-f06a`: 42 de 42 comprobaciones · las diez demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 |
 | F07 · Cierre, vista madre, reapertura y expediente | ✅ Terminada (12/12/2026) | `make test`: 539 pruebas en verde (500 anteriores + 39 nuevas) · `make demo-f07`: 65 de 65 comprobaciones · las once demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 |
 | F08 · Agentes de IA en modo observación | ✅ Terminada (12/12/2026) · **proveedor real sin probar contra la API** | `make test`: 570 pruebas en verde (539 anteriores + 31 nuevas) · `make demo-f08`: 46 de 46 comprobaciones · las doce demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 |
-| F09 | ⏳ Siguiente | — |
-| F10 … F12 | Pendientes | — |
+| F09 · Papeles fiscales | ✅ Terminada (12/12/2026) | `make test`: 585 pruebas en verde (570 anteriores + 15 nuevas) · `make demo-f09`: 51 de 51 comprobaciones · las trece demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 |
+| F10 | ⏳ Siguiente | — |
+| F11 … F12 | Pendientes | — |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -1347,3 +1348,97 @@ y la cifra se mueve al aprobarlo (siguen siendo 54 comprobaciones).
 - F09 son los papeles fiscales (M14). Los parámetros con fuente y vigencia ya existen (`libro/parametros.py`); el perfil 2027
   es «preliminar» y la lista de cierre ya tiene la categoría «fiscal».
 - AG-03 debe leer los papeles de F09 cuando existan; hoy sólo conoce REP y perfil.
+
+## F09 · Qué quedó construido
+- **F09.1 · Parámetros fiscales con fuente, vigencia y firma (regla 9 · RQ-36)** — Tabla `parametro_fiscal` (SQL
+  `0017_fiscal.sql`): clave, valor, unidad, fuente, fecha de consulta, vigencia **dentro de un solo ejercicio**, quién lo
+  propuso y la firma del fiscalista. El contador o el fiscalista proponen; sólo el fiscalista firma. Un valor sin firma o sin
+  vigencia para el periodo no cuenta: el papel que lo necesita queda «preliminar» y lo dice en su lista de faltantes. Doce
+  claves (`fiscal.CLAVES`): régimen del ejercicio, tasa general de IVA, política del pago a plazo sin REP (decisión 3 ·
+  DEC-11), IVA de tarjeta y de cheque (decisión 4 · DEC-24 y DEC-25), tasa de ISR, coeficiente de utilidad, pérdidas por
+  amortizar, fuente de los ingresos (decisión 8), umbral del Capítulo X con sus dos avisos y su factor. **Ningún valor vive en
+  el código** (una prueba lo vigila). La base no deja editar, quitar la firma ni borrar un parámetro.
+- **Perfil «preliminar» (RQ-36)** — `fiscal.perfil_preliminar(fecha)`: el perfil es preliminar si el contador no lo confirmó, si
+  el fiscalista no firmó el régimen de ese ejercicio o si el régimen firmado no es el del perfil. Lo usan la lista de cierre,
+  la pantalla de inicio y AG-03. Lo firmado para 2026 no vale en 2027: **el perfil 2027 nace preliminar**.
+- **F09.2 · Papel de IVA por flujo (arts. 1-B y 5 LIVA)** — `fiscal.papel_iva`: un renglón por documento con la póliza que llevó
+  su IVA a «cobrado» (208) o a «pagado» (118): cobros, pagos, tarjeta, caja chica, comisiones, anticipos. Cifras: trasladado en
+  documentos, cobrado, pendiente de cobro, pagado, pendiente de pago, a cargo, en disputa, pagado a plazo sin REP y diferido.
+  **Totales de control por comprobante (RQ-41 · HZ-25 · V-45)**: subtotal, base gravada, tasa 0 %, exento, IVA, retenciones y
+  total sumados CFDI por CFDI, con cuántos no tienen póliza. **Puente a libros**: 208 y 118 contra el movimiento del mes; 209
+  y 119 contra la suma por documento de la cartera al cierre.
+- **REP frente a lo aplicado (A10)** — El layout gobierna cartera y banco; el REP, el efecto fiscal. El REP ampara los cobros
+  en su orden: si cubre justo los primeros, a los demás «les falta REP» (aviso); si corta un cobro a la mitad o ampara más
+  de lo aplicado, hay **conflicto**: el IVA de la diferencia queda «en disputa» y el papel es preliminar hasta que el
+  fiscalista resuelva («falta un REP» o «sobra aplicación») con su motivo. El estado se evalúa con los cobros del periodo y no
+  depende de la fecha de hoy.
+- **F09.3 · Retenciones** — Practicadas (por enterar) y sufridas (por acreditar) por impuesto y cuenta, con saldo inicial, del
+  mes, enterado y final; **no se compensan**. Puente: Σ de los CFDI = aumento del mes en la cuenta. Faltantes: constancia de
+  cada retención sufrida (la registra el fiscalista) y retenciones de meses anteriores sin su entero.
+- **F09.4 · ISR provisional por perfil** — Régimen 601: ingresos del ejercicio × coeficiente − pérdidas, por la tasa, menos
+  pagos provisionales ya presentados (con acuse) y retenciones. Régimen 626: flujo (cobrado − pagado), que el fiscalista
+  completa antes de revisar. Otro régimen: «sin regla de cálculo en el sistema». Sin tasa o coeficiente firmados **no hay
+  cifra** («sin dato» ≠ cero). Puente: ingresos del papel = estado de resultados.
+- **F09.5 · Umbral de $50 millones (DEC-35 · RQ-37 · V-43)** — `fiscal.umbral`: ingresos de los últimos 12 meses y del
+  ejercicio contra el umbral firmado; aviso 1 (80 %), aviso 2 (95 %) y «rebasado». Con el aviso 2 el papel de ISR trae el
+  cálculo **con y sin factor** y exige la decisión documentada del fiscalista. La alerta aparece en «Fiscal», en el papel de
+  ISR, en la vista madre y en la lista de cierre. Usa los ingresos contables y lo dice (decisión 8).
+- **F09.6 · Revisión, devolución y acuse (A51 · M14)** — Preliminar → Revisado → Presentado. `revisar()` (fiscalista, con la
+  huella de lo que vio) congela el papel en `papel_fiscal` (vN; la anterior queda «sustituido» y se conserva íntegra; una
+  versión nueva pide motivo). `devolver()` abre un hallazgo `FIS|…` para el contador que el informe determinista no ve.
+  `registrar_acuse()` (contador o fiscalista; exige papel revisado, igual al de hoy, y periodo con cierre liberado) guarda
+  número de operación, fecha, quién presentó, importe y el PDF como original, y pasa el papel a «Presentado»; además deja el
+  efecto externo «declaración presentada» (DEC-40: reabrir pedirá la firma del socio). **Nada se presenta desde la
+  aplicación**: no hay acción «presentar», no sale nada a la red y no se guardan e.firma ni contraseñas (DEC-03).
+- **Lista de cierre (§10.6)** — Tres controles fiscales nuevos que sólo aparecen cuando aplican y no detienen el cierre
+  contable: «REP en conflicto», «Retenciones sufridas sin constancia» y «Umbral de $50 millones».
+- **Pantallas** — «Fiscal» (`/e/<RFC>/<AAAA-MM>/fiscal/`): los tres papeles con su estado y cifra, el umbral, los parámetros
+  (proponer, firmar, historial) y los acuses. Papel (`/fiscal/iva|retenciones|isr/`): cifras, renglones por documento con liga
+  a la póliza, totales de control, puente, faltantes con su decisión, parámetros usados, revisión, devolución, acuse y
+  versiones (`?v=N` muestra la versión congelada y verifica su huella).
+- **Permisos** — `proponer_parametro_fiscal` (contador, fiscalista), `firmar_parametro_fiscal`, `revisar_papel` y
+  `resolver_faltante` (fiscalista), `registrar_acuse` (contador, fiscalista). Todos consultan.
+
+## F09 · Resultados de aceptación
+| Caso | Esperado | Obtenido |
+|---|---|---|
+| MX-01 · IVA por flujo | en documentos 3,310.34 · cobrado 1,600.00 · por cobrar 1,710.34 · pagado 416.00 · por pagar 400.00 · **a cargo 1,184.00** | igual, al centavo |
+| DIC-V4 · IVA por flujo | **3,947.59 − 1,591.45 = 2,356.14** | igual; tarjeta 240.00, cheque en tránsito 640.00, pagado sin REP 1,103.45 |
+| V-43 · ingresos de 48.5 millones | alerta al 95 %, ISR con y sin factor, decisión documentada | 97.0 % → alerta 2; sin factor 2,910,000.00 y con factor 3,637,500.00 (valores de demostración); 36.0 → 72 % sin alerta; 41.5 → 83 % alerta al 80 % |
+| Falla F10 · REP 5,000 y layout 5,800 | **110.34** en disputa y papel preliminar | igual; al resolver el fiscalista queda listo; al llegar el REP faltante se revisa la v2 |
+| RQ-41 · GEN-VOL | subtotales 3,200,000.00 y 2,150,000.00 · IVA 480,000.00 y **343,999.94** · ISR retenido 10,000.00 · IVA retenido 12,666.67 | igual (sobre el subtotal global serían 344,000.00) |
+| RQ-36 · perfil 2027 | papel preliminar sin regla firmada | enero de 2027 preliminar con lo de 2026 firmado |
+| F07 · cierre de diciembre V4 | 11,650.00 · 4,760.00 | sin cambio |
+
+## F09 · Pruebas nuevas (15)
+`libro/tests/test_fiscal.py`: MX-01 1,184.00 con puente y totales de control; parámetros (permisos, validaciones, vigencia en un
+ejercicio, firma única, barreras de la base, aislamiento, 2027 preliminar); REP en conflicto 110.34 (preliminar → resolución →
+revisado v1 → llega el REP → v2); retenciones practicadas y sufridas sin compensar con constancia y control de cierre;
+devolución → hallazgo FIS fuera del informe determinista; pantallas del fiscalista, contador y auxiliar; DIC-V4 2,356.14; lista de
+cierre de F07 intacta; revisado ≠ presentado (acuse, efecto externo DEC-40, barreras de la base, tablas en el respaldo);
+pantalla del acuse; V-43 umbral con y sin factor; pagos provisionales anteriores; régimen firmado distinto del perfil; GEN-VOL
+por documento; guarda «ninguna tasa vive en el código».
+
+## F09 · Lo que quedó fuera y por qué
+- **Los valores de los parámetros son de demostración.** Las pruebas y la demo usan tasas, coeficiente, umbral y factor
+  sintéticos con la fuente «dato sintético». En producción los captura una persona con su fuente real y los firma el
+  fiscalista. El **factor del Capítulo X** no trae cifra en la biblia: es un parámetro más; sin firmarlo, el papel no lo inventa.
+- **El papel no decide el tratamiento fiscal:** la cifra principal del IVA es cobrado − pagado (la de aceptación). El pago a
+  plazo sin REP (DEC-11) se muestra aparte («diferido» y «a cargo con lo diferido») según la política firmada; no se genera
+  ninguna póliza de reclasificación ni se re-acredita solo cuando llega el REP.
+- **Saldos a favor, acreditamiento de periodos anteriores, proporción de IVA (actos exentos) y no deducibles:** el papel
+  muestra bases por tasa, exentos y tasa 0 %, pero el factor de acreditamiento y los no deducibles los revisa el fiscalista.
+- **Constancias de retención:** se registran como decisión del fiscalista con su motivo; no se lee el CFDI de retenciones.
+- **RESICO (626):** el flujo sólo considera cobros y pagos aplicados a documentos de cartera; el fiscalista lo completa.
+- **Declaración anual, PTU, ajuste anual por inflación y coeficiente calculado:** fuera; el coeficiente es un parámetro firmado.
+- **Acuse sólo con cierre liberado:** lo que sale del despacho sale de un periodo cerrado (regla de F07).
+- **Consulta al SAT, envío, e.firma y pago:** fuera de alcance (regla 10 · DEC-03). El acuse lo captura una persona.
+- **DIOT y contabilidad electrónica (XML):** F10. La DIOT saldrá del papel de IVA de compras («DIOT ≠ papel → no se genera»).
+- **AG-03** sigue informando REP vencidos; ya usa la misma definición de «perfil preliminar» que los papeles.
+- **Pendiente desde F05:** la medición con personas de «≤ 4 clics y 60 s» (sólo existe el instrumento).
+
+## Notas para F10
+- F10 son la DIOT y la contabilidad electrónica (catálogo y balanza XML, pólizas y auxiliares a requerimiento) validadas contra
+  los XSD oficiales, más el registro de acuses. El papel de IVA (`fiscal.papel_iva`) ya trae los renglones del IVA acreditable
+  pagado por documento y tercero: de ahí sale el universo de la DIOT (V-09). La balanza congelada del cierre (`cierre` vN) es la
+  fuente del XML (V-08); una balanza reabierta produce complementaria. `acuse_fiscal` ya guarda acuses por papel.

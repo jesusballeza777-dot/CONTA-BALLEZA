@@ -398,10 +398,14 @@ def lista(periodo):
         pon("rep", "REP de cobros a plazo", f"{len(sin_rep)} cobro(s) a plazo sin su REP ({len(vencidos)} con el plazo vencido): "
             f"{_lista(f.doc.folio for f in sin_rep)}.", "fiscal", evidencia="Eje fiscal de la cartera", liga="cartera")
     perfil = perfil_en(fin)
-    if perfil is None or perfil.confirmado_por is None or perfil.estado_fiscal == "preliminar":
+    from . import fiscal                                       # F09 · el régimen del ejercicio lo firma el fiscalista (RQ-36)
+    if perfil is None or perfil.confirmado_por is None or fiscal.perfil_preliminar(fin):
         que = "no existe" if perfil is None else ("está sin confirmar por el contador" if perfil.confirmado_por is None else "es preliminar")
         pon("perfil", "Perfil fiscal", f"El perfil fiscal vigente al {fin:%d/%m/%Y} {que}: lo fiscal del periodo queda «preliminar» "
             "hasta que se confirme.", "fiscal", evidencia="Perfil de la empresa", liga="inicio")
+    # F09 · §10.6: REP discrepante, retención sin constancia y aviso del umbral son pendientes fiscales; no detienen el cierre contable.
+    for x in fiscal.pendientes_de_cierre(periodo):
+        pon(x["clave"], x["control"], x["resultado"], x["categoria"], evidencia=x["evidencia"], liga=x["liga"])
 
     # ── 12 · Seguimientos: vencidas, aclaraciones, por identificar, hallazgos, cierre anual
     for tipo, etq, fs in (("CXC", "Facturas por cobrar vencidas", fs_c), ("CXP", "Facturas por pagar vencidas", fs_p)):

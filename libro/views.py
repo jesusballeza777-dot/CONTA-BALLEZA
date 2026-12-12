@@ -47,7 +47,9 @@ def inicio(request, rfc, periodo):
         total = FuenteArchivo.objects.count()
         cache_set("total_originales", total)
     perfil = perfil_en(timezone.localdate())
+    from . import fiscal                                  # F09 · RQ-36: «confirmado» sólo con el régimen del ejercicio firmado
     return render(request, "libro/inicio.html", _base(request, total_originales=total, perfil=perfil,
+                                                      perfil_motivo=fiscal.perfil_preliminar(timezone.localdate()),
                                                       permisos=sorted(p for p in PERMISOS if puede(request.contexto.rol, p))))
 
 

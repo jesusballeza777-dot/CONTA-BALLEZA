@@ -93,3 +93,22 @@ def de(diccionario, clave):
         return diccionario.get(clave, "")
     except AttributeError:
         return ""
+
+
+@register.filter
+def fecha_iso(v):
+    """«2026-12-05» → 05/12/2026 (las fechas de un papel congelado viajan como texto)."""
+    try:
+        a, m, d = str(v)[:10].split("-")
+        return f"{d}/{m}/{a}"
+    except ValueError:
+        return v or ""
+
+
+@register.filter
+def decimal_corto(v):
+    """0.200000 → 0.2 · 50000000.000000 → 50000000 (parámetros con seis decimales guardados)."""
+    try:
+        return format(Decimal(str(v)).normalize(), "f")
+    except Exception:
+        return ""

@@ -1,0 +1,41 @@
+{% load contable %}
+<h2 id="puente">Puente a libros</h2>
+{% if p.puente %}<table id="t_puente"><thead><tr><th>Comprobación</th><th class="r">Papel</th><th class="r">Libros</th><th class="r">Diferencia</th><th></th></tr></thead>
+{% for x in p.puente %}<tr><td>{{ x.texto }}</td><td class="r mono">{{ x.papel|dinero }}</td><td class="r mono">{{ x.libros|dinero }}</td><td class="r mono">{{ x.diferencia|dinero }}</td><td>{% if x.cuadra %}<span class="st ok">✓ cuadra</span>{% else %}<span class="st blq">✗ no cuadra</span>{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p class="small">Sin movimientos que puentear en este periodo.</p>{% endif %}
+
+<h2 id="faltantes">Lista de faltantes</h2>
+{% for f in p.faltantes %}<div class="box {% if f.resolucion %}ok{% elif f.bloquea %}err{% else %}warn{% endif %}" id="falta_{{ forloop.counter }}" data-clave="{{ f.clave }}">
+<span class="st {% if f.resolucion %}ok{% elif f.bloquea %}blq{% else %}rev{% endif %}">{% if f.resolucion %}resuelto{% elif f.bloquea %}detiene el papel{% else %}por atender{% endif %}</span> {{ f.texto }}{% if f.importe %} <b class="mono">{{ f.importe|dinero }}</b>{% endif %}{% if f.url %} · <a href="{{ f.url }}">ir a resolverlo</a>{% endif %}
+{% if f.resolucion %}<div class="small" style="margin-top:4px"><b>{{ f.resolucion.etiqueta }}</b> · {{ f.resolucion.por }} · {{ f.resolucion.en }} · {{ f.resolucion.motivo }}</div>
+{% elif f.opciones and puede_resolver and not congelado %}<form method="post" action="{% url 'libro:fiscal_accion' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="clase" value="{{ clase }}"><input type="hidden" name="clave" value="{{ f.clave }}">
+<select name="decision" required aria-label="Decisión">{% for o in f.opciones %}<option value="{{ o.0 }}">{{ o.1 }}</option>{% endfor %}</select>
+<input type="text" name="motivo" required minlength="5" placeholder="Motivo o evidencia de la decisión" size="44" aria-label="Motivo"> <button name="accion" value="resolver">Resolver</button></form>
+{% elif f.opciones and not congelado %}<div class="small">Lo resuelve el fiscalista con su decisión y su motivo.</div>{% endif %}</div>
+{% empty %}<p class="small" id="sin_faltantes">Sin faltantes.</p>{% endfor %}
+
+<h2 id="base">Parámetros que usó este papel</h2>
+{% if p.parametros %}<table id="t_usados"><thead><tr><th>Parámetro</th><th class="r">Valor</th><th>Fuente</th><th>Consultado</th><th>Vigencia</th><th>Firmó</th></tr></thead>
+{% for x in p.parametros %}<tr><td>{{ x.nombre }}</td><td class="r mono">{{ x.valor }}</td><td class="small">{{ x.fuente }}</td><td class="small">{{ x.consultado_el|fecha_iso }}</td><td class="small">{{ x.desde|fecha_iso }} – {{ x.hasta|fecha_iso }}</td><td class="small">{{ x.firmado_por }}</td></tr>{% endfor %}</table>
+{% else %}<p class="small">Ningún parámetro firmado: por eso el papel es preliminar.</p>{% endif %}
+
+<h2 id="revision">Revisión y presentación</h2>
+<p class="small">Preliminar → Revisado → Presentado (con acuse). Revisar congela el papel con su huella; presentar lo hace una persona fuera de la aplicación; aquí sólo queda su acuse.</p>
+{% if not congelado %}
+{% if puede_revisar %}{% if detienen %}<p class="small" id="no_revisable"><span class="st blq">no se puede revisar</span> {{ detienen|length }} faltante(s) lo detienen.</p>
+{% elif e.version and e.al_dia %}<p class="small" id="ya_revisado"><span class="st ok">{{ e.version.estado }}</span> La versión {{ e.version.version }} es el papel de hoy.</p>
+{% else %}<form method="post" action="{% url 'libro:fiscal_accion' empresa.rfc ctx.periodo %}" class="inline" id="revisar">{% csrf_token %}<input type="hidden" name="clase" value="{{ clase }}"><input type="hidden" name="huella_vista" value="{{ p.hash }}">
+<input type="text" name="nota" placeholder="Nota de la revisión (opcional)" size="36" aria-label="Nota">{% if e.version %} <input type="text" name="motivo" required minlength="5" placeholder="Por qué se revisa una versión nueva" size="36" aria-label="Motivo">{% endif %}
+<button class="p" name="accion" value="revisar">Marcar revisado{% if e.version %} · versión {{ e.version.version|add:1 }}{% endif %}</button></form>{% endif %}
+<form method="post" action="{% url 'libro:fiscal_accion' empresa.rfc ctx.periodo %}" class="inline" id="devolver" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="clase" value="{{ clase }}"><input type="text" name="motivo" required minlength="5" placeholder="Qué debe corregir el contador" size="44" aria-label="Motivo"> <button name="accion" value="devolver">Devolver al contador</button></form>
+{% else %}<p class="small" id="solo_fiscalista">Revisar, devolver y resolver faltantes es del fiscalista.</p>{% endif %}
+{% if acuse %}<div class="box ok" id="acuse"><b>Presentado.</b> Operación <span class="mono">{{ acuse.numero_operacion }}</span> del {{ acuse.fecha_presentacion|date:"d/m/Y" }} · presentó {{ acuse.presento }} · importe pagado <span class="mono">{{ acuse.importe|dinero }}</span> · registró {{ acuse.registrado_por }}{% if acuse.fuente %} · archivo «{{ acuse.fuente.nombre }}» <span class="mono" title="{{ acuse.fuente.huella }}">{{ acuse.fuente.huella|slice:":12" }}…</span>{% endif %}</div>
+{% elif e.version and e.al_dia and puede_acuse %}{% if cierre %}<form method="post" enctype="multipart/form-data" action="{% url 'libro:fiscal_accion' empresa.rfc ctx.periodo %}" class="inline" id="form_acuse" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="clase" value="{{ clase }}">
+<input type="text" name="numero_operacion" required placeholder="Número de operación del acuse" size="26" aria-label="Número de operación"> <label class="small">Presentado el <input type="date" name="fecha" required></label>
+<input type="text" name="presento" required placeholder="Quién presentó" size="20" aria-label="Quién presentó"> <input type="text" name="importe" required placeholder="Importe pagado" size="14" inputmode="decimal" aria-label="Importe pagado">
+<label class="small">Acuse (PDF, opcional) <input type="file" name="archivo"></label> <button name="accion" value="acuse">Registrar acuse</button></form>
+{% else %}<p class="small" id="acuse_espera_cierre">El acuse se registra cuando {{ periodo_nombre }} tenga su cierre liberado: lo que sale del despacho sale de un periodo cerrado.</p>{% endif %}{% endif %}
+{% endif %}
+{% if versiones %}<table id="t_versiones" style="margin-top:8px"><thead><tr><th>Versión</th><th>Estado</th><th>Revisó</th><th>Huella</th><th>Nota · motivo</th></tr></thead>
+{% for v in versiones %}<tr><td><a href="?v={{ v.version }}">v{{ v.version }}</a></td><td><span class="st {% if v.estado == 'sustituido' %}rev{% else %}ok{% endif %}">{{ v.estado }}</span></td><td class="small">{{ v.revisado_por }} · {{ v.revisado_en|date:"d/m/Y H:i" }}</td><td class="mono small" title="{{ v.hash }}">{{ v.hash|slice:":12" }}…</td><td class="small">{{ v.nota }}{% if v.nota and v.motivo %} · {% endif %}{{ v.motivo }}</td></tr>{% endfor %}</table>{% endif %}
+{% if resoluciones %}<details id="resoluciones"><summary>Decisiones del fiscalista en este papel ({{ resoluciones|length }})</summary>{% for r in resoluciones %}<div class="small">{{ r.en|date:"d/m/Y H:i" }} · <b>{{ r.por }}</b> ({{ r.rol }}) · <span class="mono">{{ r.clave }}</span> → {{ r.decision }} · {{ r.motivo }}</div>{% endfor %}</details>{% endif %}

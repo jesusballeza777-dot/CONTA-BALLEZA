@@ -1794,3 +1794,79 @@ class IAConsulta(models.Model):
         managed = False
         db_table = "ia_consulta"
         ordering = ["-id"]
+
+
+# ════════════════════════════════════════════════════════════════════════════════ F09 · Papeles fiscales (M14)
+class ParametroFiscal(models.Model):
+    """Tasa, tope, factor o umbral con fuente, fecha de consulta, vigencia y firma del fiscalista (regla 9 · RQ-36)."""
+    clave = models.TextField()
+    valor = models.DecimalField(max_digits=18, decimal_places=6)
+    unidad = models.TextField()
+    fuente = models.TextField()
+    consultado_el = models.DateField()
+    vigente_desde = models.DateField()
+    vigente_hasta = models.DateField(null=True)
+    propuesto_por = models.TextField()
+    propuesto_en = models.DateTimeField()
+    firmado_por = models.TextField(null=True)
+    firmado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "parametro_fiscal"
+        ordering = ["clave", "vigente_desde"]
+
+
+class PapelFiscal(models.Model):
+    """La versión del papel que el fiscalista revisó, congelada con su huella: Revisado → Presentado (acuse) → Sustituido."""
+    periodo = models.CharField(max_length=7)
+    clase = models.TextField()                     # iva | retenciones | isr
+    version = models.IntegerField()
+    estado = models.TextField(default="revisado")
+    contenido = models.JSONField()
+    cifras = models.JSONField()
+    hash = models.CharField(max_length=64)
+    nota = models.TextField(default="")
+    motivo = models.TextField(default="")
+    revisado_por = models.TextField()
+    revisado_rol = models.TextField()
+    revisado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "papel_fiscal"
+        ordering = ["periodo", "clase", "version"]
+
+
+class AcuseFiscal(models.Model):
+    """A51 · El acuse de la presentación que hizo una persona. La aplicación lo conserva; no presenta."""
+    papel = models.OneToOneField(PapelFiscal, on_delete=models.DO_NOTHING, related_name="acuse")
+    numero_operacion = models.TextField()
+    fecha_presentacion = models.DateField()
+    presento = models.TextField()
+    importe = models.DecimalField(max_digits=18, decimal_places=2)
+    fuente = models.ForeignKey(FuenteArchivo, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    registrado_por = models.TextField()
+    registrado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "acuse_fiscal"
+        ordering = ["id"]
+
+
+class ResolucionFiscal(models.Model):
+    """A10 · Lo que el fiscalista resolvió de un faltante del papel. La última de cada clave es la que vale."""
+    periodo = models.CharField(max_length=7)
+    clase = models.TextField()
+    clave = models.TextField()
+    decision = models.TextField()
+    motivo = models.TextField()
+    por = models.TextField()
+    rol = models.TextField()
+    en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "resolucion_fiscal"
+        ordering = ["id"]

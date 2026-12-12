@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import (views, views_bancos as b, views_cartera as c, views_consultas as q, views_documentos as d, views_dolares as fx,
-               views_activos as af, views_agentes as ag, views_cierre as ci, views_estados as ef, views_nucleo as n, views_sucursales as s)
+               views_activos as af, views_agentes as ag, views_cierre as ci, views_estados as ef, views_fiscal as fi, views_nucleo as n, views_sucursales as s)
 
 app_name = "libro"
 urlpatterns = [
@@ -117,4 +117,8 @@ urlpatterns = [
     path("<str:periodo>/agentes/", ag.inicio, name="agentes"),
     path("<str:periodo>/agentes/accion/", ag.accion, name="agentes_accion"),
     path("<str:periodo>/agentes/preguntar/", ag.preguntar, name="agentes_preguntar"),
+    # F09 · M14 papeles fiscales: resumen, papel (IVA, retenciones, ISR), parámetros con firma y acuse de la presentación humana
+    path("<str:periodo>/fiscal/", fi.inicio, name="fiscal"),
+    path("<str:periodo>/fiscal/accion/", fi.accion, name="fiscal_accion"),
+    path("<str:periodo>/fiscal/<str:clase>/", fi.papel, name="fiscal_papel"),
 ]

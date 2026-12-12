@@ -119,6 +119,11 @@ PRIVILEGIOS = {
     "agente_estado": "SELECT, INSERT",
     "propuesta_ia": "SELECT, INSERT, UPDATE",          # UPDATE sólo agrega, una vez, la decisión de una persona
     "ia_consulta": "SELECT, INSERT",
+    # F09 · papeles fiscales: parámetros con firma, papel revisado, resoluciones del fiscalista y acuses.
+    "parametro_fiscal": "SELECT, INSERT, UPDATE",      # UPDATE sólo firma o cierra la vigencia
+    "papel_fiscal": "SELECT, INSERT, UPDATE",          # UPDATE sólo avanza el estado
+    "resolucion_fiscal": "SELECT, INSERT",
+    "acuse_fiscal": "SELECT, INSERT",
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
