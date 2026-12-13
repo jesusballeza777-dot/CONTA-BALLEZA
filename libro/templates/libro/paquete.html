@@ -11,39 +11,39 @@
 
 {% if p.diferencias %}<h2>Qué cambió contra la versión v{{ p.sustituye.version }}</h2>
 <p class="small">{{ p.motivo }}</p>
-<table id="t_dif_paquete"><thead><tr><th>Concepto</th><th class="r">Antes</th><th class="r">Ahora</th><th class="r">Diferencia</th></tr></thead>
-{% for d in p.diferencias %}<tr><td>{{ d.concepto }}</td><td class="r mono">{{ d.antes|dinero }}</td><td class="r mono">{{ d.ahora|dinero }}</td><td class="r mono">{{ d.diferencia|dinero }}</td></tr>{% endfor %}</table>{% endif %}
+<div class="tabla-scroll"><table id="t_dif_paquete"><thead><tr><th scope="col">Concepto</th><th scope="col" class="r">Antes</th><th scope="col" class="r">Ahora</th><th scope="col" class="r">Diferencia</th></tr></thead>
+{% for d in p.diferencias %}<tr><td>{{ d.concepto }}</td><td class="r mono">{{ d.antes|dinero }}</td><td class="r mono">{{ d.ahora|dinero }}</td><td class="r mono">{{ d.diferencia|dinero }}</td></tr>{% endfor %}</table></div>{% endif %}
 
 <h2>Estado de resultados</h2>
-<table id="resultados"><thead><tr><th>Renglón</th><th class="r">{{ periodo_nombre|capfirst }}</th><th class="r">Acumulado</th></tr></thead>
-{% for r in e.resultados.renglones %}<tr{% if r.tipo != "rubro" %} class="tot"{% endif %}><td>{{ r.nombre }}</td><td class="r mono">{{ r.mes|dinero }}</td><td class="r mono">{{ r.acumulado|dinero }}</td></tr>{% endfor %}</table>
+<div class="tabla-scroll"><table id="resultados"><thead><tr><th scope="col">Renglón</th><th scope="col" class="r">{{ periodo_nombre|capfirst }}</th><th scope="col" class="r">Acumulado</th></tr></thead>
+{% for r in e.resultados.renglones %}<tr{% if r.tipo != "rubro" %} class="tot"{% endif %}><td>{{ r.nombre }}</td><td class="r mono">{{ r.mes|dinero }}</td><td class="r mono">{{ r.acumulado|dinero }}</td></tr>{% endfor %}</table></div>
 
 <h2>Estado de situación financiera</h2>
-<table id="situacion"><thead><tr><th>Renglón</th><th class="r">Al cierre</th></tr></thead>
+<div class="tabla-scroll"><table id="situacion"><thead><tr><th scope="col">Renglón</th><th scope="col" class="r">Al cierre</th></tr></thead>
 {% for s in e.situacion.secciones %}<tr class="g"><td colspan="2"><b>{{ s.nombre }}</b></td></tr>
 {% for r in s.renglones %}<tr><td class="n2">{{ r.nombre }}</td><td class="r mono">{{ r.importe|dinero }}</td></tr>{% endfor %}
-<tr class="tot"><td>Total {{ s.nombre|lower }}</td><td class="r mono">{{ s.total|dinero }}</td></tr>{% endfor %}</table>
+<tr class="tot"><td>Total {{ s.nombre|lower }}</td><td class="r mono">{{ s.total|dinero }}</td></tr>{% endfor %}</table></div>
 
 <h2>Flujo de efectivo</h2>
-<table id="flujo"><thead><tr><th>Actividad</th><th class="r">{{ periodo_nombre|capfirst }}</th></tr></thead>
+<div class="tabla-scroll"><table id="flujo"><thead><tr><th scope="col">Actividad</th><th scope="col" class="r">{{ periodo_nombre|capfirst }}</th></tr></thead>
 {% for a in e.flujo.directo %}<tr><td>Flujo de {{ a.nombre|lower }}</td><td class="r mono">{{ a.total|dinero }}</td></tr>{% endfor %}
 <tr class="tot"><td>Aumento (disminución) de efectivo</td><td class="r mono">{{ e.flujo.total|dinero }}</td></tr>
-<tr><td>Efectivo al inicio</td><td class="r mono">{{ e.flujo.inicial|dinero }}</td></tr><tr class="tot"><td>Efectivo al final</td><td class="r mono">{{ e.flujo.final|dinero }}</td></tr></table>
+<tr><td>Efectivo al inicio</td><td class="r mono">{{ e.flujo.inicial|dinero }}</td></tr><tr class="tot"><td>Efectivo al final</td><td class="r mono">{{ e.flujo.final|dinero }}</td></tr></table></div>
 
 <h2>Ventas y cobros · compras y pagos</h2>
-<table id="t_operacion"><thead><tr><th></th><th class="r">Del mes</th><th class="r">Liquidado en el mes</th><th class="r">Saldo al cierre</th></tr></thead>
+<div class="tabla-scroll"><table id="t_operacion"><thead><tr><th scope="col"></th><th scope="col" class="r">Del mes</th><th scope="col" class="r">Liquidado en el mes</th><th scope="col" class="r">Saldo al cierre</th></tr></thead>
 <tr><td>Ventas facturadas y cobros</td><td class="r mono">{{ p.contenido.ventas_y_cobros.facturado|dinero }}</td><td class="r mono">{{ p.contenido.ventas_y_cobros.cobrado|dinero }}</td><td class="r mono">{{ p.contenido.ventas_y_cobros.por_cobrar|dinero }}</td></tr>
-<tr><td>Compras recibidas y pagos</td><td class="r mono">{{ p.contenido.compras_y_pagos.recibido|dinero }}</td><td class="r mono">{{ p.contenido.compras_y_pagos.pagado|dinero }}</td><td class="r mono">{{ p.contenido.compras_y_pagos.por_pagar|dinero }}</td></tr></table>
+<tr><td>Compras recibidas y pagos</td><td class="r mono">{{ p.contenido.compras_y_pagos.recibido|dinero }}</td><td class="r mono">{{ p.contenido.compras_y_pagos.pagado|dinero }}</td><td class="r mono">{{ p.contenido.compras_y_pagos.por_pagar|dinero }}</td></tr></table></div>
 
 <h2>Cartera vencida</h2>
-<table id="t_vencida"><thead><tr><th>Cliente</th><th>Documento</th><th class="r">Saldo</th><th class="r">Días vencido</th></tr></thead>
+<div class="tabla-scroll"><table id="t_vencida"><thead><tr><th scope="col">Cliente</th><th scope="col">Documento</th><th scope="col" class="r">Saldo</th><th scope="col" class="r">Días vencido</th></tr></thead>
 {% for v in p.contenido.cartera_vencida %}<tr><td>{{ v.tercero }}</td><td>{{ v.folio }}</td><td class="r mono">{{ v.saldo|dinero }}</td><td class="r">{{ v.dias }}</td></tr>
-{% empty %}<tr><td colspan="4">Sin cartera vencida al cierre.</td></tr>{% endfor %}</table>
+{% empty %}<tr><td colspan="4">Sin cartera vencida al cierre.</td></tr>{% endfor %}</table></div>
 
 <h2>Concentración de la cartera por cobrar</h2>
-<table id="t_concentracion"><thead><tr><th>Cliente</th><th class="r">Saldo</th><th class="r">Parte</th></tr></thead>
+<div class="tabla-scroll"><table id="t_concentracion"><thead><tr><th scope="col">Cliente</th><th scope="col" class="r">Saldo</th><th scope="col" class="r">Parte</th></tr></thead>
 {% for x in p.contenido.concentracion %}<tr><td>{{ x.tercero }}</td><td class="r mono">{{ x.saldo|dinero }}</td><td class="r">{{ x.parte }} %</td></tr>
-{% empty %}<tr><td colspan="3">Sin saldos por cobrar al cierre.</td></tr>{% endfor %}</table>
+{% empty %}<tr><td colspan="3">Sin saldos por cobrar al cierre.</td></tr>{% endfor %}</table></div>
 
 {% for x in reportes %}<h2 class="reporte_paquete" id="rep_{{ x.r.clave }}">{{ x.r.titulo }} <span class="st {% if x.r.iva == 'Sin IVA' %}ok{% else %}rev{% endif %}">{{ x.r.iva }}</span></h2>
 {% for a in x.r.avisos %}<div class="box warn">{{ a }}</div>{% endfor %}
@@ -53,13 +53,13 @@
 {% if p.contenido.pendientes_del_cliente %}<ul id="pendientes">{% for x in p.contenido.pendientes_del_cliente %}<li>{{ x }}</li>{% endfor %}</ul>{% else %}<p id="pendientes">Sin pendientes del cliente.</p>{% endif %}
 
 {% if documentos %}<h2>Documentos del paquete</h2>
-<table id="t_documentos"><thead><tr><th>Documento</th><th>Versión</th><th>Aprobó</th><th>Formato</th></tr></thead>
+<div class="tabla-scroll"><table id="t_documentos"><thead><tr><th scope="col">Documento</th><th scope="col">Versión</th><th scope="col">Aprobó</th><th scope="col">Formato</th></tr></thead>
 {% for d in documentos %}<tr><td>{{ d.titulo }}</td><td>v{{ p.version }}</td><td>{{ p.aprobado_por|default:"—" }}</td><td>{% for f in d.formatos %}<a class="btn" href="{% url 'libro:paquete_archivo' empresa.rfc ctx.periodo p.id d.clave f %}">{% if f == "pdf" %}PDF{% else %}Excel{% endif %}</a> {% endfor %}</td></tr>{% endfor %}
-<tr><td>Pendientes de su parte</td><td>v{{ p.version }}</td><td>{{ p.aprobado_por|default:"—" }}</td><td>En esta página</td></tr></table>{% endif %}
+<tr><td>Pendientes de su parte</td><td>v{{ p.version }}</td><td>{{ p.aprobado_por|default:"—" }}</td><td>En esta página</td></tr></table></div>{% endif %}
 
 <h2>Cómo comprobar este paquete</h2>
-<table id="t_manifiesto"><thead><tr><th>Documento</th><th>Versión</th><th>Aprobó</th><th>Formato</th><th>Huella</th></tr></thead>
-{% for m in p.manifiesto %}<tr><td>{{ m.documento }}</td><td>{{ m.version|default:"—" }}</td><td>{{ m.aprobo|default:p.aprobado_por|default:"—" }}</td><td>{{ m.formato }}</td><td class="mono small">{{ m.hash }}</td></tr>{% endfor %}</table>
+<div class="tabla-scroll"><table id="t_manifiesto"><thead><tr><th scope="col">Documento</th><th scope="col">Versión</th><th scope="col">Aprobó</th><th scope="col">Formato</th><th scope="col">Huella</th></tr></thead>
+{% for m in p.manifiesto %}<tr><td>{{ m.documento }}</td><td>{{ m.version|default:"—" }}</td><td>{{ m.aprobo|default:p.aprobado_por|default:"—" }}</td><td>{{ m.formato }}</td><td class="mono small">{{ m.hash }}</td></tr>{% endfor %}</table></div>
 <p class="small">Huella del paquete: <span class="mono" id="huella_paquete">{{ p.hash }}</span>. {% for que, ok in verificacion %}{% if ok %}✓{% else %}✗{% endif %} {{ que }}{% if not forloop.last %} · {% endif %}{% endfor %}.</p>
 <p class="small">Este paquete no incluye la auditoría interna del despacho (bitácora, hallazgos ni lista de cierre).</p>
 {% endblock %}

@@ -1,0 +1,349 @@
+{
+  "periodo": "2026-12",
+  "estado": "cerrado",
+  "polizas": 30,
+  "movimientos": 19,
+  "bitacora": {
+    "ok": true,
+    "total": 154,
+    "roto_en": null,
+    "cabeza": "16292ba6e5e496219b95257056eeb13564b19c1710747078b2c16c89b2125fdb"
+  },
+  "lineas": 90,
+  "diario": [
+    {
+      "folio": "D-01",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-01",
+      "concepto": "A-102 PPD",
+      "debe": "5800.00",
+      "haber": "5800.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-02",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-02",
+      "concepto": "A-103 PPD",
+      "debe": "3480.00",
+      "haber": "3480.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-03",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-03",
+      "concepto": "NC-02 descuento sobre A-103",
+      "debe": "580.00",
+      "haber": "580.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-04",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-05",
+      "concepto": "A-104 PUE",
+      "debe": "2320.00",
+      "haber": "2320.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-05",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-01",
+      "concepto": "F-8840 PPD",
+      "debe": "4640.00",
+      "haber": "4640.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-06",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-06",
+      "concepto": "R-310 PPD",
+      "debe": "3480.00",
+      "haber": "3480.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-07",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-07",
+      "concepto": "R-322 PPD",
+      "debe": "5800.00",
+      "haber": "5800.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-08",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-11",
+      "concepto": "FL-77 PUE",
+      "debe": "1160.00",
+      "haber": "1160.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-09",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-20",
+      "concepto": "F-8851 PPD",
+      "debe": "2320.00",
+      "haber": "2320.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-10",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-02",
+      "concepto": "Caja chica (M-0101): RETIRO FONDO FIJO DE CAJA",
+      "debe": "3000.00",
+      "haber": "3000.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "I-01",
+      "tipo": "ingreso",
+      "fecha_economica": "2026-12-03",
+      "concepto": "Préstamo (N-0101): DEPOSITO SOCIO CONTRATO P-01",
+      "debe": "50000.00",
+      "haber": "50000.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "I-02",
+      "tipo": "ingreso",
+      "fecha_economica": "2026-12-04",
+      "concepto": "Cobro M-0102 aplicado a A-102, A-103",
+      "debe": "9900.00",
+      "haber": "9900.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "I-03",
+      "tipo": "ingreso",
+      "fecha_economica": "2026-12-05",
+      "concepto": "Cobro N-0103 aplicado a A-104",
+      "debe": "2640.00",
+      "haber": "2640.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "I-04",
+      "tipo": "ingreso",
+      "fecha_economica": "2026-12-09",
+      "concepto": "AN-01 anticipo de Talleres Escobedo",
+      "debe": "11600.00",
+      "haber": "11600.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "I-05",
+      "tipo": "ingreso",
+      "fecha_economica": "2026-12-10",
+      "concepto": "Cobro M-0105 aplicado a A-101",
+      "debe": "6827.59",
+      "haber": "6827.59",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "E-01",
+      "tipo": "egreso",
+      "fecha_economica": "2026-12-11",
+      "concepto": "Pago N-0202 aplicado a FL-77",
+      "debe": "1320.00",
+      "haber": "1320.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "E-02",
+      "tipo": "egreso",
+      "fecha_economica": "2026-12-12",
+      "concepto": "Pago M-0203 aplicado a R-310, R-322",
+      "debe": "9103.45",
+      "haber": "9103.45",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "E-03",
+      "tipo": "egreso",
+      "fecha_economica": "2026-12-15",
+      "concepto": "Traspaso TR-01: BBVA ···4471 → 102-01-002",
+      "debe": "5000.00",
+      "haber": "5000.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "E-04",
+      "tipo": "egreso",
+      "fecha_economica": "2026-12-17",
+      "concepto": "Entero de impuestos (M-0205): PAGO REFERENCIADO SAT",
+      "debe": "3100.00",
+      "haber": "3100.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-11",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-18",
+      "concepto": "A-105 Talleres Escobedo (PPD)",
+      "debe": "23200.00",
+      "haber": "23200.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-12",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-18",
+      "concepto": "EG-01 aplicación del anticipo AN-01 a A-105 Talleres Escobedo",
+      "debe": "11600.00",
+      "haber": "11600.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-13",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-05",
+      "concepto": "Tarjeta de crédito (T-01): GASOLINERA G-5521",
+      "debe": "1160.00",
+      "haber": "1160.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-14",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-12",
+      "concepto": "Tarjeta de crédito (T-02): SOFTWARE SW-901",
+      "debe": "580.00",
+      "haber": "580.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-15",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-19",
+      "concepto": "Tarjeta de crédito (T-03): RESTAURANTE",
+      "debe": "450.00",
+      "haber": "450.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "E-05",
+      "tipo": "egreso",
+      "fecha_economica": "2026-12-26",
+      "concepto": "Traspaso TDC-DIC: BBVA ···4471 → 205-06-001",
+      "debe": "2190.00",
+      "haber": "2190.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "D-16",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-20",
+      "concepto": "Vales de caja chica CAJA-01 (consumo DC-0001)",
+      "debe": "698.00",
+      "haber": "698.00",
+      "validado_rol": "contador"
+    },
+    {
+      "folio": "D-17",
+      "tipo": "diario",
+      "fecha_economica": "2026-12-22",
+      "concepto": "Caja chica (M-0206): RETIRO REPOSICION CAJA · reposición de 2 vale(s)",
+      "debe": "698.00",
+      "haber": "698.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "I-06",
+      "tipo": "ingreso",
+      "fecha_economica": "2026-12-29",
+      "concepto": "Por identificar (N-0106): DEPOSITO EN EFECTIVO SIN REFERENCIA",
+      "debe": "1500.00",
+      "haber": "1500.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "E-06",
+      "tipo": "egreso",
+      "fecha_economica": "2026-12-30",
+      "concepto": "Pago CH-0012 aplicado a F-8840",
+      "debe": "4640.00",
+      "haber": "4640.00",
+      "validado_rol": "auxiliar"
+    },
+    {
+      "folio": "E-07",
+      "tipo": "egreso",
+      "fecha_economica": "2026-12-31",
+      "concepto": "Comisión bancaria (M-0209): COMISION MAS IVA",
+      "debe": "290.00",
+      "haber": "290.00",
+      "validado_rol": "auxiliar"
+    }
+  ],
+  "saldos_diferencias": [],
+  "controles_cartera": 7,
+  "cartera_coincide": true,
+  "cargos_sin_apertura": "179077.04",
+  "abonos_sin_apertura": "179077.04",
+  "cierres": [
+    {
+      "version": 1,
+      "estado": "cerrado",
+      "cifras": {
+        "activo": "95530.00",
+        "pasivo": "64180.00",
+        "capital": "31350.00",
+        "polizas": 30,
+        "por_pagar": "4760.00",
+        "resultado": "11650.00",
+        "por_cobrar": "17200.00",
+        "movimientos": "179077.04",
+        "resultado_acumulado": "11350.00"
+      },
+      "fiscal": "preliminar",
+      "diferencias": [],
+      "hash_balanza": "06f4130eb72bff373dc47119c09e2002570822becf4041cf2df799f70bfe23d3"
+    }
+  ],
+  "paquetes": [
+    {
+      "version": 1,
+      "estado": "publicado",
+      "verificacion": [
+        [
+          "El contenido del paquete da la huella con que se aprobó",
+          true
+        ],
+        [
+          "Los estados financieros son la emisión congelada",
+          true
+        ],
+        [
+          "La balanza es la del cierre liberado",
+          true
+        ],
+        [
+          "La nota ejecutiva es la que se aprobó",
+          true
+        ],
+        [
+          "Los reportes del paquete son los que se aprobaron y cuadraban con el mayor",
+          true
+        ]
+      ]
+    }
+  ],
+  "entregas": [
+    {
+      "paquete__version": 1,
+      "medio": "portal",
+      "recibida_en": "2026-12-13 17:39:49.987718+00:00",
+      "aviso_en": null,
+      "acuse_por": "dueno_cumbres"
+    }
+  ],
+  "reapertura": [],
+  "balanceados": true
+}

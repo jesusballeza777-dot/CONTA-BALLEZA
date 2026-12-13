@@ -1,40 +1,63 @@
 {% load static %}<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block titulo %}Despacho{% endblock %} · Sistema contable</title><link rel="stylesheet" href="{% static 'despacho/app.css' %}"></head><body>
-{% if ctx and ctx.rol == "dueno" %}
-<div class="bar"><span><b>{{ empresa.razon_social }}</b> · {{ empresa.rfc }} · PORTAL DEL DUEÑO</span><span>DUEÑO · {{ user.username|upper }} · <a href="{% url 'portafolio' %}">Mis empresas</a> · <a href="#" onclick="document.getElementById('salir').submit();return false">Salir</a></span></div>
-{% elif ctx %}
-<div class="bar"><span><b>{{ empresa.razon_social }}</b> · {{ empresa.rfc }} · SUCURSALES {% for s in sucursales %}{{ s.codigo }}{% if not forloop.last %}/{% endif %}{% endfor %} · PERIODO {{ ctx.periodo }} · LIBRO {{ periodo.estado|upper }} · {{ empresa.get_estado_display|upper }}</span><span>{{ ctx.rol|upper }} · {{ user.username }} · <a href="{% url 'portafolio' %}">Empresas</a> · <a href="#" onclick="document.getElementById('salir').submit();return false">Salir</a></span></div>
-<nav class="menu">
-<a href="{% url 'libro:inicio' empresa.rfc ctx.periodo %}" class="{% block m_inicio %}{% endblock %}">Inicio</a>
-<a href="{% url 'libro:originales' empresa.rfc ctx.periodo %}" class="{% block m_orig %}{% endblock %}">Originales</a>
-<a href="{% url 'libro:facturas' empresa.rfc ctx.periodo %}" class="{% block m_fac %}{% endblock %}">Facturas</a>
-<a href="{% url 'libro:bandeja' empresa.rfc ctx.periodo %}" class="{% block m_ban %}{% endblock %}">Por validar</a>
-<a href="{% url 'libro:polizas' empresa.rfc ctx.periodo %}" class="{% block m_pol %}{% endblock %}">Pólizas</a>
-<a href="{% url 'libro:bancos' empresa.rfc ctx.periodo %}" class="{% block m_bancos %}{% endblock %}">Bancos</a>
-<a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=cliente" class="{% block m_cli %}{% endblock %}">Clientes</a>
-<a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=proveedor" class="{% block m_prov %}{% endblock %}">Proveedores</a>
-<a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}" class="{% block m_ctas %}{% endblock %}">Cuentas</a>
-<a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}" class="{% block m_aux %}{% endblock %}">Auxiliares</a>
-<a href="{% url 'libro:balanza' empresa.rfc ctx.periodo %}" class="{% block m_bal %}{% endblock %}">Balanza</a>
-<a href="{% url 'libro:activos' empresa.rfc ctx.periodo %}" class="{% block m_act %}{% endblock %}">Activos</a>
-<a href="{% url 'libro:estados' empresa.rfc ctx.periodo %}" class="{% block m_est %}{% endblock %}">Estados</a>
-<a href="{% url 'libro:reportes' empresa.rfc ctx.periodo %}" class="{% block m_rep %}{% endblock %}">Reportes</a>
-<a href="{% url 'libro:cierre' empresa.rfc ctx.periodo %}" class="{% block m_cie %}{% endblock %}">Cierre</a>
-<a href="{% url 'libro:madre' empresa.rfc ctx.periodo %}" class="{% block m_mad %}{% endblock %}">Vista madre</a>
-<a href="{% url 'libro:fiscal' empresa.rfc ctx.periodo %}" class="{% block m_fis %}{% endblock %}">Fiscal</a>
-<a href="{% url 'libro:envios' empresa.rfc ctx.periodo %}" class="{% block m_env %}{% endblock %}">SAT</a>
-<a href="{% url 'libro:agentes' empresa.rfc ctx.periodo %}" class="{% block m_age %}{% endblock %}">Agentes</a>
-<a href="{% url 'libro:paralelo' empresa.rfc ctx.periodo %}" class="{% block m_par %}{% endblock %}">Paralelo</a>
-{% if puede_nomina %}<a href="{% url 'libro:nomina' empresa.rfc ctx.periodo %}" class="{% block m_nom %}{% endblock %}">Nómina</a>{% endif %}
-{% if lleva_sucursales %}<a href="{% url 'libro:sucursales' empresa.rfc ctx.periodo %}" class="{% block m_suc %}{% endblock %}">Sucursales</a>{% endif %}
-<a href="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" class="{% block m_buscar %}{% endblock %}">Buscar</a>
-<form class="nbuscar" method="get" action="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" role="search"><input type="search" name="q" id="buscar_q" placeholder="Folio, UUID, importe o RFC  ·  /" aria-label="Buscar en {{ empresa.rfc }}" autocomplete="off"></form>
-{% if puede_bitacora %}<a href="{% url 'libro:bitacora' empresa.rfc ctx.periodo %}" class="{% block m_bit %}{% endblock %}">Bitácora</a>{% endif %}
+<title>{% block titulo %}Despacho{% endblock %} · Sistema contable</title><link rel="stylesheet" href="{% static 'despacho/app.css' %}"></head><body class="{% if ctx and ctx.rol == 'dueno' %}portal{% elif ctx %}interno{% elif user.is_authenticated %}despacho{% else %}acceso{% endif %}">
+<a href="#contenido" class="salto">Saltar al contenido</a>
+{% if user.is_authenticated %}
+<header class="bar">
+  <span class="marca"><svg aria-hidden="true" viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#82dfc3"/><path fill="none" stroke="#142D3A" stroke-width="3" d="M9 7v22M14 28V8h7a5 5 0 0 1 0 10h-7 8a5 5 0 0 1 0 10Z"/></svg>CONTA-BALLEZA</span>
+  {% if ctx and ctx.rol == "dueno" %}
+  <div class="entidad"><b>{{ empresa.razon_social }}</b><div>{{ empresa.rfc }} · PORTAL DEL DUEÑO</div></div>
+  {% elif ctx %}
+  <button class="mobile" id="abrir_menu" type="button" aria-controls="modulos" hidden><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg> Menú</button>
+  <div class="entidad"><b>{{ empresa.razon_social }}</b><div>{{ empresa.rfc }} · SUCURSALES {% for s in sucursales %}{{ s.codigo }}{% if not forloop.last %}/{% endif %}{% endfor %} · {{ empresa.get_estado_display|upper }}</div></div>
+  <div class="periodo">PERIODO {{ ctx.periodo }}<br><span class="st {% if periodo.estado == 'abierto' %}ok{% else %}rev{% endif %}">LIBRO {{ periodo.estado|upper }}</span></div>
+  <form class="nbuscar" method="get" action="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" role="search"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/></svg><input type="search" name="q" id="buscar_q" placeholder="Folio, UUID, importe o RFC  ·  /" aria-label="Buscar en {{ empresa.rfc }}" autocomplete="off"></form>
+  {% elif user.is_authenticated %}
+  <div class="entidad"><b>DESPACHO</b> · PORTAFOLIO · {% now "d/m/Y" %}</div>
+  {% endif %}
+  <div class="sesion">
+    {% if ctx and ctx.rol == "dueno" %}<span>DUEÑO · {{ user.username|upper }}</span><a href="{% url 'portafolio' %}">Mis empresas</a>
+    {% elif ctx %}<span><b>{{ user.username }}</b><br>{{ ctx.rol|upper }}</span><a href="{% url 'portafolio' %}">Empresas</a>
+    {% else %}<span>{{ user.username|upper }}{% if user.perfil.es_socio %} · SOCIO{% endif %}</span>{% endif %}
+    <button type="submit" form="salir"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg> Salir</button>
+  </div>
+</header>
+{% endif %}
+{% if ctx and ctx.rol != "dueno" %}
+<nav class="menu" id="modulos" aria-label="Módulos">
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v11h-7v-7h-4v7H3Z"/></svg><a href="{% url 'libro:inicio' empresa.rfc ctx.periodo %}" class="{% block m_inicio %}{% endblock %}">Inicio</a></div>
+<div class="grupo">Operación diaria</div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M8 5H4v16h16V5h-4M9 3h6v4H9zM8 14l3 3 5-6"/></svg><a href="{% url 'libro:bandeja' empresa.rfc ctx.periodo %}" class="{% block m_ban %}{% endblock %}">Por validar</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6M9 12h4"/></svg><a href="{% url 'libro:facturas' empresa.rfc ctx.periodo %}" class="{% block m_fac %}{% endblock %}">Facturas</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v11H3zM3 11h18"/></svg><a href="{% url 'libro:originales' empresa.rfc ctx.periodo %}" class="{% block m_orig %}{% endblock %}">Originales</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM9 4v16M12 9h5M12 13h4"/></svg><a href="{% url 'libro:polizas' empresa.rfc ctx.periodo %}" class="{% block m_pol %}{% endblock %}">Pólizas</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M2 9l10-6 10 6zM5 12v6m7-6v6m7-6v6M3 21h18"/></svg><a href="{% url 'libro:bancos' empresa.rfc ctx.periodo %}" class="{% block m_bancos %}{% endblock %}">Bancos</a></div>
+<div class="grupo">Cartera y terceros</div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 20a7 6 0 0 1 14 0M17 5a4 4 0 0 1 0 7m1 3q3 1 3 5"/></svg><a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=cliente" class="{% block m_cli %}{% endblock %}">Clientes</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M3 5h12v13H9m-4 0H3zM15 10h4l3 4v4h-2m-4 0h-2M9 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0m11 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg><a href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=proveedor" class="{% block m_prov %}{% endblock %}">Proveedores</a></div>
+<div class="grupo">Contabilidad</div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M4 15h16M10 10v10"/></svg><a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}" class="{% block m_ctas %}{% endblock %}">Cuentas</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M3 5q4-2 9 1 5-3 9-1v15q-5-2-9 0-5-2-9 0zM12 6v14"/></svg><a href="{% url 'libro:mayor' empresa.rfc ctx.periodo %}" class="{% block m_aux %}{% endblock %}">Auxiliares</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M12 3v18M7 21h10M3 7l18-2M6 7l-4 8h8zm12-1-4 8h8z"/></svg><a href="{% url 'libro:balanza' empresa.rfc ctx.periodo %}" class="{% block m_bal %}{% endblock %}">Balanza</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 5 9-5M12 12v9"/></svg><a href="{% url 'libro:activos' empresa.rfc ctx.periodo %}" class="{% block m_act %}{% endblock %}">Activos</a></div>
+<div class="grupo">Supervisión y cierre</div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M3 4h7v6H3zM14 4h7v10h-7zM3 14h7v6H3zM14 18h7v2h-7z"/></svg><a href="{% url 'libro:madre' empresa.rfc ctx.periodo %}" class="{% block m_mad %}{% endblock %}">Vista madre</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M4 4v16h17M9 15v-5m5 5V5m5 10V8"/></svg><a href="{% url 'libro:estados' empresa.rfc ctx.periodo %}" class="{% block m_est %}{% endblock %}">Estados</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v6h5M9 13h6m-6 4h4"/></svg><a href="{% url 'libro:reportes' empresa.rfc ctx.periodo %}" class="{% block m_rep %}{% endblock %}">Reportes</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><a href="{% url 'libro:cierre' empresa.rfc ctx.periodo %}" class="{% block m_cie %}{% endblock %}">Cierre</a></div>
+<div class="grupo">Fiscal</div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 7h8m-7 5h.1m6 0h.1M9 17h.1m6 0h.1"/></svg><a href="{% url 'libro:fiscal' empresa.rfc ctx.periodo %}" class="{% block m_fis %}{% endblock %}">Fiscal</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M3 11l18-8-7 18-3-7zM11 14 21 3"/></svg><a href="{% url 'libro:envios' empresa.rfc ctx.periodo %}" class="{% block m_env %}{% endblock %}">SAT</a></div>
+<div class="grupo">Herramientas</div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M11 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9zM19 2v5m-2-2h4"/></svg><a href="{% url 'libro:agentes' empresa.rfc ctx.periodo %}" class="{% block m_age %}{% endblock %}">Agentes</a></div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg><a href="{% url 'libro:paralelo' empresa.rfc ctx.periodo %}" class="{% block m_par %}{% endblock %}">Paralelo</a></div>
+{% if puede_nomina %}<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M3 6h18v13H3zM3 10h18m-6 5h3"/></svg><a href="{% url 'libro:nomina' empresa.rfc ctx.periodo %}" class="{% block m_nom %}{% endblock %}">Nómina</a></div>{% endif %}
+{% if lleva_sucursales %}<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M8 3h8v6H8zM12 9v4m-7 3v-3h14v3M2 16h6v5H2zm14 0h6v5h-6z"/></svg><a href="{% url 'libro:sucursales' empresa.rfc ctx.periodo %}" class="{% block m_suc %}{% endblock %}">Sucursales</a></div>{% endif %}
+{% if puede_bitacora %}<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M4 6v5h5M5 10a8 8 0 1 1 2 8M12 8v5l3 2"/></svg><a href="{% url 'libro:bitacora' empresa.rfc ctx.periodo %}" class="{% block m_bit %}{% endblock %}">Bitácora</a></div>{% endif %}
+<div class="grupo">Búsqueda</div>
+<div class="destino"><svg aria-hidden="true" class="icono" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/></svg><a href="{% url 'libro:buscar' empresa.rfc ctx.periodo %}" class="{% block m_buscar %}{% endblock %}">Buscar</a></div>
 </nav>
-{% elif user.is_authenticated %}
-<div class="bar"><span><b>DESPACHO</b> · PORTAFOLIO · {% now "d/m/Y" %}</span><span>{{ user.username|upper }}{% if user.perfil.es_socio %} · SOCIO{% endif %} · <a href="#" onclick="document.getElementById('salir').submit();return false">Salir</a></span></div>
 {% endif %}
 {% if user.is_authenticated %}<form id="salir" method="post" action="{% url 'salir' %}" style="display:none">{% csrf_token %}</form>{% endif %}
-<main>{% if messages %}<ul class="msgs">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
+<main id="contenido" tabindex="-1">{% if messages %}<ul class="msgs" role="status">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
 {% if midiendo_recorrido %}<div class="box warn" id="midiendo_recorrido"><b>Midiendo el recorrido</b> desde las {{ midiendo_recorrido.inicio_en|date:"H:i:s" }} · {{ midiendo_recorrido.clics }} clic{{ midiendo_recorrido.clics|pluralize }}. Cada pantalla que abras cuenta hasta llegar al XML o al renglón bancario. <form method="post" action="{% url 'libro:recorrido_abandonar' empresa.rfc ctx.periodo %}" style="display:inline">{% csrf_token %}<button class="lnk">Abandonar la medición</button></form></div>{% endif %}
-{% block contenido %}{% endblock %}</main>{% if ctx and ctx.rol != "dueno" %}<script src="{% static 'libro/consulta.js' %}"></script>{% endif %}{% block scripts %}{% endblock %}</body></html>
+{% block contenido %}{% endblock %}</main>{% if ctx and ctx.rol != "dueno" %}<script src="{% static 'despacho/marco.js' %}"></script><script src="{% static 'libro/consulta.js' %}"></script>{% endif %}{% block scripts %}{% endblock %}</body></html>

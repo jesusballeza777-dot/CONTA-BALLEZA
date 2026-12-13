@@ -2,16 +2,17 @@
 <div class="kick">Portal del dueño · {{ empresa.razon_social }} · {{ empresa.rfc }}</div>
 <h1>Tus paquetes mensuales</h1>
 <p class="small">Aquí están los paquetes que tu despacho publicó para ti. Cada documento sale de la versión que el contador aprobó; la huella te permite comprobar que es el mismo.{% if not es_dueno %} <b>Vista previa del despacho:</b> así lo ve el dueño.{% endif %}</p>
-{% for p in paquetes %}<section class="box paquete_publicado" id="paquete_{{ p.id }}"{% if not p.vigente %} style="opacity:.75"{% endif %}>
+{% for p in paquetes %}<section class="box paquete_publicado" id="paquete_{{ p.id }}"{% if not p.vigente %} data-sustituido{% endif %}>
 <h2 style="margin-top:0">{{ p.periodo_nombre|capfirst }} · versión {{ p.version }} {% if p.vigente %}<span class="st ok">Vigente</span>{% else %}<span class="st blq">Sustituido por una versión posterior</span>{% endif %}</h2>
 <p class="small">Para: <b>{{ p.audiencia }}</b> · aprobó {{ p.aprobado_por }} el {{ p.aprobado_en|date:"d/m/Y" }} · publicado el {{ p.publicado_en|date:"d/m/Y" }} · cifras al {{ p.contenido.al|slice:"8:10" }}/{{ p.contenido.al|slice:"5:7" }}/{{ p.contenido.al|slice:":4" }}</p>
 <div class="tiles">{% for etiqueta, valor in p.kpis %}<div><b>{{ valor|dinero }}</b><span>{{ etiqueta }}</span></div>{% endfor %}</div>
 <h3>Nota ejecutiva</h3><p class="nota_dueno">{{ p.nota_ejecutiva|linebreaksbr }}</p>
-<table class="t_documentos"><thead><tr><th>Documento</th><th>Versión</th><th>Aprobó</th><th>Descargar</th></tr></thead>
-{% for d in p.documentos %}<tr><td>{{ d.titulo }}</td><td>v{{ p.version }}</td><td>{{ p.aprobado_por }}</td><td>{% for f in d.formatos %}<a class="btn" href="{% url 'libro:dueno_archivo' empresa.rfc ctx.periodo p.id d.clave f %}">{% if f == "pdf" %}PDF{% else %}Excel{% endif %}</a> {% endfor %}</td></tr>{% endfor %}</table>
+<h3>Documentos publicados</h3>
+<div class="tabla-scroll"><table class="t_documentos"><thead><tr><th scope="col">Documento</th><th scope="col">Versión</th><th scope="col">Aprobó</th><th scope="col">Descargar</th></tr></thead>
+{% for d in p.documentos %}<tr><td>{{ d.titulo }}</td><td>v{{ p.version }}</td><td>{{ p.aprobado_por }}</td><td>{% for f in d.formatos %}<a class="btn" href="{% url 'libro:dueno_archivo' empresa.rfc ctx.periodo p.id d.clave f %}">{% if f == "pdf" %}PDF{% else %}Excel{% endif %}</a> {% endfor %}</td></tr>{% endfor %}</table></div>
 <h3>Pendientes de su parte</h3>
 {% if p.contenido.pendientes_del_cliente %}<ul class="pendientes_dueno">{% for x in p.contenido.pendientes_del_cliente %}<li>{{ x }}</li>{% endfor %}</ul>{% else %}<p class="pendientes_dueno">Sin pendientes de su parte.</p>{% endif %}
-{% for en in p.entregas_portal %}<p class="acuse_portal">{% if en.recibida_en %}<span class="st ok">✓ Recibido</span> {{ en.acuse }} · {{ en.recibida_en|date:"d/m/Y H:i" }}{% elif puede_acusar %}<form method="post" action="{% url 'libro:dueno_acuse' empresa.rfc ctx.periodo %}" class="inline">{% csrf_token %}<input type="hidden" name="entrega" value="{{ en.id }}"><button class="p">Acuso de recibido</button> <span class="small">Publicado para {{ en.destinatario }} el {{ en.publicada_en|date:"d/m/Y" }}.</span></form>{% else %}<span class="st rev">Publicado, sin acuse</span> para {{ en.destinatario }}{% endif %}</p>{% endfor %}
+{% for en in p.entregas_portal %}<div class="acuse_portal">{% if en.recibida_en %}<span class="st ok">✓ Recibido</span> {{ en.acuse }} · {{ en.recibida_en|date:"d/m/Y H:i" }}{% elif puede_acusar %}<form method="post" action="{% url 'libro:dueno_acuse' empresa.rfc ctx.periodo %}" class="inline">{% csrf_token %}<input type="hidden" name="entrega" value="{{ en.id }}"><button class="p">Acuso de recibido</button> <span class="small">Publicado para {{ en.destinatario }} el {{ en.publicada_en|date:"d/m/Y" }}.</span></form>{% else %}<span class="st rev">Publicado, sin acuse</span> para {{ en.destinatario }}{% endif %}</div>{% endfor %}
 <p class="small">Huella del paquete: <span class="mono">{{ p.hash }}</span></p></section>
 {% empty %}<div class="box" id="sin_paquetes">Tu despacho todavía no ha publicado ningún paquete para ti.</div>{% endfor %}
 {% endblock %}

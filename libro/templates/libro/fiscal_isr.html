@@ -15,8 +15,8 @@
 {% if c.decision_capx %}<div id="decision_capx"><b>Decisión documentada:</b> {% if c.decision_capx == "aplica" %}aplica el factor del Capítulo X{% elif c.decision_capx == "excepcion" %}no aplica, excepción del art. 78-E{% else %}no aplica, los ingresos acumulables no rebasan el umbral{% endif %}.</div>{% endif %}</div>
 
 <h2 id="calculos">Cálculo{% if c.calculos|length > 1 %} con y sin factor{% endif %}</h2>
-{% if c.calculos %}<table id="t_calculos"><thead><tr><th>Escenario</th><th class="r">Coeficiente</th><th class="r">Base</th><th class="r">ISR causado</th><th class="r">A pagar</th></tr></thead>
-{% for x in c.calculos %}<tr id="calculo_{{ forloop.counter }}"><td>{{ x.etiqueta }}</td><td class="r mono">{{ x.coeficiente|default:"" }}</td><td class="r mono">{{ x.base|dinero }}</td><td class="r mono">{% if x.causado is None %}—{% else %}{{ x.causado|dinero }}{% endif %}</td><td class="r mono"><b>{% if x.a_pagar is None %}—{% else %}{{ x.a_pagar|dinero }}{% endif %}</b></td></tr>{% endfor %}</table>
+{% if c.calculos %}<div class="tabla-scroll"><table id="t_calculos"><thead><tr><th scope="col">Escenario</th><th scope="col" class="r">Coeficiente</th><th scope="col" class="r">Base</th><th scope="col" class="r">ISR causado</th><th scope="col" class="r">A pagar</th></tr></thead>
+{% for x in c.calculos %}<tr id="calculo_{{ forloop.counter }}"><td>{{ x.etiqueta }}</td><td class="r mono">{{ x.coeficiente|default:"" }}</td><td class="r mono">{{ x.base|dinero }}</td><td class="r mono">{% if x.causado is None %}—{% else %}{{ x.causado|dinero }}{% endif %}</td><td class="r mono"><b>{% if x.a_pagar is None %}—{% else %}{{ x.a_pagar|dinero }}{% endif %}</b></td></tr>{% endfor %}</table></div>
 {% else %}<p class="small" id="sin_calculo">Sin cálculo: falta un parámetro firmado o el régimen no tiene regla en el sistema. Ver la lista de faltantes.</p>{% endif %}
 {% include "libro/_fiscal_pie.html" %}
 {% endblock %}

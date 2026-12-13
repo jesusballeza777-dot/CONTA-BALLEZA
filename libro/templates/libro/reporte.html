@@ -10,7 +10,7 @@
 {% include "libro/_reporte_tabla.html" with con_enlaces=1 %}
 {% if r.notas %}<ul class="small" id="notas_reporte">{% for n in r.notas %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
 {% if historial %}<h2>Versiones de la plantilla</h2>
-<table id="t_versiones"><thead><tr><th>Versión</th><th>Estado</th><th>Diseñó</th><th>Publicó</th><th>Motivo</th><th>Contraste al publicar</th><th>Huella</th></tr></thead>
+<div class="tabla-scroll"><table id="t_versiones"><thead><tr><th scope="col">Versión</th><th scope="col">Estado</th><th scope="col">Diseñó</th><th scope="col">Publicó</th><th scope="col">Motivo</th><th scope="col">Contraste al publicar</th><th scope="col">Huella</th></tr></thead>
 {% for h in historial %}<tr><td><a href="{% url 'libro:reporte_plantilla' empresa.rfc ctx.periodo h.clave %}?v={{ h.version }}">v{{ h.version }}</a></td><td>{{ h.nombre_estado }}</td><td>{{ h.creada_por }}</td><td>{{ h.publicada_por|default:"—" }}{% if h.publicada_en %} · {{ h.publicada_en|date:"d/m/Y" }}{% endif %}</td><td>{{ h.motivo|default:"—" }}</td>
-<td class="small">{% for c in h.contraste.renglones %}{% if c.cuadra %}✓{% else %}✗{% endif %} {{ c.texto }} ({{ c.reporte|dinero }}){% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}{% if h.contraste.periodo %}<br>en {{ h.contraste.periodo }}{% endif %}</td><td class="mono small">{{ h.hash|slice:":16" }}…</td></tr>{% endfor %}</table>{% endif %}
+<td class="small">{% for c in h.contraste.renglones %}{% if c.cuadra %}✓{% else %}✗{% endif %} {{ c.texto }} ({{ c.reporte|dinero }}){% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}{% if h.contraste.periodo %}<br>en {{ h.contraste.periodo }}{% endif %}</td><td class="mono small">{{ h.hash|slice:":16" }}…</td></tr>{% endfor %}</table></div>{% endif %}
 {% endblock %}

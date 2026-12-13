@@ -1,0 +1,32 @@
+﻿folio,tipo,fecha_economica,concepto,debe,haber,validado_rol
+D-01,diario,2026-12-01,A-102 PPD,5800.00,5800.00,auxiliar
+D-02,diario,2026-12-02,A-103 PPD,3480.00,3480.00,auxiliar
+D-03,diario,2026-12-03,NC-02 descuento sobre A-103,580.00,580.00,auxiliar
+D-04,diario,2026-12-05,A-104 PUE,2320.00,2320.00,auxiliar
+D-05,diario,2026-12-01,F-8840 PPD,4640.00,4640.00,auxiliar
+D-06,diario,2026-12-06,R-310 PPD,3480.00,3480.00,auxiliar
+D-07,diario,2026-12-07,R-322 PPD,5800.00,5800.00,auxiliar
+D-08,diario,2026-12-11,FL-77 PUE,1160.00,1160.00,auxiliar
+D-09,diario,2026-12-20,F-8851 PPD,2320.00,2320.00,auxiliar
+D-10,diario,2026-12-02,Caja chica (M-0101): RETIRO FONDO FIJO DE CAJA,3000.00,3000.00,auxiliar
+I-01,ingreso,2026-12-03,Préstamo (N-0101): DEPOSITO SOCIO CONTRATO P-01,50000.00,50000.00,auxiliar
+I-02,ingreso,2026-12-04,"Cobro M-0102 aplicado a A-102, A-103",9900.00,9900.00,auxiliar
+I-03,ingreso,2026-12-05,Cobro N-0103 aplicado a A-104,2640.00,2640.00,auxiliar
+I-04,ingreso,2026-12-09,AN-01 anticipo de Talleres Escobedo,11600.00,11600.00,auxiliar
+I-05,ingreso,2026-12-10,Cobro M-0105 aplicado a A-101,6827.59,6827.59,auxiliar
+E-01,egreso,2026-12-11,Pago N-0202 aplicado a FL-77,1320.00,1320.00,auxiliar
+E-02,egreso,2026-12-12,"Pago M-0203 aplicado a R-310, R-322",9103.45,9103.45,auxiliar
+E-03,egreso,2026-12-15,Traspaso TR-01: BBVA ···4471 → 102-01-002,5000.00,5000.00,auxiliar
+E-04,egreso,2026-12-17,Entero de impuestos (M-0205): PAGO REFERENCIADO SAT,3100.00,3100.00,auxiliar
+D-11,diario,2026-12-18,A-105 Talleres Escobedo (PPD),23200.00,23200.00,auxiliar
+D-12,diario,2026-12-18,EG-01 aplicación del anticipo AN-01 a A-105 Talleres Escobedo,11600.00,11600.00,auxiliar
+D-13,diario,2026-12-05,Tarjeta de crédito (T-01): GASOLINERA G-5521,1160.00,1160.00,auxiliar
+D-14,diario,2026-12-12,Tarjeta de crédito (T-02): SOFTWARE SW-901,580.00,580.00,auxiliar
+D-15,diario,2026-12-19,Tarjeta de crédito (T-03): RESTAURANTE,450.00,450.00,auxiliar
+E-05,egreso,2026-12-26,Traspaso TDC-DIC: BBVA ···4471 → 205-06-001,2190.00,2190.00,auxiliar
+D-16,diario,2026-12-20,Vales de caja chica CAJA-01 (consumo DC-0001),698.00,698.00,contador
+D-17,diario,2026-12-22,Caja chica (M-0206): RETIRO REPOSICION CAJA · reposición de 2 vale(s),698.00,698.00,auxiliar
+I-06,ingreso,2026-12-29,Por identificar (N-0106): DEPOSITO EN EFECTIVO SIN REFERENCIA,1500.00,1500.00,auxiliar
+E-06,egreso,2026-12-30,Pago CH-0012 aplicado a F-8840,4640.00,4640.00,auxiliar
+E-07,egreso,2026-12-31,Comisión bancaria (M-0209): COMISION MAS IVA,290.00,290.00,auxiliar
+D-18,diario,2026-12-28,F-9001 Suministros Técnicos Mitras (PPD),2320.00,2320.00,auxiliar

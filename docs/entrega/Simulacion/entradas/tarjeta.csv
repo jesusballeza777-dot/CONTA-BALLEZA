@@ -1,0 +1,9 @@
+saldo_ini,0.00
+saldo_fin,0.00
+fecha_ini,2026-12-01
+fecha_fin,2026-12-31
+mov_id,fecha_op,descripcion,cargo,abono,saldo_corrido
+T-01,2026-12-05,GASOLINERA G-5521,1160.00,0.00,1160.00
+T-02,2026-12-12,SOFTWARE SW-901,580.00,0.00,1740.00
+T-03,2026-12-19,RESTAURANTE,450.00,0.00,2190.00
+T-04,2026-12-26,SU PAGO GRACIAS,0.00,2190.00,0.00

@@ -1,0 +1,94 @@
+﻿Póliza,Renglón,Cuenta,Nombre,Debe,Haber,Moneda,Documento
+D-01,1,105-01-002,Clientes · Envases Plásticos Apodaca,5800.00,0.00,MXN,A-102
+D-01,2,401-01-000,Ventas 16 %,0.00,5000.00,MXN,
+D-01,3,209-01-000,IVA trasladado no cobrado,0.00,800.00,MXN,
+D-02,1,105-01-002,Clientes · Envases Plásticos Apodaca,3480.00,0.00,MXN,A-103
+D-02,2,401-01-000,Ventas 16 %,0.00,3000.00,MXN,
+D-02,3,209-01-000,IVA trasladado no cobrado,0.00,480.00,MXN,
+D-03,1,402-01-000,Devoluciones y descuentos,500.00,0.00,MXN,
+D-03,2,209-01-000,IVA trasladado no cobrado,80.00,0.00,MXN,
+D-03,3,105-01-002,Clientes · Envases Plásticos Apodaca,0.00,580.00,MXN,A-103
+D-04,1,105-01-003,Clientes · Talleres Escobedo,2320.00,0.00,MXN,A-104
+D-04,2,401-01-000,Ventas 16 %,0.00,2000.00,MXN,
+D-04,3,209-01-000,IVA trasladado no cobrado,0.00,320.00,MXN,
+D-05,1,601-03-000,Mantenimiento,4000.00,0.00,MXN,
+D-05,2,119-01-000,IVA pendiente de pago,640.00,0.00,MXN,
+D-05,3,201-01-001,Proveedores · Suministros Técnicos Mitras,0.00,4640.00,MXN,F-8840
+D-06,1,601-04-000,Refacciones,3000.00,0.00,MXN,
+D-06,2,119-01-000,IVA pendiente de pago,480.00,0.00,MXN,
+D-06,3,201-01-002,Proveedores · Refacciones Ind. Guadalupe,0.00,3480.00,MXN,R-310
+D-07,1,601-04-000,Refacciones,5000.00,0.00,MXN,
+D-07,2,119-01-000,IVA pendiente de pago,800.00,0.00,MXN,
+D-07,3,201-01-002,Proveedores · Refacciones Ind. Guadalupe,0.00,5800.00,MXN,R-322
+D-08,1,601-05-000,Materiales,1000.00,0.00,MXN,
+D-08,2,119-01-000,IVA pendiente de pago,160.00,0.00,MXN,
+D-08,3,201-01-003,Proveedores · Ferretería Lincoln,0.00,1160.00,MXN,FL-77
+D-09,1,601-03-000,Mantenimiento,2000.00,0.00,MXN,
+D-09,2,119-01-000,IVA pendiente de pago,320.00,0.00,MXN,
+D-09,3,201-01-001,Proveedores · Suministros Técnicos Mitras,0.00,2320.00,MXN,F-8851
+D-10,1,101-01-000,Caja chica,3000.00,0.00,MXN,
+D-10,2,102-01-001,Banco MXN 1,0.00,3000.00,MXN,M-0101
+I-01,1,102-01-002,Banco MXN 2,50000.00,0.00,MXN,N-0101
+I-01,2,205-02-001,Préstamo de socio · Socio Francisco B.,0.00,50000.00,MXN,
+I-02,1,102-01-001,Banco MXN 1,8700.00,0.00,MXN,M-0102
+I-02,2,209-01-000,IVA trasladado no cobrado,1200.00,0.00,MXN,
+I-02,3,105-01-002,Clientes · Envases Plásticos Apodaca,0.00,5800.00,MXN,A-102
+I-02,4,105-01-002,Clientes · Envases Plásticos Apodaca,0.00,2900.00,MXN,A-103
+I-02,5,208-01-000,IVA trasladado cobrado,0.00,1200.00,MXN,
+I-03,1,102-01-002,Banco MXN 2,2320.00,0.00,MXN,N-0103
+I-03,2,209-01-000,IVA trasladado no cobrado,320.00,0.00,MXN,
+I-03,3,105-01-003,Clientes · Talleres Escobedo,0.00,2320.00,MXN,A-104
+I-03,4,208-01-000,IVA trasladado cobrado,0.00,320.00,MXN,
+I-04,1,102-01-001,Banco MXN 1,11600.00,0.00,MXN,M-0104
+I-04,2,206-01-001,Anticipo de clientes · Talleres Escobedo,0.00,10000.00,MXN,AN-01
+I-04,3,208-01-000,IVA trasladado cobrado,0.00,1600.00,MXN,
+I-05,1,102-01-001,Banco MXN 1,6000.00,0.00,MXN,M-0105
+I-05,2,209-01-000,IVA trasladado no cobrado,827.59,0.00,MXN,
+I-05,3,105-01-001,Clientes · Grupo Acerero del Norte,0.00,6000.00,MXN,A-101
+I-05,4,208-01-000,IVA trasladado cobrado,0.00,827.59,MXN,
+E-01,1,201-01-003,Proveedores · Ferretería Lincoln,1160.00,0.00,MXN,FL-77
+E-01,2,118-01-000,IVA acreditable pagado,160.00,0.00,MXN,
+E-01,3,102-01-002,Banco MXN 2,0.00,1160.00,MXN,N-0202
+E-01,4,119-01-000,IVA pendiente de pago,0.00,160.00,MXN,
+E-02,1,201-01-002,Proveedores · Refacciones Ind. Guadalupe,3480.00,0.00,MXN,R-310
+E-02,2,201-01-002,Proveedores · Refacciones Ind. Guadalupe,4520.00,0.00,MXN,R-322
+E-02,3,118-01-000,IVA acreditable pagado,1103.45,0.00,MXN,
+E-02,4,102-01-001,Banco MXN 1,0.00,8000.00,MXN,M-0203
+E-02,5,119-01-000,IVA pendiente de pago,0.00,1103.45,MXN,
+E-03,1,102-01-002,Banco MXN 2,5000.00,0.00,MXN,TR-01
+E-03,2,102-01-001,Banco MXN 1,0.00,5000.00,MXN,M-0204
+E-04,1,216-04-000,ISR retenido por pagar,1500.00,0.00,MXN,
+E-04,2,216-10-000,IVA retenido por pagar,1600.00,0.00,MXN,
+E-04,3,102-01-001,Banco MXN 1,0.00,3100.00,MXN,M-0205
+D-11,1,105-01-003,Clientes · Talleres Escobedo,23200.00,0.00,MXN,A-105
+D-11,2,401-01-000,Ventas 16 %,0.00,20000.00,MXN,
+D-11,3,209-01-000,IVA trasladado no cobrado,0.00,3200.00,MXN,
+D-12,1,206-01-001,Anticipo de clientes · Talleres Escobedo,10000.00,0.00,MXN,AN-01
+D-12,2,209-01-000,IVA trasladado no cobrado,1600.00,0.00,MXN,
+D-12,3,105-01-003,Clientes · Talleres Escobedo,0.00,11600.00,MXN,A-105
+D-13,1,601-06-000,Combustibles,1000.00,0.00,MXN,
+D-13,2,118-01-000,IVA acreditable pagado,160.00,0.00,MXN,
+D-13,3,205-06-001,Tarjeta de crédito ···9015,0.00,1160.00,MXN,T-01
+D-14,1,601-08-000,Software y licencias,500.00,0.00,MXN,
+D-14,2,118-01-000,IVA acreditable pagado,80.00,0.00,MXN,
+D-14,3,205-06-001,Tarjeta de crédito ···9015,0.00,580.00,MXN,T-02
+D-15,1,601-99-000,No deducibles,450.00,0.00,MXN,
+D-15,2,205-06-001,Tarjeta de crédito ···9015,0.00,450.00,MXN,T-03
+E-05,1,205-06-001,Tarjeta de crédito ···9015,2190.00,0.00,MXN,TDC-DIC
+E-05,2,102-01-001,Banco MXN 1,0.00,2190.00,MXN,M-0207
+D-16,1,601-07-000,Papelería,300.00,0.00,MXN,
+D-16,2,118-01-000,IVA acreditable pagado,48.00,0.00,MXN,
+D-16,3,601-99-000,No deducibles,350.00,0.00,MXN,
+D-16,4,101-01-000,Caja chica,0.00,698.00,MXN,DC-0001
+D-17,1,101-01-000,Caja chica,698.00,0.00,MXN,
+D-17,2,102-01-001,Banco MXN 1,0.00,698.00,MXN,M-0206
+I-06,1,102-01-002,Banco MXN 2,1500.00,0.00,MXN,N-0106
+I-06,2,205-99-000,Depósitos por identificar,0.00,1500.00,MXN,
+E-06,1,201-01-001,Proveedores · Suministros Técnicos Mitras,4640.00,0.00,MXN,F-8840
+E-06,2,102-01-001,Banco MXN 1,0.00,4640.00,MXN,CH-0012
+E-07,1,601-20-000,Comisiones bancarias,250.00,0.00,MXN,
+E-07,2,118-01-000,IVA acreditable pagado,40.00,0.00,MXN,
+E-07,3,102-01-001,Banco MXN 1,0.00,290.00,MXN,M-0209
+D-18,1,601-03-000,Mantenimiento,2000.00,0.00,MXN,
+D-18,2,119-01-000,IVA pendiente de pago,320.00,0.00,MXN,
+D-18,3,201-01-001,Proveedores · Suministros Técnicos Mitras,0.00,2320.00,MXN,F-9001

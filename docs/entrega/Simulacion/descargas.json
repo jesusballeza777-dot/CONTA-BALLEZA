@@ -1,0 +1,42 @@
+[
+  {
+    "archivo": "ventas.xlsx",
+    "nombre_en_aplicacion": "MIC180522AB3_2026-12_ventas_cobros.xlsx",
+    "sha256": "eb590a5f8a47e7de5973786c91e139cc8922a9c99e72d1a789ccec5c233a3a78"
+  },
+  {
+    "archivo": "ventas.pdf",
+    "nombre_en_aplicacion": "MIC180522AB3_2026-12_ventas_cobros.pdf",
+    "sha256": "008b3daa50b9a272d945ec3785890d0c22f3d42f89aef775b22282b92bf8bea6"
+  },
+  {
+    "archivo": "estados-v1.pdf",
+    "nombre_en_aplicacion": "MIC180522AB3_2026-12_paquete_v1_estados.pdf",
+    "sha256": "52a7c0031379cf10ba435bbd1dcb5f5ad731576ddcd136bfbea64cefe53029bd"
+  },
+  {
+    "archivo": "estados-v1.xlsx",
+    "nombre_en_aplicacion": "MIC180522AB3_2026-12_paquete_v1_ventas_compras.xlsx",
+    "sha256": "c8de0865a9151c88a71cb238860d6eb0951ea38583dd20d96a38053ba3f4b265"
+  },
+  {
+    "archivo": "estados-v2.pdf",
+    "nombre_en_aplicacion": "MIC180522AB3_2026-12_paquete_v2_estados.pdf",
+    "sha256": "21b68198fc975be7123b18dfbc1567d7f81a7d646843452c43f6e1b24ba290b2"
+  },
+  {
+    "archivo": "estados-v2.xlsx",
+    "nombre_en_aplicacion": "MIC180522AB3_2026-12_paquete_v2_ventas_compras.xlsx",
+    "sha256": "3814915092a49318e23bac8b9ee69a6be9b809ae0c6f36833d942b692fd58b24"
+  },
+  {
+    "archivo": "MIC180522AB3202612CT.xml",
+    "nombre_en_aplicacion": "MIC180522AB3202612CT.xml",
+    "sha256": "63c0f8499cf6c3ad00f1e7299321aa631cce6811978bb42a3908b0f66f097616"
+  },
+  {
+    "archivo": "MIC180522AB3202612BN.xml",
+    "nombre_en_aplicacion": "MIC180522AB3202612BN.xml",
+    "sha256": "c96fd4f7e5f25aedbd83b558e4c44c29d021bd48188d405928e250ba406b48b5"
+  }
+]

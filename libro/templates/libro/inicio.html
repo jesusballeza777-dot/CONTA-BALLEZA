@@ -8,8 +8,39 @@
 <div title="{{ perfil_motivo }}"><b>{% if perfil_motivo %}Preliminar{% else %}Confirmado{% endif %}</b><span>Perfil fiscal{% if perfil.confirmado_por %} · revisó {{ perfil.confirmado_por }}{% endif %}{% if not perfil_motivo %} · régimen del ejercicio firmado por el fiscalista{% endif %}</span></div>
 <div><b>{{ empresa.moneda_registro }}</b><span>Moneda de registro</span></div>
 </div>
+<section class="accesos">
+{% if ctx.rol == "contador" %}
+<h2>Supervisión del periodo</h2>
+<a class="btn p" href="{% url 'libro:madre' empresa.rfc ctx.periodo %}">Vista madre</a>
+<a class="btn" href="{% url 'libro:hallazgos' empresa.rfc ctx.periodo %}">Hallazgos</a>
+<a class="btn" href="{% url 'libro:balanza' empresa.rfc ctx.periodo %}">Balanza</a>
+<a class="btn" href="{% url 'libro:estados' empresa.rfc ctx.periodo %}">Estados</a>
+<a class="btn" href="{% url 'libro:cierre' empresa.rfc ctx.periodo %}">Cierre</a>
+{% elif ctx.rol == "auxiliar" %}
+<h2>Operación diaria</h2>
+<a class="btn p" href="{% url 'libro:bandeja' empresa.rfc ctx.periodo %}">Por validar</a>
+<a class="btn" href="{% url 'libro:facturas' empresa.rfc ctx.periodo %}">Facturas</a>
+<a class="btn" href="{% url 'libro:bancos' empresa.rfc ctx.periodo %}">Bancos</a>
+<a class="btn" href="{% url 'libro:polizas' empresa.rfc ctx.periodo %}">Pólizas</a>
+<a class="btn" href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=cliente">Clientes</a>
+<a class="btn" href="{% url 'libro:terceros' empresa.rfc ctx.periodo %}?rol=proveedor">Proveedores</a>
+{% elif ctx.rol == "fiscalista" %}
+<h2>Revisión fiscal</h2>
+<a class="btn p" href="{% url 'libro:fiscal' empresa.rfc ctx.periodo %}">Fiscal</a>
+<a class="btn" href="{% url 'libro:envios' empresa.rfc ctx.periodo %}">SAT</a>
+<a class="btn" href="{% url 'libro:reportes' empresa.rfc ctx.periodo %}">Reportes</a>
+{% elif ctx.rol == "socio" %}
+<h2>Seguimiento del despacho</h2>
+<a class="btn p" href="{% url 'portafolio' %}">Empresas</a>
+<a class="btn" href="{% url 'libro:cierre' empresa.rfc ctx.periodo %}">Cierre</a>
+<a class="btn" href="{% url 'libro:reportes' empresa.rfc ctx.periodo %}">Reportes</a>
+<a class="btn" href="{% url 'libro:paralelo' empresa.rfc ctx.periodo %}">Paralelo</a>
+{% endif %}
+</section>
+<details class="panel permisos"><summary>Permisos de {{ ctx.rol }}</summary>
 <h2>Lo que tu función permite aquí</h2>
 <p>{% for p in permisos %}<span class="st ok">{{ p }}</span> {% endfor %}</p>
+</details>
 <h2>Sucursales</h2><p class="small">{% if lleva_sucursales %}Esta empresa lleva la sucursal como dimensión de la línea.{% else %}Esta empresa no lleva sucursales: no aparece la columna.{% endif %} <a href="{% url 'libro:sucursales' empresa.rfc ctx.periodo %}">Sucursales, reparto y «Por asignar»</a></p>
-<table><thead><tr><th>Código</th><th>Nombre</th><th>Vigente desde</th></tr></thead>{% for s in sucursales %}<tr><td class="mono">{{ s.codigo }}</td><td>{{ s.nombre }}</td><td>{{ s.vigente_desde|date:"d/m/Y" }}</td></tr>{% endfor %}</table>
-<p class="small">Fases F00 a F02: base, permisos, originales, bitácora, catálogo, terceros, diario, auxiliares, balanza, la primera factura (XML → propuesta → validar) y la cobertura diaria de CFDI (ZIP y metadatos). Bancos, reportes y cierre llegan en las fases siguientes.</p>{% endblock %}
+<div class="tabla-scroll"><table><thead><tr><th scope="col">Código</th><th scope="col">Nombre</th><th scope="col">Vigente desde</th></tr></thead>{% for s in sucursales %}<tr><td class="mono">{{ s.codigo }}</td><td>{{ s.nombre }}</td><td>{{ s.vigente_desde|date:"d/m/Y" }}</td></tr>{% endfor %}</table></div>
+<p class="small">Nota histórica · Fases F00 a F02: base, permisos, originales, bitácora, catálogo, terceros, diario, auxiliares, balanza, la primera factura (XML → propuesta → validar) y la cobertura diaria de CFDI (ZIP y metadatos). Bancos, reportes y cierre llegan en las fases siguientes.</p>{% endblock %}
