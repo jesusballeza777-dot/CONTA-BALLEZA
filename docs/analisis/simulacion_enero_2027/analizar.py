@@ -155,8 +155,8 @@ MEJORAS = [
          pct=0.75, adicional=0, riesgo=2, frecuencia=5, esfuerzo=3,
          nota="Base: validaciones de cobros y pagos de documentos PUE (89 de 120). La ficha combinada se lee un poco más (≈25 % del tiempo)."),
     dict(id="MA-04", rama="Por validar", rol="auxiliar", titulo="Ficha ágil: sólo lo que cambia, teclado y «validar y abrir la siguiente»",
-         hoy="Es la mayor carga dentro del sistema: 389 validaciones al mes por RFC. El 97 % llega clasificado (N1–N3) o identificado por el "
-             "layout, pero la ficha se lee completa cada vez.",
+         hoy="Es la mayor carga dentro del sistema: 389 validaciones al mes por RFC. El 96 % llega lista (ventas, compras N1–N3 y cobros y pagos "
+             "del layout), pero la ficha se lee completa cada vez.",
          sistema="Para N1–N3 y aplicaciones de layout: ficha compacta que resalta sólo lo distinto de la última validada del mismo RFC y "
                  "regla (cuenta, IVA, importe contra layout), atajos de teclado y «validar y abrir la siguiente» (ya descrito en M05). Sigue "
                  "siendo una decisión por póliza, con usuario, hora y huella.",

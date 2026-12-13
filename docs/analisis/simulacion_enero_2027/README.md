@@ -14,6 +14,7 @@ Los datos son sintéticos. La simulación no toca el código de la aplicación y
 | `analizar.py` | Lee la bitácora y arma la matriz. Las cifras de la matriz son fórmulas; los supuestos se pueden editar |
 | `Matriz_mejoras_automatizacion.xlsx` | 23 mejoras con prioridad, ahorro por rol, tiempos, prellenado del layout, IA, ideas no recomendadas y hallazgos |
 | `resumen_analisis.json` | Las mismas cifras calculadas en Python |
+| `pdf_mejoras.py` | Arma `../Mejoras_automatizacion_IA.pdf`, el PDF sencillo con el contexto y las 23 mejoras (`python3 docs/analisis/simulacion_enero_2027/pdf_mejoras.py`) |
 | `salida/bitacora_acciones.csv` | 731 acciones: rol, semana, módulo, tarea, dentro o fuera del sistema, segundos y mensaje del sistema |
 | `salida/medidas.json` | Cifras, comprobaciones (16 de 16), hallazgos, conciliaciones, lista de cierre, faltantes fiscales, DIOT e IA |
 | `salida/insumos/` | Lo que llega de fuera: ZIP de CFDI y metadatos, estados bancarios, layouts de la tesorería, CxC y CxP del cliente, vales y reporte de almacén |

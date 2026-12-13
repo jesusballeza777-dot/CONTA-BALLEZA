@@ -527,6 +527,7 @@ Todo está bajo `docs/analisis/simulacion_enero_2027/`.
 |---|---|
 | `Matriz_mejoras_automatizacion.xlsx` | Matriz con fórmulas. Hojas: Mejoras, Ahorro por rol, Tiempo por rol, Tiempo por módulo, Prellenado layout, IA, No recomendadas, Hallazgos, Supuestos (editables), Periodicidad y Bitácora |
 | `resumen_analisis.json` | Las mismas cifras calculadas en Python (se comprobó que coinciden con el Excel recalculado) |
+| `../Mejoras_automatizacion_IA.pdf` | Versión corta en PDF: contexto y las 23 mejoras con su detalle (la arma `pdf_mejoras.py`) |
 | `salida/bitacora_acciones.csv` | Las 731 acciones del mes |
 | `salida/medidas.json` | Cifras, comprobaciones, hallazgos, faltantes fiscales, lista de cierre e IA |
 | `salida/insumos/` | Lo que llega del cliente y del SAT: ZIP de CFDI y metadatos por semana; estados BBVA tal como salen del banco y «limpios»; layouts de la tesorería v1 y v2; CxC y CxP del cliente; vales; reporte de almacén |
