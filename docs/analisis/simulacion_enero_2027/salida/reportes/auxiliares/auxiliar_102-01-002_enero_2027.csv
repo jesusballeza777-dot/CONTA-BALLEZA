@@ -1,0 +1,15 @@
+﻿# RFC: RCN1905153K7
+"# Razón social: Refacciones del Centro Norte, S.A. de C.V."
+# Periodo: 2027-01
+# Cuenta: 102-01-002 Banco MXN 2
+# Rango: 2027-01-01 a 2027-01-31
+# Moneda: importes en MXN
+# Filtros: cuenta=102-01-002
+# Generado: 2026-12-13 15:07 por aux_rcn
+fecha,poliza,concepto,cuenta,sucursal,documento,moneda,importe_original,debe,haber,saldo
+,,Saldo inicial,,,,,,,,0.00
+2027-01-11,E-72,Traspaso TR-ENE-01: Banorte ···5521 ← 102-01-001,102-01-002,,NB-0001,MXN,,200000.00,0.00,200000.00
+2027-01-25,I-50,Por identificar (NB-0002): DEPOSITO EN EFECTIVO SIN REFERENCIA,102-01-002,,NB-0002,MXN,,3000.00,0.00,203000.00
+2027-01-31,E-75,Comisión bancaria (NB-0003): COMISION SERVICIO BANCA ELECTRONICA,102-01-002,,NB-0003,MXN,,0.00,199.00,202801.00
+2027-01-31,E-78,Comisión bancaria (NB-0004): IVA COMISION SERVICIO BANCA ELECTRONICA,102-01-002,,NB-0004,MXN,,0.00,31.84,202769.16
+,,Movimientos y saldo final,,,,,,203000.00,230.84,202769.16

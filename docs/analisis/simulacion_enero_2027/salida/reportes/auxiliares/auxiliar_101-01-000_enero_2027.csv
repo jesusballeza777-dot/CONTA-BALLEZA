@@ -1,0 +1,14 @@
+﻿# RFC: RCN1905153K7
+"# Razón social: Refacciones del Centro Norte, S.A. de C.V."
+# Periodo: 2027-01
+# Cuenta: 101-01-000 Caja chica
+# Rango: 2027-01-01 a 2027-01-31
+# Moneda: importes en MXN
+# Filtros: cuenta=101-01-000
+# Generado: 2026-12-13 15:07 por aux_rcn
+fecha,poliza,concepto,cuenta,sucursal,documento,moneda,importe_original,debe,haber,saldo
+,,Saldo inicial,,,,,,,,0.00
+2027-01-04,D-259,Fondo fijo CAJA-01,101-01-000,,,MXN,,5000.00,0.00,5000.00
+2027-01-29,D-260,Vales de caja chica CAJA-01 (consumo DC-0001),101-01-000,,DC-0001,MXN,,0.00,3544.00,1456.00
+2027-01-29,D-261,Reposición del fondo CAJA-01,101-01-000,,,MXN,,3544.00,0.00,5000.00
+,,Movimientos y saldo final,,,,,,8544.00,3544.00,5000.00
