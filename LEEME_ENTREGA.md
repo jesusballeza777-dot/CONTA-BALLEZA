@@ -6,7 +6,8 @@ Esta edición conserva todo el software y las pruebas, los informes de mejoras y
 
 ## Revisión sin instalar
 
-- [Mejoras y soluciones](docs/entrega/CONTA-BALLEZA_Mejoras_y_soluciones.pdf) reúne ocho hallazgos pendientes de implementación y una hipótesis de navegación para evaluar. El índice lleva a cada ficha.
+- [Informe de mejoras M01–M08](docs/entrega/Informe_mejoras_M01-M08.md): las ocho fichas ya están implementadas en esta versión. Resume el problema, la solución, los archivos y la prueba de cada una, la evidencia por versión, cómo revertir y los límites. El experimento de navegación queda pendiente de una prueba con personas.
+- [Mejoras y soluciones](docs/entrega/CONTA-BALLEZA_Mejoras_y_soluciones.pdf) reúne los ocho hallazgos de la simulación y una hipótesis de navegación para evaluar. El índice lleva a cada ficha.
 - El [índice de pantallas](docs/ui-ux/capturas/index.html) resume el rediseño ya realizado. La [regresión](docs/ui-ux/qa-regresion.md) documenta las pruebas ejecutadas durante su desarrollo.
 - [Simulación interactiva](docs/entrega/Simulacion/index.html) e [informe del cierre](docs/entrega/Simulacion/Informe_simulacion.pdf) documentan el caso de diciembre de 2026. Extrae el ZIP completo antes de abrir los enlaces. Los archivos de entrada, reportes y datos de auditoría son sintéticos y carecen de validez fiscal.
 - La [guía](docs/entrega/Simulacion/Guia.md) describe el recorrido manual. Las [fuentes de laboratorio](docs/entrega/laboratorio/Fuentes_simulacion.md) documentan la automatización usada durante la prueba.

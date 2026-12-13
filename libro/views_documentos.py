@@ -25,11 +25,12 @@ from despacho.permisos import puede, requiere
 
 from . import agentes, cancelaciones, cartera, clasificacion, cobertura, confianza, consultas, ingesta, lotes, metadatos, preparacion, relaciones
 from . import terceros as svc_terceros
-from .bancos import NOMBRE_EVENTO
+from .bancos import EVENTOS_BANCO, NOMBRE_EVENTO
 from .cfdi import IMPUESTOS, MAX_XML, TIPOS
-from .contabilidad import NOMBRES_TIPO, Rechazo, contabilizar
+from .contabilidad import NOMBRES_TIPO, Rechazo, contabilizar, nombre_periodo
 from .models import (Aclaracion, CfdiMetadato, ClasificacionLinea, CorreccionClasificacion, Cuenta, DocumentoFiscal, DocumentoRelacion,
-                     IngestaRechazo, MovimientoBancario, Periodo, PoliticaAgrupacion, Poliza, Propuesta, ReglaClasificacion)
+                     IngestaRechazo, MovimientoBancario, Periodo, PoliticaAgrupacion, Poliza, Propuesta, Reapertura,
+                     ReglaClasificacion, ValeCaja)
 from .originales import MAX_BYTES
 from .views import _base
 from .views_nucleo import _lineas_para_pantalla, _totales
@@ -313,6 +314,59 @@ def _origen_bancario(prop):
     return dict(movs=movs, evidencia=prop.contenido.get("evidencia", "")) if movs or prop.evento_tipo in NOMBRE_EVENTO else None
 
 
+EVENTOS_DE_BANCO = frozenset(EVENTOS_BANCO) | {"IVA_CHEQUE", "RECTIFICA_APLICACION"}
+
+
+def _lista_folios(folios):
+    """«V-01», «V-01 y V-02», «V-01, V-02 y V-03»; con muchos, el conteo y los extremos."""
+    if len(folios) > 4:
+        return f"{len(folios)} vales ({folios[0]} a {folios[-1]})"
+    return folios[0] if len(folios) == 1 else ", ".join(folios[:-1]) + " y " + folios[-1]
+
+
+def _origen(prop, doc, banco):
+    """M07 · De dónde viene la propuesta, por su tipo de evento y la evidencia que la respalda. Que no haya XML no la hace bancaria:
+    el consumo de caja chica muestra su fondo y sus vales; lo que no se reconoce lleva un rótulo neutral. Sólo lee."""
+    if doc is not None:
+        return dict(clase="xml", titulo="Origen (XML)")
+    if prop.evento_tipo == "CONSUMO_CAJA":
+        vales = list(ValeCaja.objects.filter(consumo=prop.evento_origen).select_related("fondo").order_by("fecha", "id"))
+        if vales:
+            fondos = list(dict.fromkeys(v.fondo for v in vales))
+            folios = [v.folio for v in vales]
+            lista = _lista_folios(folios) if len(folios) > 4 else ("vale " if len(folios) == 1 else "vales ") + _lista_folios(folios)
+            return dict(clase="caja", titulo=f"Caja chica · Consumo de {lista}",
+                        fondos=fondos, vales=vales, total=sum((v.total for v in vales), Decimal("0")))
+    elif prop.evento_tipo in EVENTOS_DE_BANCO or (banco and banco["movs"]):
+        return dict(clase="banco", titulo="Origen (banco y layout)")
+    return dict(clase="neutral", titulo="Origen")
+
+
+def _restriccion(periodo):
+    """M03 · Lo que hoy impide publicar en el periodo de la ruta, con el código con que lo rechazará `contabilizar()` (C03/C04).
+    Sólo explica: la comprobación la hace el servidor al validar, con la función, el periodo y la huella."""
+    per = Periodo.objects.filter(anio_mes=periodo).first()
+    nombre = nombre_periodo(periodo).capitalize()
+    if per is None:
+        return dict(codigo="C04", texto="Sin periodo contable", detalle=f"{nombre} no es un periodo de la empresa: no recibe pólizas.")
+    if per.estado == "cerrado":
+        reabrir = periodo
+        r = dict(codigo="C03", texto="Periodo cerrado", detalle=f"{nombre} está cerrado: no recibe pólizas hasta que se reabra.")
+    elif per.estado != "abierto":
+        return dict(codigo="C03", texto="Periodo en proceso de cierre",
+                    detalle=f"{nombre} está en proceso de cierre: espera a que el contador lo termine.")
+    else:
+        posterior = Periodo.objects.filter(anio_mes__gt=periodo, estado="cerrado").order_by("anio_mes").first()
+        if posterior is None or Reapertura.objects.filter(periodo=periodo, estado="reabierta").exists():
+            return None
+        reabrir = posterior.anio_mes
+        r = dict(codigo="C03", texto=f"{nombre_periodo(reabrir).capitalize()} ya está cerrado",
+                 detalle=f"Una póliza en {nombre_periodo(periodo)} cambiaría los saldos con que abrió {nombre_periodo(reabrir)}.")
+    r.update(reabrir=reabrir, reabrir_nombre=nombre_periodo(reabrir),
+             solicitud=Reapertura.objects.filter(periodo=reabrir, estado__in=("solicitada", "por_cofirmar")).first())
+    return r
+
+
 def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, filtro=None, editar=False):
     ctx = request.contexto
     f = _filtro(request) if filtro is None else filtro
@@ -353,11 +407,12 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
             l.limite = confianza.cuatro(l.wilson) if l.n else None
             l.ia = agentes.sugerencia("AG-01", f"AG-01|{doc.id}|{l.renglon}") if ag01 and l.nivel == "N6" else None
         abierta = clasificacion.aclaracion_abierta(prop)
+        banco = _origen_bancario(prop) if doc is None and prop.evento_tipo != "CONSUMO_CAJA" else None
         ficha = dict(
             prop=prop, doc=doc, p=p, lineas=lineas, cargos=cargos, abonos=abonos, diferencia=diferencia,
             efecto=consultas.efecto_esperado(p.get("lineas", [])), tasas=_tasas(doc) if doc else [],
             cartera=cartera.efecto_en_cartera(p), evento=preparacion.EVENTOS.get(prop.evento_tipo) or NOMBRE_EVENTO.get(prop.evento_tipo, ""),
-            banco=_origen_bancario(prop) if doc is None else None,
+            banco=banco, origen=_origen(prop, doc, banco),
             tercero=tercero, por_confirmar=por_confirmar, tipo_nombre=NOMBRES_TIPO.get(p.get("tipo"), p.get("tipo")),
             validable=(prop.estado in VIVAS and not prop.pendiente and diferencia == 0 and bool(cargos)
                        and (prop.estado != "en_revision" or puede(ctx.rol, "responder_aclaracion"))),
@@ -384,6 +439,7 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
         rechazos=IngestaRechazo.objects.filter(registrado_en__gte=ini_per, registrado_en__lt=fin_per)[:20] if not f else [],
         ultima=DocumentoFiscal.objects.order_by("-registrado_en").first(),
         puede_validar=puede(ctx.rol, "contabilizar"), puede_confirmar=puede(ctx.rol, "editar_terceros"),
+        restriccion=_restriccion(periodo), puede_solicitar=puede(ctx.rol, "solicitar_reapertura"),
         puede_corregir=puede(ctx.rol, "corregir_clasificacion"), puede_preguntar=puede(ctx.rol, "pedir_aclaracion"),
         puede_responder=puede(ctx.rol, "responder_aclaracion"), puede_preparar=puede(ctx.rol, "subir_original"),
         filtro=f, qs=_qs(f), estados_filtro=ESTADOS_FILTRO, niveles=clasificacion.NIVELES, editar=editar,

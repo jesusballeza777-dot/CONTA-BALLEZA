@@ -421,8 +421,16 @@ def entregar(paquete_id, destinatario, medio, referencia=""):
     # Quien recibió la versión anterior y ahora recibe ésta ya quedó avisado: la entrega nueva es su aviso.
     for vieja in Entrega.objects.filter(paquete__periodo=p.periodo, paquete__estado="sustituido", destinatario=destinatario, aviso_en__isnull=True):
         Entrega.objects.filter(pk=vieja.pk).update(aviso_en=ahora, aviso_por=ctx.nombre_usuario,
-                                                   aviso_referencia=f"Recibió la versión v{p.version} ({MEDIOS[medio].lower()})")
+                                                   aviso_referencia=referencia_aviso(p.version, medio))
     return en
+
+
+def referencia_aviso(version, medio):
+    """Texto automático del aviso que deja la entrega de la versión nueva en la entrega sustituida. M01 · Por el portal sólo
+    consta que se publicó: la recepción la acredita el acuse del dueño en su entrega, no este texto."""
+    if medio == "portal":
+        return f"Se publicó la versión v{version} en el portal"
+    return f"Recibió la versión v{version} ({MEDIOS[medio].lower()})"
 
 
 @transaccion_empresa
@@ -471,4 +479,4 @@ def avisar(entrega_id, referencia):
 
 
 __all__ = ["ErrorExpediente", "preparar", "aprobar", "entregar", "acusar", "avisar", "paquetes", "vigente", "verificar", "avisos_pendientes",
-           "requisitos", "borrador_nota", "documentos", "archivo", "publicados_en_portal", "acusar_recibo"]
+           "requisitos", "borrador_nota", "documentos", "archivo", "publicados_en_portal", "acusar_recibo", "referencia_aviso"]

@@ -5,6 +5,8 @@ Ninguna pantalla escribe en el diario ni cambia el estado del periodo por su cue
 `cierre`, `informe` y `expediente`, que verifican el permiso, piden lo que la persona vio y dejan rastro en la bitácora.
 La empresa y el periodo salen de la ruta.
 """
+import hashlib
+import re
 from datetime import date
 
 from django.contrib import messages
@@ -67,11 +69,33 @@ def _permisos(request):
 
 
 # ══════════════════════════════════════════════════════════════════════════════ Cierre (B-27)
+def _ancla(clave):
+    """M05 · Ancla estable de un control de la lista de cierre: sale de su clave, no de su posición, y no la expone."""
+    return "ctl-" + hashlib.sha256(str(clave).encode()).hexdigest()[:12]
+
+
+def _regreso(request, controles):
+    """M05 · Después de documentar: el control recién guardado (por su ancla), el siguiente sin documentar si existe y, si el
+    control ya no está en la lista, cuántos seguimientos quedan. Sólo se aceptan anclas de la lista que se pinta."""
+    guardado, revisar = (request.GET.get(k, "") for k in ("documentado", "revisar"))
+    if not re.fullmatch(r"ctl-[0-9a-f]{12}", guardado or revisar or ""):
+        return {}
+    pendientes = [c for c in controles if c.por_documentar]
+    if revisar:
+        return dict(revisar=revisar)
+    i = next((n for n, c in enumerate(controles) if c.ancla == guardado), None)
+    if i is None:
+        return dict(guardado_fuera=True, quedan=len(pendientes))
+    orden = controles[i + 1:] + controles[:i]
+    return dict(guardado=guardado, siguiente=next((c for c in orden if c.por_documentar), None), quedan=len(pendientes))
+
+
 @requiere("ver")
 def inicio(request, rfc, periodo):
     L = cierre.lista(periodo)
     for c in L.controles:
         c.url = _url(request, c.liga) if c.liga else ""
+        c.ancla = _ancla(c.clave)
     abierto = Periodo.objects.filter(estado="abierto", solo_apertura=False, anio_mes__gt=periodo).order_by("anio_mes").first()
     historial = cierre.historial(periodo)
     return render(request, "libro/cierre.html", _base(
@@ -80,7 +104,7 @@ def inicio(request, rfc, periodo):
         tardios=cierre.tardios(periodo) if L.periodo_estado == "cerrado" else [], periodo_abierto=abierto,
         fecha_tardio=reloj.hoy().isoformat(), retenida=cierre.retenida(periodo) if L.cierre else "", cifras_nombres=cierre.CIFRAS,
         clases_efecto={k: v for k, v in cierre.CLASES_EFECTO.items() if k != "paquete_publicado"}, estados_reapertura=cierre.ESTADOS_REAPERTURA,
-        paquete=expediente.vigente(periodo), **_permisos(request), **MENU))
+        paquete=expediente.vigente(periodo), regreso=_regreso(request, L.controles), **_permisos(request), **MENU))
 
 
 @requiere("ver")
@@ -124,6 +148,14 @@ def accion(request, rfc, periodo):
             messages.error(request, "Acción desconocida.")
     except ERRORES as e:
         _error(request, e)
+        if que == "documentar":
+            # M05 · Se vuelve al mismo control (por su clave), con el motivo arriba y la marca junto a él.
+            ancla = _ancla(P.get("clave", ""))
+            return redirect(f"{reverse('libro:cierre', kwargs=dict(rfc=rfc, periodo=periodo))}?revisar={ancla}#{ancla}")
+    else:
+        if que == "documentar":
+            ancla = _ancla(P.get("clave", ""))
+            return redirect(f"{reverse('libro:cierre', kwargs=dict(rfc=rfc, periodo=periodo))}?documentado={ancla}#{ancla}")
     return redirect("libro:cierre", rfc=rfc, periodo=periodo)
 
 
@@ -204,6 +236,7 @@ def expediente_inicio(request, rfc, periodo):
     for p in paquetes:
         p.nombre_estado = expediente.ESTADOS[p.estado]
         p.lista_entregas = list(p.entregas.all())
+    _anotar_avisos(paquetes)
     actual_ = next((p for p in paquetes if vigente is not None and p.id == vigente.id), None)
     _, fin = consultas.limites(periodo)
     requisitos = expediente.requisitos(periodo)
@@ -215,6 +248,30 @@ def expediente_inicio(request, rfc, periodo):
         verificacion=expediente.verificar(actual_) if actual_ else [], kpis=expediente.KPIS, medios=expediente.MEDIOS,
         avisos=expediente.avisos_pendientes(periodo), cierre_vigente=cierre.vigente(periodo),
         publicado=next((x for x in paquetes if x.estado == "publicado"), None), **_permisos(request), **MENU))
+
+
+def _anotar_avisos(paquetes):
+    """M01 · Cada entrega muestra su propia recepción (sólo con acuse: fecha y quién lo anotó). Si su versión se sustituyó
+    y el aviso lo dejó la entrega de la versión nueva al mismo destinatario, se dice cuál fue (versión y medio) y si ésa ya
+    se recibió. El texto guardado no se reescribe: si dice otra cosa que la descripción neutral, queda a la vista aparte."""
+    todas = []
+    for x in paquetes:
+        for en in x.lista_entregas:
+            en.version = x.version
+            todas.append(en)
+    for en in todas:
+        en.aviso_entrega, en.aviso_texto, en.aviso_original = None, "", ""
+        if en.aviso_en is None:
+            continue
+        por = next((o for o in todas if o.destinatario == en.destinatario and o.version > en.version and o.publicada_en == en.aviso_en
+                    and o.publicada_por == en.aviso_por), None)
+        if por is None:
+            continue                                        # aviso que registró una persona: su constancia, tal cual
+        en.aviso_entrega = por
+        en.aviso_texto = (f"Se publicó la versión v{por.version} en el portal" if por.medio == "portal"
+                          else f"Se entregó la versión v{por.version} · {expediente.MEDIOS[por.medio]}")
+        if en.aviso_referencia != en.aviso_texto:
+            en.aviso_original = en.aviso_referencia
 
 
 @requiere("ver")

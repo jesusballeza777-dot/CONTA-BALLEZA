@@ -7,6 +7,7 @@ el periodo salen de la ruta.
 """
 from collections import Counter
 from datetime import date
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.http import Http404, HttpResponse
@@ -20,7 +21,7 @@ from despacho.permisos import puede, requiere
 
 from . import agentes, bancos, caja, consultas, recorrido
 from .bancos import ErrorBanco
-from .contabilidad import Rechazo
+from .contabilidad import Rechazo, fm
 from .models import (AclaracionBancaria, CorteBancario, Cuenta, CuentaBancaria, DocumentoCartera, FondoCaja, LayoutVersion,
                      MovimientoBancario, PartidaTransito, Periodo, Prestamo, Rectificacion, Tercero, ValeCaja)
 from .originales import MAX_BYTES, leer_carga
@@ -276,6 +277,46 @@ def movimiento(request, rfc, periodo, mov_pk):
         request, **_ficha_movimiento(m, periodo), hoy=reloj.hoy(), **_permisos(request.contexto.rol), **MENU))
 
 
+# M02 · Campos del formulario de identificación que se devuelven tal como llegaron si el servidor rechaza el envío.
+CAPTURA = ("naturaleza", "origen", "clave", "otra", "prestamo", "fondo", "caja_accion", "tc", "tc_fuente", "evidencia", "nota")
+LARGO_CAPTURA = 500
+
+
+def _captura(P, ficha):
+    """M02 · Lo que la persona envió, para devolverlo en la misma respuesta (nunca en la URL, una cookie ni la bitácora). Los
+    importes sólo se devuelven para los documentos que la ficha vuelve a ofrecer hoy a este movimiento; los demás se cuentan,
+    sin nombrarlos."""
+    ofrecidos = {x["doc"].id for x in ficha["candidatos"]}
+    ap, fuera = {}, 0
+    for clave, valor in P.items():
+        if clave.startswith("ap_") and clave[3:].isdigit() and valor.strip():
+            if int(clave[3:]) in ofrecidos:
+                ap[int(clave[3:])] = valor.strip()[:40]
+            else:
+                fuera += 1
+    desglose = {i: dict(cuenta=P.get(f"d_cuenta_{i}", "")[:40], importe=P.get(f"d_importe_{i}", "")[:40],
+                        concepto=P.get(f"d_concepto_{i}", "")[:LARGO_CAPTURA]) for i in range(1, DESGLOSES + 1)}
+    return dict({k: P.get(k, "")[:LARGO_CAPTURA] for k in CAPTURA}, ap=ap, desglose=desglose, fuera=fuera)
+
+
+def _diferencia_de_suma(P, m, e):
+    """M02 · En LAY-SUMA, cuánto falta (negativo) o sobra (positivo) respecto al movimiento, sólo si coincide con la diferencia que
+    dio el servidor: la vista no decide nada, explica el rechazo."""
+    if e.codigo != "LAY-SUMA":
+        return None
+    total = Decimal("0")
+    for clave, valor in P.items():
+        if (clave.startswith("ap_") and clave[3:].isdigit()) or (clave.startswith("d_importe_") and clave[10:].isdigit()):
+            valor = valor.strip().replace(",", "")
+            if valor:
+                try:
+                    total += Decimal(valor)
+                except InvalidOperation:
+                    return None
+    dif = total - m.importe
+    return dict(falta=dif < 0, importe=abs(dif)) if dif and f"(diferencia {fm(abs(dif))})" in e.mensaje else None
+
+
 @requiere("identificar_banco")
 @require_POST
 def identificar(request, rfc, periodo, mov_pk):
@@ -308,8 +349,12 @@ def identificar(request, rfc, periodo, mov_pk):
                                    nota=P.get("nota", ""), tc=(P.get("tc") or "").strip().replace(",", "") or None,
                                    tc_fuente=P.get("tc_fuente") or None)
     except ErrorBanco as e:
-        _error(request, e)
-        return destino
+        # M02 · El rechazo se explica en la misma ficha (código y mensaje junto al formulario), con lo capturado: nada se
+        # guardó y nada se pierde.
+        ficha = _ficha_movimiento(m, periodo)
+        return render(request, "libro/banco_movimiento.html", _base(
+            request, **ficha, hoy=reloj.hoy(), rechazo=e, captura=_captura(P, ficha), diferencia=_diferencia_de_suma(P, m, e),
+            **_permisos(request.contexto.rol), **MENU))
     if r.rectificacion is not None:
         messages.warning(request, r.aviso)
         return redirect("libro:banco_rectificacion", rfc=rfc, periodo=periodo, rect_id=r.rectificacion.id)

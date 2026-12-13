@@ -23,6 +23,8 @@
 | F11 · Reportes y paquete del dueño | ✅ Terminada (12/12/2026) | `make test`: 614 pruebas en verde (596 anteriores + 18 nuevas) · `make demo-f11`: 58 de 58 comprobaciones · las quince demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 |
 | F12 · Paralelo con CONTPAQi, migración y nómina externa | ✅ Terminada (12/12/2026) · **formatos de CONTPAQi probados con exportaciones sintéticas** | `make test`: 635 pruebas en verde (614 anteriores + 21 nuevas) · `make demo-f12`: 51 de 51 comprobaciones · las dieciséis demostraciones anteriores sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · Acta de transición firmada (propone el contador, aprueba el socio) |
 | Auditoría F06A–F12 | ✅ Aprobada con correcciones (12/12/2026) | `make test`: 694 pruebas en verde (635 anteriores + 59 de regresión de la auditoría) · las diecisiete demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51 · barreras nuevas en `0021_auditoria_4.sql` |
+| Rediseño visual recibido | ✅ Integrado (13/12/2026) | Plantillas, `app.css`, `marco.js` y `test_presentacion.py` tal como llegaron (commit `baa0266`) · `make test`: 701 pruebas en verde (694 anteriores + 7 de presentación), ejecutadas en una base desechable |
+| Mejoras M01–M08 de la simulación | ✅ Terminadas (13/12/2026) · **experimento «Volver a pendientes» pendiente de la prueba con personas** | `make test`: 728 pruebas en verde (701 anteriores + 27 de `test_mejoras`) · las diecisiete demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51 (817 de 817) · ciclo de diciembre repetido: 19 movimientos, 31 pólizas, 93 renglones, Debe = Haber = 181,397.04, resultado v1 11,650.00 y v2 9,650.00, proveedores 7,080.00 · informe en `docs/entrega/Informe_mejoras_M01-M08.md` |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -1843,3 +1845,22 @@ sigue con 48 comprobaciones. La huella de los papeles fiscales cambia (claves nu
 ## Con F12 termina el plan
 Las fases F00 a F12 de la biblia están construidas, cada una con su demostración y sus pruebas. Lo que sigue ya no es
 construcción: es el piloto con datos reales (§17), que empieza por la apertura de una empresa y sus seis cierres en paralelo.
+
+## Mejoras M01–M08 (13/12/2026)
+Las ocho fichas de `docs/entrega/CONTA-BALLEZA_Mejoras_y_soluciones.pdf` sobre el rediseño recibido. Sólo plantillas, vistas,
+el texto automático del aviso por portal (`expediente.referencia_aviso`) y pruebas (`libro/tests/test_mejoras.py`, 27 nuevas);
+sin cambios de modelos, SQL, migraciones, permisos, `contabilizar()`, cálculos ni dependencias. El detalle por mejora, la
+evidencia por versión, cómo revertir y los límites están en `docs/entrega/Informe_mejoras_M01-M08.md`.
+
+- **M01** «Publicado en el portal» ya no se escribe como «recibido»; los textos anteriores no se reescriben.
+- **M02** El rechazo LAY-SUMA devuelve la ficha con lo capturado y la diferencia exacta.
+- **M03** La bandeja explica C03/C04 antes de validar y lleva a la reapertura; el servidor rechaza igual que antes.
+- **M04** El portal dice qué versión es la vigente, desde cuándo está ahí y qué la sustituyó.
+- **M05** Documentar un seguimiento regresa a ese control y ofrece el siguiente.
+- **M06** La conciliación lee juntas la diferencia, los movimientos sin póliza y la cobertura del estado.
+- **M07** El consumo de caja chica muestra su fondo y sus vales, no «banco y layout».
+- **M08** El inicio ya no anuncia como futuras las fases construidas. La nota que mostraba, para el registro: «Fases F00 a F02:
+  base, permisos, originales, bitácora, catálogo, terceros, diario, auxiliares, balanza, la primera factura (XML → propuesta →
+  validar) y la cobertura diaria de CFDI (ZIP y metadatos). Bancos, reportes y cierre llegan en las fases siguientes.»
+- **Experimento** «Volver a pendientes de [cuenta]»: no se incorporó. La simulación automatizada ahorra un clic (3 → 2); falta
+  medir errores y tiempo con personas antes de adoptarlo.

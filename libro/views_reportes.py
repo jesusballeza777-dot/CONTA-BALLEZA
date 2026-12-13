@@ -296,6 +296,11 @@ def dueno(request, rfc, periodo):
         p.entregas_portal = list(p.entregas.filter(medio="portal"))
         p.kpis = [(etiqueta, p.contenido["kpis"][k]) for k, etiqueta in expediente.KPIS]
         p.vigente = p.estado == "publicado"
+        # M04 · La fecha que ve el dueño es la de SU publicación en el portal, no la de una entrega previa por otro medio.
+        p.publicado_portal = min(en.publicada_en for en in p.entregas_portal)
+    for p in paquetes:
+        # M04 · Si la versión que lo sustituye también está en el portal, se nombra; si no, se dice que aún no se publica aquí.
+        p.sustituto = min((x for x in paquetes if x.periodo == p.periodo and x.version > p.version), key=lambda x: x.version, default=None)
     return render(request, "libro/dueno.html", _base(
         request, paquetes=paquetes, puede_acusar=puede(request.contexto.rol, "acusar_recibo"), es_dueno=request.contexto.rol == "dueno"))
 
