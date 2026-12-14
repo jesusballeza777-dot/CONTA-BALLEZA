@@ -31,7 +31,7 @@ from despacho.servicios import perfil_en
 from . import cartera, catalogo, consultas, dolares, estados
 from .contabilidad import fm, nombre_periodo
 from .models import (AcuseFiscal, Aplicacion, Cierre, CuentaFuncion, DocumentoCartera, DocumentoFiscal, EfectoExterno, Hallazgo,
-                     PapelFiscal, ParametroFiscal, Poliza, Propuesta, ResolucionFiscal)
+                     PapelFiscal, ParametroFiscal, Poliza, Propuesta, ResolucionFiscal, ValeCaja)
 
 CERO = Decimal("0.00")
 CLASES = {"iva": "IVA por flujo", "retenciones": "Retenciones", "isr": "ISR provisional"}
@@ -51,8 +51,14 @@ CLAVES = {
     "lisr.capx.alerta_1": ("Primer aviso del umbral, en por ciento del umbral", "porciento"),
     "lisr.capx.alerta_2": ("Segundo aviso del umbral, en por ciento del umbral", "porciento"),
     "lisr.capx.factor": ("Factor del Capítulo X sobre el coeficiente de utilidad (arts. 78-A a 78-F LISR)", "factor"),
+    "comisiones.iva_sin_cfdi": ("IVA de comisiones bancarias sin el CFDI del banco: 0 = en espera hasta el CFDI, 1 = acreditable provisional, "
+                                "2 = no acreditable (D-08 · F15.3)", "opcion"),
 }
-OPCIONES = {"isr.fuente_ingresos": (1,)}                 # las demás decisiones son 0 o 1
+OPCIONES = {"isr.fuente_ingresos": (1,), "comisiones.iva_sin_cfdi": (0, 1, 2)}   # las demás decisiones son 0 o 1
+D08 = {0: "en espera hasta el CFDI del banco", 1: "acreditable provisional", 2: "no acreditable"}
+# Parámetros que son una decisión del fiscalista y no una tasa: sin ella el papel no queda «preliminar», se dice y se presenta como se
+# publicó. En la pantalla salen «pendiente», no «falta» (lo que falta detiene; una decisión sin tomar no).
+DECISIONES = {"comisiones.iva_sin_cfdi": "D-08"}
 TOPE_VALOR = Decimal("1e12")
 REGIMENES = {"601": ("General de Ley Personas Morales", "coeficiente"), "626": ("Régimen Simplificado de Confianza", "flujo")}
 ORIGEN = {"COBRO": "Cobro", "PAGO": "Pago", "COMISION": "Comisión bancaria", "TARJETA": "Tarjeta de crédito", "CAJA": "Caja chica",
@@ -120,7 +126,7 @@ def parametros(fecha):
     out = []
     for clave, (nombre, unidad) in CLAVES.items():
         p = parametro(clave, fecha)
-        out.append(dict(clave=clave, nombre=nombre, unidad=unidad, parametro=p,
+        out.append(dict(clave=clave, nombre=nombre, unidad=unidad, parametro=p, decision=DECISIONES.get(clave, ""),
                         estado="falta" if p is None else ("firmado" if p.firmado_por else "sin_firma")))
     return out
 
@@ -358,6 +364,8 @@ def _tipo_del_comprobante(d, registro):
 def documentos_del_mes(ini, fin, tasa_general=None):
     """Totales de control del mes, sumados comprobante por comprobante (RQ-41 · HZ-25 · V-45)."""
     out, publicados = {}, set(Propuesta.objects.filter(estado="validada", documento__isnull=False).values_list("documento_id", flat=True))
+    from . import ligas_cfdi
+    publicados |= ligas_cfdi.publicados()                     # F15.3 · el CFDI ligado está en libros por su comisión o su vale
     registro = actual().empresa.moneda_registro
     for rol, nombre in (("emitido", "ventas"), ("recibido", "compras")):
         t = dict(n=0, subtotal=CERO, base_gravada=CERO, base_cero=CERO, exento=CERO, sin_impuestos=CERO, iva=CERO, isr_retenido=CERO,
@@ -412,6 +420,14 @@ def _filas_iva(ini, fin, cuenta_cobrado, cuenta_pagado):
                                            documento_id__in={a.documento_id for a in de_cheque}):
             cheques[(c.documento_id, c.mov_id)] = c.importe
     importe_de = lambda a: cheques.get((a.documento_id, a.mov_id), a.importe) if a.clase == "iva_cheque" else a.importe
+    # F15.3 · el CFDI del banco ligado a sus comisiones y el CFDI ligado a un vale son el comprobante de ese IVA.
+    from . import ligas_cfdi
+    de_mov = ligas_cfdi.de_movimientos({p.evento_origen for p in props.values() if p is not None and p.evento_tipo == "COMISION"})
+    vales = {}
+    for v in ValeCaja.objects.filter(consumo__in={p.evento_origen for p in props.values() if p is not None and p.evento_tipo == "CONSUMO_CAJA"},
+                                     iva__gt=0).order_by("fecha", "id"):
+        vales.setdefault(v.consumo, []).append(v)
+    de_vale = ligas_cfdi.de_vales([v.id for grupo in vales.values() for v in grupo])
     filas = []
     for pid, folio, fecha, concepto, cuenta, debe, haber in movs:
         lado = "trasladado" if cuenta == cuenta_cobrado else "acreditable"
@@ -430,6 +446,18 @@ def _filas_iva(ini, fin, cuenta_cobrado, cuenta_pagado):
                                   rfc=d.tercero.rfc, metodo=d.metodo or "", detalle=""))
             continue
         cfdi = prop.documento if prop is not None else None
+        if cfdi is None and evento == "COMISION":
+            cfdi = de_mov.get(prop.evento_origen)
+        suyos = vales.get(prop.evento_origen, []) if evento == "CONSUMO_CAJA" and lado == "acreditable" else []
+        if cfdi is None and suyos and any(v.id in de_vale for v in suyos) and sum((v.iva for v in suyos), CERO) == neto:
+            # Un consumo de caja con algún vale ligado: un renglón por vale, cada uno con su CFDI o sin él.
+            for v in suyos:
+                d = de_vale.get(v.id)
+                filas.append(dict(comunes, origen=ORIGEN.get(evento), iva=_s(v.iva), base=_s(v.subtotal), importe=_s(v.total),
+                                  documento=d.referencia if d is not None else "", doc_id=None, uuid=str(d.uuid) if d is not None else "",
+                                  tercero=d.contraparte_nombre if d is not None else "", rfc=d.contraparte_rfc if d is not None else "",
+                                  metodo="", detalle=_texto(f"Vale {v.folio} · {v.concepto}", 120)))
+            continue
         filas.append(dict(comunes, origen=ORIGEN.get(evento, "Póliza sin documento de cartera"), iva=_s(neto), base=None, importe=None,
                           documento=cfdi.referencia if cfdi is not None else "", doc_id=None, uuid=str(cfdi.uuid) if cfdi is not None else "",
                           tercero=cfdi.contraparte_nombre if cfdi is not None else "", rfc=cfdi.contraparte_rfc if cfdi is not None else "",
@@ -586,10 +614,24 @@ def papel_iva(periodo, rep=None):
             faltantes.append(_faltante("dec4", "El fiscalista firmó que el tratamiento del IVA de tarjeta y de cheque no está validado: "
                                        + " y ".join(partes) + ". El papel no se revisa con ese criterio pendiente.", True, liga="fiscal"))
     sin_doc = [f for f in filas if not f["uuid"] and not f["documento"]]
+    # F15.3 · D-08 · el IVA de comisiones sin el CFDI del banco sigue la decisión firmada del fiscalista; mientras esté pendiente
+    # se dice (COM-IVA) y se presenta como se publicó: la decisión no se inventa ni se fija en el código.
+    com = [f for f in sin_doc if f["evento"] == "COMISION"]
+    iva_com, fuera_com, nota_com = sum((Decimal(f["iva"]) for f in com), CERO), CERO, ""
+    if com:
+        d08 = valor("comisiones.iva_sin_cfdi", fin)
+        if d08 is None:
+            nota_com = (f" COM-IVA · {fm(iva_com)} son de comisiones del banco sin su CFDI: la decisión D-08 del fiscalista (en espera, "
+                        "acreditable provisional o no acreditable) está pendiente; mientras tanto se presenta como se publicó.")
+        else:
+            _usa("comisiones.iva_sin_cfdi", fin, usados, faltantes)
+            fuera_com = iva_com if int(d08) in (0, 2) else CERO
+            nota_com = (f" COM-IVA · {fm(iva_com)} de comisiones del banco sin su CFDI: por decisión firmada (D-08), "
+                        f"{D08.get(int(d08), '—')}" + (f"; {fm(fuera_com)} no se acreditan este mes." if fuera_com else "."))
     if sin_doc:
         faltantes.append(_faltante("sin_comprobante", f"{len(sin_doc)} póliza(s) llevan IVA al flujo sin comprobante enlazado: "
-                                   + ", ".join(f"{f['folio']} ({fm(f['iva'])})" for f in sin_doc[:6]) + ". Requisitos de acreditamiento por revisar.",
-                                   False, importe=sum((Decimal(f["iva"]) for f in sin_doc), CERO), liga="polizas"))
+                                   + ", ".join(f"{f['folio']} ({fm(f['iva'])})" for f in sin_doc[:6]) + ". Requisitos de acreditamiento por revisar."
+                                   + nota_com, False, importe=sum((Decimal(f["iva"]) for f in sin_doc), CERO), liga="polizas"))
 
     # ── Documentos del mes (RQ-41) y lo que sigue pendiente.
     control = documentos_del_mes(ini, fin, tasa)
@@ -627,8 +669,9 @@ def papel_iva(periodo, rep=None):
     neto = cobrado - pagado
     cifras = dict(trasladado_documentos=control["ventas"]["iva"], acreditable_documentos=control["compras"]["iva"],
                   cobrado=_s(cobrado), pagado=_s(pagado), a_cargo=_s(neto), no_cobrado=_s(no_cobrado), pendiente_de_pago=_s(pendiente),
-                  en_disputa=_s(disputa), sin_rep=_s(sin_rep), diferido=_s(diferido), acreditable=_s(pagado - diferido),
-                  a_cargo_con_diferido=_s(neto + diferido), tarjeta=_s(tarjeta), cheques_en_transito=_s(transito))
+                  en_disputa=_s(disputa), sin_rep=_s(sin_rep), diferido=_s(diferido), acreditable=_s(pagado - diferido - fuera_com),
+                  a_cargo_con_diferido=_s(neto + diferido + fuera_com), tarjeta=_s(tarjeta), cheques_en_transito=_s(transito),
+                  comisiones_sin_cfdi=_s(iva_com), comisiones_no_acreditadas=_s(fuera_com))
     # Lo diferido, por documento: la DIOT (F10) lo informa como IVA pagado que aún no se acredita.
     diferidos = [dict(doc_id=v[2], folio=folio, iva=_s(v[0])) for folio, v in sorted(sin_rep_cxp.items())] if diferido else []
     return _cerrar("iva", periodo, dict(cifras=cifras, filas=filas, control=control, puente=puente, diferidos=diferidos,

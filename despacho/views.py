@@ -12,7 +12,7 @@ from django.http import FileResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
-from . import ia
+from . import calendario, ia
 from .bitacora import registrar_despacho
 from .models import Asignacion, Empresa, InterruptorIA, PruebaRestauracion
 from .permisos import rol_vigente
@@ -42,6 +42,48 @@ def portafolio(request):
     externo = es_externo(request.user)
     return render(request, "despacho/portafolio.html", {"filas": filas, "es_socio": es_socio(request.user), "externo": externo,
                                                         "ia": None if externo else ia.estado()})
+
+
+@login_required
+def mi_dia(request):
+    """F15.10 · MA-22 · Lo pendiente y lo vencido de la persona, sumado por RFC. Cada empresa se calcula dentro de su propio
+    `contexto_empresa()` (su esquema y su rol), una tras otra: nunca dos empresas en una consulta. Cada tarea abre su ruta
+    /e/<RFC>/<AAAA-MM>/…; aquí no se decide nada."""
+    if es_externo(request.user):
+        return render(request, "despacho/sin_permiso.html", {"permiso": "ver «Mi día»"}, status=403)
+    from libro import mi_dia as svc                        # (lo del libro se carga al usarlo)
+    from . import reloj
+    from django.db import DatabaseError
+    from .contexto import contexto_empresa
+    from .esquemas import esquema_al_dia
+    from .permisos import ENTRADA
+    hoy, fecha = timezone.localdate(), reloj.hoy()
+    vistas, filas = set(), []
+    for a in Asignacion.objects.filter(usuario=request.user).select_related("empresa").order_by("empresa__rfc"):
+        e = a.empresa
+        if e.id in vistas or not a.vigente(hoy):
+            continue
+        vistas.add(e.id)
+        rol = rol_vigente(request.user, e, hoy)
+        if rol in (None, "dueno") or rol not in ENTRADA.get(e.estado, set()):
+            continue
+        if not esquema_al_dia(e):                          # como en su ruta: un esquema sin migrar no se consulta
+            filas.append(dict(empresa=e, rol=rol, tareas=[], pendientes=0, vencidos=0,
+                              aviso="Su espacio no está al día (migraciones pendientes): pídelo al socio."))
+            continue
+        try:
+            with contexto_empresa(e, request.user, rol, None):
+                tareas = svc.de_la_empresa(fecha)
+        except DatabaseError:                              # una empresa que no se pudo leer no tumba la vista de las demás
+            filas.append(dict(empresa=e, rol=rol, tareas=[], pendientes=0, vencidos=0,
+                              aviso="No se pudo leer esta empresa ahora: ábrela desde su ruta o inténtalo más tarde."))
+            continue
+        filas.append(dict(empresa=e, rol=rol, tareas=tareas, pendientes=sum(t["pendientes"] for t in tareas),
+                          vencidos=sum(t["vencidos"] for t in tareas)))
+    filas.sort(key=lambda f: (-f["vencidos"], -f["pendientes"], f["empresa"].rfc))
+    return render(request, "despacho/mi_dia.html", {"filas": filas, "hoy": fecha, "limite": calendario.habil_anterior(fecha),
+                                                    "pendientes": sum(f["pendientes"] for f in filas),
+                                                    "vencidos": sum(f["vencidos"] for f in filas)})
 
 
 @login_required

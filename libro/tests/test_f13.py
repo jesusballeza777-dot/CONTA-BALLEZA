@@ -216,12 +216,19 @@ class Buzon(Nucleo, TestCase):
             self.assertEqual(DocumentoFiscal.objects.count(), 1)
 
     def test_xml_ajeno_suelto_es_buz_ajeno_y_queda_visible(self):
+        # Auditoría F13–F16 (S2): antes el XML ajeno se guardaba como original de la empresa y luego se rechazaba. Ahora se
+        # rechaza ANTES de guardarse, como ya hacía `ingesta._aislar` («el archivo no se guarda»): el almacén de una empresa no
+        # guarda comprobantes de otra (DEC-19). El rechazo sigue visible, con su código y su huella, en la bitácora del buzón.
         with self.ctx():
-            i = buzon.recibir("ajeno.xml", _xml_de("TEC2103087Q2", "Tecnología", "14", receptor=("RCN1905153K7", "Refacciones")))
+            with self.assertRaises(buzon.ErrorBuzon) as cm:
+                buzon.recibir("ajeno.xml", _xml_de("TEC2103087Q2", "Tecnología", "14", receptor=("RCN1905153K7", "Refacciones")))
+            self.assertEqual(cm.exception.codigo, "BUZ-AJENO")
         with self.ctx():
-            i = Insumo.objects.get(pk=i.id)
-            self.assertEqual((i.estado, i.codigo), ("rechazado", "BUZ-AJENO"))
-            self.assertTrue(FuenteArchivo.objects.filter(pk=i.fuente_id).exists(), "el original se conserva")
+            self.assertFalse(Insumo.objects.exists())
+            self.assertFalse(FuenteArchivo.objects.exists(), "el original ajeno no se guarda (DEC-19)")
+            (r,) = buzon.rechazos_recientes()
+            self.assertEqual((r["codigo"], r["nombre"]), ("BUZ-AJENO", "ajeno.xml"))
+            self.assertNotIn("TEC2103087Q2", r["mensaje"], "el motivo no copia datos de la otra empresa")
 
     def test_lo_que_no_se_reconoce_queda_en_espera_con_codigo_y_la_persona_lo_completa(self):
         with self.ctx():

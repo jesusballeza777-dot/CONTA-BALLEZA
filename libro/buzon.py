@@ -22,15 +22,17 @@ from datetime import date
 from django.db import transaction
 from django.utils import timezone
 
-from despacho.bitacora import registrar, transaccion_empresa
+from despacho.bitacora import registrar, transaccion_empresa, negacion
 from despacho.contexto import actual, candado
 from despacho.permisos import puede
 
 from . import parametros
 from .models import CuentaBancaria, Insumo, RemitenteAutorizado, Tercero
-from .originales import MAX_BYTES, guardar_original, ruta_absoluta
+from .originales import MAX_BYTES, guardar_original, material_de_efirma, ruta_absoluta, zip_razonable
 
 CANALES = ("carga", "carpeta", "correo", "agente_sat", "portal")
+# F16 · Canales de entregas que esperan su decisión (D-10, D-12): no reciben nada mientras su capacidad esté apagada.
+CANAL_CAPACIDAD = {"agente_sat": "descarga_sat_agente", "portal": "portal_cliente"}
 TIPOS = {"cfdi_xml": "CFDI (XML)", "cfdi_zip": "ZIP de CFDI", "metadatos": "Metadatos del SAT", "layout": "Layout de identificación",
          "cartera": "Relación de cartera (UUID y saldo)", "estado_bancario": "Estado bancario", "ticket": "Ticket o comprobante simple",
          "acuse_sat": "Acuse del SAT", "reporte_almacen": "Reporte de almacén", "relacion_vales": "Relación de vales de caja",
@@ -45,7 +47,9 @@ CODIGOS = {"BUZ-AJENO": "El comprobante no es de la empresa ni para la empresa: 
            "BUZ-DATO": "Falta un dato para procesarlo (rango, corte o captura manual).",
            "BUZ-REMITENTE": "El remitente no está autorizado para este buzón.",
            "BUZ-TAMANO": "El archivo excede el tamaño máximo de un original.",
-           "BUZ-DUP": "El mismo archivo ya había llegado: 0 efectos."}
+           "BUZ-DUP": "El mismo archivo ya había llegado: 0 efectos.",
+           "BUZ-ERROR": "Falló al procesarse: una persona lo revisa y lo vuelve a procesar.",
+           "BUZ-ORIGINAL": "El original no está en el almacén o no coincide con su huella."}
 SAT_CFD4 = b"http://www.sat.gob.mx/cfd/4"
 MAX_ADJUNTOS = 50
 
@@ -58,21 +62,23 @@ class ErrorBuzon(ValueError):
 
 def _exigir(permiso, mensaje):
     if not puede(actual().rol, permiso):
-        registrar_negacion(permiso)
-        raise ErrorBuzon("BUZ-PERMISO", mensaje)
+        raise negacion(ErrorBuzon("BUZ-PERMISO", mensaje), {"permiso": permiso})
 
 
-@transaccion_empresa
-def registrar_negacion(permiso):
-    registrar("PERMISO_DENEGADO", {"permiso": permiso})
+def sin_control(v):
+    """Quita los caracteres de control (NUL incluido), de formato y sustitutos: PostgreSQL no guarda NUL en texto ni en jsonb, y
+    un asunto o un nombre de adjunto con NUL tumbaba la lectura del buzón de todas las empresas (auditoría de seguridad F13–F16)."""
+    import unicodedata
+    return "".join(" " if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn") else c for c in str(v or ""))
 
 
 def _texto(v, tope=300):
-    return " ".join(str(v or "").split())[:tope]
+    return " ".join(sin_control(v).split())[:tope]
 
 
 def _nombre(nombre):
-    return (str(nombre or "sin_nombre")).replace("\\", "/").rsplit("/", 1)[-1][:200] or "sin_nombre"
+    n = " ".join(sin_control(nombre or "sin_nombre").split())
+    return n.replace("\\", "/").rsplit("/", 1)[-1][:200].strip() or "sin_nombre"
 
 
 # ═══════════════════════════════════════════════════════════════════════ Recepción
@@ -84,11 +90,28 @@ def recibir(nombre, contenido: bytes, canal="carga", remitente="", asunto="", da
     if canal not in CANALES:
         raise ErrorBuzon("BUZ-TIPO", f"Canal desconocido: «{_texto(canal, 20)}».")
     if not puede(ctx.rol, "subir_original") or (canal == "carga" and not puede(ctx.rol, "usar_buzon")):
-        registrar_negacion("usar_buzon")
-        raise ErrorBuzon("BUZ-PERMISO", "Tu función consulta: al buzón suben archivos el auxiliar y el contador.")
+        raise negacion(ErrorBuzon("BUZ-PERMISO", "Tu función consulta: al buzón suben archivos el auxiliar y el contador."),
+                       {"permiso": "usar_buzon"})
+    if canal in CANAL_CAPACIDAD:
+        from despacho import capacidades
+        if not capacidades.encendida(CANAL_CAPACIDAD[canal]):
+            _rechazo_sin_original(_nombre(nombre), hashlib.sha256(contenido).hexdigest(), len(contenido), canal, "CAP-APAGADA",
+                                  f"El canal «{canal}» está apagado por el socio: no se guardó.")
+            raise ErrorBuzon("CAP-APAGADA", f"«{capacidades.NOMBRES[CANAL_CAPACIDAD[canal]]}» está apagada por el socio.")
     nombre = _nombre(nombre)
     if len(contenido) > MAX_BYTES:
         rechazo_tamano(nombre, hashlib.sha256(contenido).hexdigest(), len(contenido), canal)
+    motivo = material_de_efirma(nombre, contenido)
+    if motivo:                                   # DEC-03 · ni la e.firma ni el CSD se guardan; queda el rechazo con su huella
+        _rechazo_sin_original(nombre, hashlib.sha256(contenido).hexdigest(), len(contenido), canal, "BUZ-EFIRMA",
+                              f"{nombre}: {motivo}. El despacho no guarda la e.firma ni el CSD (DEC-03).")
+        raise ErrorBuzon("BUZ-EFIRMA", f"{nombre}: {motivo}. El despacho no guarda la e.firma, el CSD ni sus llaves (DEC-03): no se "
+                                       f"guardó. Si era otro archivo, súbelo por separado.")
+    ajeno = _ajeno(contenido, ctx.rfc)
+    if ajeno:                                    # DEC-19 · como en «Facturas»: lo de otra empresa no entra a este almacén
+        _rechazo_sin_original(nombre, hashlib.sha256(contenido).hexdigest(), len(contenido), canal, "BUZ-AJENO",
+                              f"{nombre}: {ajeno} No se guardó (DEC-19).")
+        raise ErrorBuzon("BUZ-AJENO", f"{nombre}: {ajeno} No se guardó: el almacén de {ctx.rfc} no guarda datos de otra empresa (DEC-19).")
     datos = _datos_validos(datos or {})
     if periodo is not None and not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", str(periodo)):
         periodo = None
@@ -97,6 +120,43 @@ def recibir(nombre, contenido: bytes, canal="carga", remitente="", asunto="", da
         from despacho.cola import encolar
         encolar("procesar_insumo", ctx.rfc, ctx.nombre_usuario, clave_idem=f"insumo|{insumo.id}", insumo=insumo.id)
     return insumo
+
+
+def _cfdi_ajeno(xml, rfc):
+    """¿Es un CFDI que no es de la empresa ni para ella? (Sin leerse, no se juzga: lo decide el importador.)"""
+    from .cfdi import ErrorCfdi, leer_cfdi
+    from .ingesta import rol_del_rfc
+    try:
+        return rol_del_rfc(leer_cfdi(xml), rfc) is None
+    except (ErrorCfdi, ValueError):
+        return False
+
+
+def _ajeno(contenido, rfc):
+    """El motivo si el archivo es un CFDI de otra empresa o un ZIP cuyos CFDI son TODOS de otra empresa; "" si no.
+    Un ZIP mezclado (los propios más alguno ajeno) entra como hoy: «Facturas» y el buzón registran sólo los propios (ver ESTADO)."""
+    if detectar_cfdi_xml("", contenido, None):
+        return "el comprobante no es de la empresa ni para la empresa." if _cfdi_ajeno(contenido, rfc) else ""
+    if contenido[:2] != b"PK" or not zip_razonable(contenido):
+        return ""                                   # un ZIP que excede lo que se descomprime lo juzga el importador, con sus topes
+    try:
+        with zipfile.ZipFile(io.BytesIO(contenido)) as z:
+            xmls = [i for i in z.infolist() if not i.is_dir() and i.filename.lower().endswith(".xml") and i.file_size <= 4 * 1024 * 1024]
+            if not xmls or "xl/workbook.xml" in {i.filename.lower() for i in xmls} or len(xmls) > 20000:
+                return ""
+            leidos, ajenos = 0, 0
+            for info in xmls:
+                with z.open(info) as f:
+                    datos = f.read(info.file_size + 1)
+                if not detectar_cfdi_xml("", datos, None):
+                    return ""                   # trae algo que no es CFDI: lo juzga el importador, como hoy
+                leidos += 1
+                if not _cfdi_ajeno(datos, rfc):
+                    return ""                   # al menos uno es propio
+                ajenos += 1
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, NotImplementedError, RuntimeError, EOFError, OSError):
+        return ""
+    return f"los {ajenos} comprobante(s) del ZIP son de otra empresa." if leidos and ajenos == leidos else ""
 
 
 @transaccion_empresa
@@ -151,7 +211,7 @@ def _registrar(nombre, contenido, canal, remitente, asunto, datos, periodo):
 def _datos_validos(datos):
     """Lo que una persona indica para procesar un insumo. Sólo claves conocidas y valores cortos: es dato, no instrucción."""
     out = {}
-    for k in ("cuenta", "clase", "tipo_cartera", "corte", "desde", "hasta", "tercero"):
+    for k in ("cuenta", "clase", "tipo_cartera", "corte", "desde", "hasta", "tercero", "fondo"):
         v = datos.get(k)
         if v not in (None, ""):
             out[k] = _texto(v, 40)
@@ -181,6 +241,8 @@ def _tabla_de(nombre, contenido, hoja=None, max_filas=60):
             with zipfile.ZipFile(io.BytesIO(contenido)) as z:
                 if "xl/workbook.xml" not in z.namelist():
                     return None
+            if not zip_razonable(contenido):
+                return None
             import openpyxl
             wb = openpyxl.load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
         except Exception:
@@ -324,10 +386,45 @@ def cuenta_probable(nombre, filas, cuentas):
     return None
 
 
+def detectar_vales(nombre, contenido, amb):
+    """F15.4 · MA-21 · Una tabla (Excel o CSV) es relación de vales si los alias o un mapeo aprobado de tipo «vales» la leen con
+    su cuadre (Σ vales = renglón de total)."""
+    if contenido[:5] == b"%PDF-" or detectar_imagen(nombre, contenido, amb):
+        return None
+    from . import caja
+    try:
+        caja.leer_relacion(contenido)
+    except caja.ErrorBanco:
+        return None
+    return "relacion_vales", {}
+
+
+def detectar_almacen(nombre, contenido, amb):
+    """F15.6 · Una tabla es reporte de almacén si los alias o un mapeo aprobado de tipo «almacen» la leen con su cuadre
+    (inicial + entradas − costo de lo vendido = final)."""
+    if contenido[:5] == b"%PDF-" or detectar_imagen(nombre, contenido, amb):
+        return None
+    from . import costo
+    try:
+        costo.leer_reporte(contenido)
+    except costo.ErrorCosto:
+        return None
+    return "reporte_almacen", {}
+
+
 def detectar_imagen(nombre, contenido, amb):
     if contenido[:3] == b"\xff\xd8\xff" or contenido[:8] == b"\x89PNG\r\n\x1a\n" or contenido[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1"):
         return "imagen", {}
     return None
+
+
+def detectar_acuse(nombre, contenido, amb):
+    """F15.5 · Un PDF con capa de texto que dice ser un acuse de la declaración (número de operación, fecha de presentación)."""
+    if contenido[:5] != b"%PDF-":
+        return None
+    from .lector import texto_pdf
+    t = _norm(texto_pdf(contenido)[:4000])
+    return ("acuse_sat", {}) if "acuse" in t and "operacion" in t and "presentacion" in t else None
 
 
 def detectar_pdf(nombre, contenido, amb):
@@ -335,7 +432,7 @@ def detectar_pdf(nombre, contenido, amb):
 
 
 DETECTORES = (detectar_cfdi_xml, detectar_zip, detectar_metadatos, detectar_layout, detectar_cartera, detectar_estado_bancario,
-              detectar_imagen, detectar_pdf)
+              detectar_vales, detectar_almacen, detectar_imagen, detectar_acuse, detectar_pdf)
 
 
 def ambiente():
@@ -411,11 +508,31 @@ def procesar(insumo):
     verificar = getattr(ctx, "verificar", None)
     if verificar is not None:
         verificar()                                     # una tarea: el permiso se verifica antes de escribir
-    contenido = contenido_de(insumo)
+    try:
+        return _procesar(insumo)
+    except Exception as e:
+        # Auditoría F13–F16 · un error inesperado (original perdido, un importador que truena) no deja el insumo «recibido» sin
+        # motivo ni atora la pasada de cada 10 minutos: queda en espera, con su código, para que una persona lo revise.
+        from despacho.bitacora import en_transaccion_empresa
+        if en_transaccion_empresa() or transaction.get_connection().needs_rollback:
+            raise                                       # dentro de una transacción de la empresa, la revierte quien la abrió
+        return _actualizar(insumo.id, estado="en_espera", codigo="BUZ-ERROR", motivo=_texto(f"{type(e).__name__}: {e}", 300))
+
+
+def _procesar(insumo):
+    try:
+        contenido = contenido_de(insumo)
+    except FileNotFoundError:
+        return _actualizar(insumo.id, estado="rechazado", codigo="BUZ-ORIGINAL", motivo=f"El original del insumo {insumo.id} no está en el almacén.")
+    except ErrorBuzon as e:
+        return _actualizar(insumo.id, estado="rechazado", codigo=e.codigo, motivo=e.mensaje)
     insumo = clasificar(insumo, contenido)
     if insumo.estado == "en_espera" and insumo.codigo == "BUZ-TIPO":
         return insumo
     tipo = insumo.tipo
+    permitido = _tipo_del_remitente(insumo)
+    if permitido:
+        return _actualizar(insumo.id, estado="rechazado", codigo="BUZ-REMITENTE", motivo=permitido)
     try:
         if tipo == "cfdi_xml":
             return _procesar_xml(insumo, contenido)
@@ -432,6 +549,17 @@ def procesar(insumo):
             return lector.leer_insumo(insumo, contenido)
         if tipo == "estado_bancario":
             return _procesar_banco(insumo, contenido)
+        if tipo == "relacion_vales" and not _escaneado(contenido):
+            return _procesar_vales(insumo, contenido)
+        if tipo == "reporte_almacen" and not _escaneado(contenido):
+            return _procesar_almacen(insumo, contenido)
+        if tipo == "acuse_sat" and not _escaneado(contenido):
+            from . import declaracion                     # F15.5 · reglas primero; si no leen, AG-11 (abajo)
+            datos = declaracion.leer_pdf(contenido)
+            if datos is not None:
+                c = declaracion.cotejar(datos)
+                return _hecho(insumo, "fiscal", {"lectura": "reglas", "datos": datos, "clase": c["clase"], "periodo": c["periodo"]},
+                              motivo="" if c["coincide"] else "No coincide con el papel revisado: " + " ".join(c["diferencias"])[:600])
         if tipo in POR_LEER:
             from . import lector
             return lector.leer_insumo(insumo, contenido)
@@ -441,6 +569,18 @@ def procesar(insumo):
         return _actualizar(insumo.id, estado=estado, codigo=e.codigo, motivo=e.mensaje)
     except PermissionError as e:
         return _actualizar(insumo.id, estado="en_espera", codigo="BUZ-PERMISO", motivo=_texto(e, 300))
+
+
+def _tipo_del_remitente(insumo):
+    """Un remitente autorizado sólo para ciertos tipos (p. ej. el banco, para estados bancarios) no puede mandar otros: el motivo,
+    o "" si puede. Sin tipos anotados, puede mandar cualquiera (auditoría de seguridad F13–F16)."""
+    if insumo.canal != "correo" or not insumo.remitente:
+        return ""
+    r = remitente_autorizado(insumo.remitente)
+    if r is None or not r.tipos or insumo.tipo in r.tipos:
+        return ""
+    return (f"{insumo.remitente} está autorizado sólo para {', '.join(TIPOS.get(t, t) for t in r.tipos)}; este archivo es "
+            f"«{TIPOS.get(insumo.tipo, insumo.tipo)}»: no se procesa. Si es correcto, se sube por «Subir al buzón».")
 
 
 def _hecho(insumo, destino, resultado, codigo="", motivo=""):
@@ -482,7 +622,11 @@ def _procesar_zip(insumo, contenido):
     resumen = {"lote": l.id if l else None, "estado": r.estado, "total": l.total if l else 0, "nuevos": l.nuevos if l else 0,
                "duplicados": l.duplicados if l else 0, "rechazados": l.rechazados if l else 0, "ajenos": ajenos, "comprobantes": por[:500]}
     if r.estado != "completo":
-        return _rechazo(insumo, "lotes", "ING-ZIP", "El lote quedó interrumpido; se reintenta en la siguiente pasada del buzón.", resumen)
+        if l is not None and (l.intento or 0) < 3:   # vuelve a «clasificado»: la siguiente pasada lo retoma (antes quedaba rechazado)
+            return _actualizar(insumo.id, estado="clasificado", codigo="ING-ZIP",
+                               motivo=f"El lote quedó interrumpido (intento {l.intento}); se reintenta en la siguiente pasada del buzón.")
+        return _actualizar(insumo.id, estado="en_espera", codigo="ING-ZIP",
+                           motivo="El lote se interrumpió tres veces: una persona lo revisa y lo completa.")
     motivo = f"{ajenos} comprobante(s) de otra empresa quedaron fuera (BUZ-AJENO), sin efectos." if ajenos else ""
     return _hecho(insumo, "lotes", resumen, codigo="BUZ-AJENO" if ajenos else "", motivo=motivo)
 
@@ -548,6 +692,39 @@ def _procesar_cartera(insumo, contenido):
     return _hecho(insumo, "cartera", {"comparacion": comp.id, "nueva": nueva, "tipo": tipo, "corte": d["corte"]})
 
 
+def _procesar_vales(insumo, contenido):
+    """F15.4 · La relación de vales del cliente: un vale por renglón con `caja.capturar_vale()` (todo o nada, Σ = total)."""
+    from . import caja
+    from .models import FondoCaja
+    d = insumo.datos or {}
+    fondos = list(FondoCaja.objects.order_by("clave"))
+    if d.get("fondo"):
+        fondos = [f for f in fondos if f.clave == str(d["fondo"]).strip().upper() or str(f.id) == str(d["fondo"]).strip()]
+    if len(fondos) != 1:
+        raise ErrorBuzon("BUZ-DATO", "Indica a qué fondo de caja chica pertenece la relación de vales." if fondos or not d.get("fondo")
+                         else f"El fondo «{_texto(d['fondo'], 20)}» no existe en esta empresa.")
+    try:
+        r = caja.importar_vales(fondos[0], insumo.fuente.nombre, contenido)
+    except caja.ErrorBanco as e:
+        return _rechazo(insumo, "caja", e.codigo, e.mensaje)
+    return _hecho(insumo, "caja", {"fondo": fondos[0].clave, **r})
+
+
+def _procesar_almacen(insumo, contenido):
+    """F15.6 · El reporte de almacén del periodo del insumo → la propuesta de costo de ventas (la valida el contador)."""
+    from . import costo
+    if not insumo.periodo:
+        raise ErrorBuzon("BUZ-DATO", "Indica de qué periodo es el reporte de almacén.")
+    try:
+        r = costo.proponer(insumo.periodo, insumo.fuente.nombre, contenido)
+    except costo.ErrorCosto as e:
+        return _rechazo(insumo, "costo", e.codigo, e.mensaje)
+    p = r["propuesta"]
+    return _hecho(insumo, "costo", {"propuesta": p.id, "version": p.version, "periodo": insumo.periodo, "lectura": r["como"],
+                                    "costo": str(p.total), "cotejo_ok": r["cotejo"]["ok"], "pendiente": p.pendiente},
+                  motivo="" if r["cotejo"]["ok"] else "El reporte no coincide con el libro: lo decide el contador al validar.")
+
+
 def _escaneado(contenido):
     """Una imagen o un PDF sin capa de texto: el importador de bancos no lo lee."""
     if contenido[:5] == b"%PDF-":
@@ -579,7 +756,12 @@ def procesar_pendientes(limite=200):
     """Lo que quedó `recibido` o `clasificado` (una caída, un trabajo perdido): la red de seguridad de cada 10 minutos."""
     out = {"procesados": 0, "en_espera": 0, "rechazados": 0}
     for i in Insumo.objects.select_related("fuente").filter(estado__in=("recibido", "clasificado")).order_by("id")[:limite]:
-        r = procesar(i)
+        try:
+            r = procesar(i)
+        except Exception as e:                            # uno que truena no detiene a los demás (auditoría F13–F16)
+            registrar("INSUMO_ERROR", {"insumo": i.id, "error": _texto(f"{type(e).__name__}: {e}", 300)})
+            out["rechazados"] += 1
+            continue
         out["procesados" if r.estado == "procesado" else "en_espera" if r.estado == "en_espera" else "rechazados"] += 1
     return out
 
@@ -624,8 +806,7 @@ def insumos(periodo=None, limite=200):
 def alta_remitente(correo, nombre, tipos=()):
     ctx = actual()
     if not puede(ctx.rol, "mantener_buzon"):
-        registrar("PERMISO_DENEGADO", {"permiso": "mantener_buzon"})
-        raise ErrorBuzon("BUZ-PERMISO", "Los remitentes autorizados los da de alta el contador.")
+        raise negacion(ErrorBuzon("BUZ-PERMISO", "Los remitentes autorizados los da de alta el contador."), {"permiso": "mantener_buzon"})
     correo = _texto(correo, 200).lower()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", correo) or not _texto(nombre):
         raise ErrorBuzon("BUZ-REMITENTE", "Indica un correo válido y el nombre del remitente.")
@@ -642,8 +823,7 @@ def alta_remitente(correo, nombre, tipos=()):
 def baja_remitente(remitente_id):
     ctx = actual()
     if not puede(ctx.rol, "mantener_buzon"):
-        registrar("PERMISO_DENEGADO", {"permiso": "mantener_buzon"})
-        raise ErrorBuzon("BUZ-PERMISO", "Los remitentes autorizados los da de baja el contador.")
+        raise negacion(ErrorBuzon("BUZ-PERMISO", "Los remitentes autorizados los da de baja el contador."), {"permiso": "mantener_buzon"})
     r = RemitenteAutorizado.objects.filter(pk=remitente_id, baja_en__isnull=True).first()
     if r is None:
         raise ErrorBuzon("BUZ-REMITENTE", "Ese remitente no está vigente.")

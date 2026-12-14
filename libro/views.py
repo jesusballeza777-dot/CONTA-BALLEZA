@@ -14,7 +14,7 @@ from despacho.permisos import PERMISOS, puede, requiere
 from despacho.servicios import perfil_en
 
 from .models import Bitacora, Dimension, FuenteArchivo, MedicionRecorrido, Periodo, Sucursal
-from .originales import celda_csv, guardar_original, leer_carga
+from .originales import OriginalProhibido, celda_csv, guardar_original, leer_carga
 
 
 def _periodo_actual():
@@ -71,7 +71,11 @@ def originales(request, rfc, periodo):
             if contenido is None:
                 messages.error(request, f"{f.name}: excede 50 MB y no se cargó.")
                 continue
-            fa, nuevo = guardar_original(f.name, contenido)
+            try:
+                fa, nuevo = guardar_original(f.name, contenido)
+            except OriginalProhibido as e:            # DEC-03 · la e.firma no se guarda; los demás archivos del envío sí
+                messages.error(request, str(e))
+                continue
             if nuevo:
                 messages.success(request, f"{fa.nombre} registrado · huella {fa.huella[:12]}…")
             else:

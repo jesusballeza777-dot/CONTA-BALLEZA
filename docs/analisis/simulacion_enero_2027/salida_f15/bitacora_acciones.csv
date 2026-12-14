@@ -1,0 +1,717 @@
+n,semana,rol,usuario,modulo,tarea,tipo,dentro_del_sistema,segundos,estado,url,detalle
+1,0,contador,contador,Bancos,Alta de la cuenta BBVA (una vez),captura,sí,18.8,200,bancos/alta/,BBVA ···4471 quedó registrada sobre la cuenta 102-01-001. Ya puede recibir su estado bancario.
+2,0,contador,contador,Bancos,Alta de la cuenta Banorte (una vez),captura,sí,18.8,200,bancos/alta/,Banorte ···5521 quedó registrada sobre la cuenta 102-01-002. Ya puede recibir su estado bancario.
+3,0,contador,contador,Caja chica,Abrir el fondo fijo de caja (una vez),captura,sí,19.8,200,bancos/caja/abrir/,"Fondo CAJA-01 de 5,000.00 a cargo de Mostrador. Su fondeo es un retiro del banco: se identifica en Bancos."
+4,0,contador,contador,Parámetros,Revisar las decisiones pendientes del contador (una vez),consulta,sí,32.5,200,parametros/,
+5,0,contador,contador,Parámetros,Decidir «ficha.agil» = plegada (una vez · supuesto de la simulación),decisión,sí,20.3,200,parametros/definir/,ficha.agil: plegada desde el 01/01/2027. El valor anterior conserva su vigencia.
+6,0,contador,contador,Parámetros,Decidir «muestreo.porcentaje» = 5 (una vez · supuesto de la simulación),decisión,sí,20.3,200,parametros/definir/,muestreo.porcentaje: 5 desde el 01/01/2027. El valor anterior conserva su vigencia.
+7,0,contador,contador,Parámetros,Decidir «muestreo.criterio» = ponderado (una vez · supuesto de la simulación),decisión,sí,20.3,200,parametros/definir/,muestreo.criterio: ponderado desde el 01/01/2027. El valor anterior conserva su vigencia.
+8,0,contador,contador,Cuentas,Definir la cuenta de función costo.ventas (una vez),decisión,sí,21.8,200,cuentas/,costo.ventas: 501-01-000 (v1). Las propuestas sin validar se prepararon de nuevo.
+9,0,contador,contador,Cuentas,Definir la cuenta de función inventario.mercancia (una vez),decisión,sí,21.8,200,cuentas/,inventario.mercancia: 115-01-000 (v1). Las propuestas sin validar se prepararon de nuevo.
+10,0,contador,contador,Bancos,Anotar el RFC con que factura el banco de 102-01-001 (una vez),captura,sí,5.3,200,bancos/ligas/,BBVA ···4471: CFDI de comisiones con RFC BSU830831AB1.
+11,0,contador,contador,Bancos,Anotar el RFC con que factura el banco de 102-01-002 (una vez),captura,sí,5.3,200,bancos/ligas/,Banorte ···5521: CFDI de comisiones con RFC BSD920315CD2.
+12,0,auxiliar,aux_rcn,Bancos,Abrir las reglas por concepto del banco (una vez),consulta,sí,12.5,200,bancos/reglas/,
+13,0,auxiliar,aux_rcn,Bancos,Proponer la regla «COMISION» (una vez),captura,sí,23.3,200,bancos/reglas/,RB-0001 v1 queda en borrador: la aprueba el contador.
+14,0,auxiliar,aux_rcn,Bancos,Proponer la regla «IVA COMISION» (una vez),captura,sí,23.3,200,bancos/reglas/,RB-0002 v1 queda en borrador: la aprueba el contador.
+15,0,auxiliar,aux_rcn,Bancos,Proponer la regla «RETIRO EFECTIVO FONDO FIJO» (una vez),captura,sí,23.3,200,bancos/reglas/,RB-0003 v1 queda en borrador: la aprueba el contador.
+16,0,auxiliar,aux_rcn,Bancos,Proponer la regla «RETIRO REPOSICION CAJA CHICA» (una vez),captura,sí,23.3,200,bancos/reglas/,RB-0004 v1 queda en borrador: la aprueba el contador.
+17,0,contador,contador,Bancos,Aprobar la regla «COMISION» (una vez),decisión,sí,21.3,200,bancos/reglas/,RB-0001 v1 aprobada · 0 movimiento(s) con propuesta nueva.
+18,0,contador,contador,Bancos,Aprobar la regla «IVA COMISION» (una vez),decisión,sí,21.3,200,bancos/reglas/,RB-0002 v1 aprobada · 0 movimiento(s) con propuesta nueva.
+19,0,contador,contador,Bancos,Aprobar la regla «RETIRO EFECTIVO FONDO FIJO» (una vez),decisión,sí,21.3,200,bancos/reglas/,RB-0003 v1 aprobada · 0 movimiento(s) con propuesta nueva.
+20,0,contador,contador,Bancos,Aprobar la regla «RETIRO REPOSICION CAJA CHICA» (una vez),decisión,sí,21.3,200,bancos/reglas/,RB-0004 v1 aprobada · 0 movimiento(s) con propuesta nueva.
+21,1,auxiliar,aux_rcn,Mi día,Abrir «Mi día» al empezar la semana,consulta,sí,12.5,200,/despacho/mi-dia/,
+22,1,auxiliar,aux_rcn,Comprobantes,Descargar del portal del SAT los CFDI emitidos y sus metadatos (01/01–07/01),fuera del sistema,no,360,,,Fuera del sistema por DEC-03/DEC-39: la aplicación no custodia e.firma ni contraseña del SAT
+23,1,auxiliar,aux_rcn,Comprobantes,Cargar ZIP y metadatos de emitidos,carga,sí,34.8,200,facturas/,CFDI_emitidos_0101-0701.zip: lote de 28 archivos: 28 nuevos · 0 reconocidos sin efecto · 0 aislados. | metadatos_emitidos.txt: 28 comprobantes emitidos según metadatos del 01/01/2027 al 07/01/2027 · 28 nuevos.
+24,1,auxiliar,aux_rcn,Comprobantes,Descargar del portal del SAT los CFDI recibidos y sus metadatos (01/01–07/01),fuera del sistema,no,360,,,Fuera del sistema por DEC-03/DEC-39: la aplicación no custodia e.firma ni contraseña del SAT
+25,1,auxiliar,aux_rcn,Comprobantes,Cargar ZIP y metadatos de recibidos,carga,sí,34.8,200,facturas/,CFDI_recibidos_0101-0701.zip: lote de 35 archivos: 35 nuevos · 0 reconocidos sin efecto · 0 aislados. | metadatos_recibidos.txt: 35 comprobantes recibidos según metadatos del 01/01/2027 al 07/01/2027 · 35 nuevos.
+26,1,auxiliar,aux_rcn,Comprobantes,Revisar la cobertura del periodo por día y sentido,consulta,sí,22.5,200,facturas/,
+27,1,auxiliar,aux_rcn,Bancos,Bajar de la banca en línea el estado BBVA 01/01–07/01,fuera del sistema,no,180,,,No hay conexión con el banco: el cliente comparte un acceso de consulta o manda el archivo
+28,1,auxiliar,aux_rcn,Bancos,Subir al buzón el estado BBVA 01/01–07/01 tal como sale del banco,carga,sí,13.8,200,buzon/subir/,1 archivo(s) recibido(s): cada uno quedó guardado tal cual y en proceso. Revisa su estado abajo.
+29,1,auxiliar,aux_rcn,Bancos,Descargar la plantilla del layout para el cliente (Excel con candidatos),descarga,sí,7.3,200,bancos/1/plantilla.xlsx,bancos/plantilla_layout_BBVA_0101-0701.xlsx
+30,1,auxiliar,aux_rcn,Bancos,Mandar la plantilla a la tesorería del cliente y dar seguimiento hasta recibir el layout,fuera del sistema,no,300,,,Sin la evidencia mínima decidida (pregunta 9) la columna «confirma» no aplica nada: la tesorería sigue mandando su layout
+31,1,auxiliar,aux_rcn,Bancos,Cargar el layout de la tesorería (21 renglones),carga,sí,13.8,200,bancos/1/layout/,"Layout: 21 confirmado(s), 0 a aclaración, 0 a rectificación, 0 rechazado(s), 0 sin cambio."
+32,1,auxiliar,aux_rcn,Por validar,Abrir la bandeja (comprobantes y banco semana 1),consulta,sí,8.5,200,bandeja/,
+33,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLC180404V03,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+34,1,auxiliar,aux_rcn,Por validar,Validar V-069 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+35,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLQ230618V17,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+36,1,auxiliar,aux_rcn,Por validar,Validar V-088 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+37,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLG220808V07,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+38,1,auxiliar,aux_rcn,Por validar,Revisar MB-0012: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+39,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLG211006V33,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+40,1,auxiliar,aux_rcn,Por validar,Revisar MB-0013: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+41,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLI231208V35,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+42,1,auxiliar,aux_rcn,Por validar,Validar V-004 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+43,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLE200606V05,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+44,1,auxiliar,aux_rcn,Por validar,Validar V-093 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+45,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLB170303V02,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+46,1,auxiliar,aux_rcn,Por validar,Validar V-021 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+47,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRE200606P05,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+48,1,auxiliar,aux_rcn,Por validar,Revisar MB-0007: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+49,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLC170602V29,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+50,1,auxiliar,aux_rcn,Por validar,Validar V-022 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+51,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLM180412V39,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+52,1,auxiliar,aux_rcn,Por validar,Validar V-076 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+53,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLD190505V04,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+54,1,auxiliar,aux_rcn,Por validar,Validar V-019 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+55,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLH230909V08,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+56,1,auxiliar,aux_rcn,Por validar,Validar V-100 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+57,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRQ220816P43,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+58,1,auxiliar,aux_rcn,Por validar,Revisar MB-0005: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+59,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRA160202P01,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+60,1,auxiliar,aux_rcn,Por validar,Validar C-073 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+61,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLN190513V40,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+62,1,auxiliar,aux_rcn,Por validar,Validar V-085 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+63,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRA150428P27,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+64,1,auxiliar,aux_rcn,Por validar,Revisar MB-0021: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+65,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRFC830404H03,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+66,1,auxiliar,aux_rcn,Por validar,Validar C-135 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+67,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRL180113P12,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+68,1,auxiliar,aux_rcn,Por validar,Validar C-087 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+69,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRG220808P07,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+70,1,auxiliar,aux_rcn,Por validar,Validar C-069 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+71,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLZ230327V26,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+72,1,auxiliar,aux_rcn,Por validar,Validar V-096 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+73,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRK171212P11,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+74,1,auxiliar,aux_rcn,Por validar,Validar C-038 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+75,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRF210707P06,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+76,1,auxiliar,aux_rcn,Por validar,Validar C-089 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+77,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRI151010P09,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+78,1,auxiliar,aux_rcn,Por validar,Validar C-062 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+79,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRD190505P04,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+80,1,auxiliar,aux_rcn,Por validar,Validar C-058 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+81,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLF210707V06,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+82,1,auxiliar,aux_rcn,Por validar,Revisar MB-0011: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+83,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLK171212V11,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+84,1,auxiliar,aux_rcn,Por validar,Validar V-073 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+85,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLM190214V13,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+86,1,auxiliar,aux_rcn,Por validar,Validar V-090 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+87,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLA160202V01,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+88,1,auxiliar,aux_rcn,Por validar,Revisar MB-0014: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+89,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRFB820303H02,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+90,1,auxiliar,aux_rcn,Por validar,Validar C-066 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+91,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLL180113V12,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+92,1,auxiliar,aux_rcn,Por validar,Validar V-080 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+93,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRD180703P30,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+94,1,auxiliar,aux_rcn,Por validar,Revisar MB-0001: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+95,1,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRY220226P25,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+96,1,auxiliar,aux_rcn,Por validar,Validar C-115 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+97,1,auxiliar,aux_rcn,Por validar,Validar MB-9001 (CAJA),decisión,sí,28.8,302,bandeja/validar/,banco_manual
+98,1,auxiliar,aux_rcn,Por validar,Abrir la bandeja (comprobantes y banco semana 1),consulta,sí,8.5,200,bandeja/,
+99,1,auxiliar,aux_rcn,Por validar,Validar V-054 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+100,1,auxiliar,aux_rcn,Por validar,Validar V-057 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+101,1,auxiliar,aux_rcn,Por validar,Validar C-011 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+102,1,auxiliar,aux_rcn,Por validar,Validar C-054 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+103,1,auxiliar,aux_rcn,Por validar,Validar C-108 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+104,1,auxiliar,aux_rcn,Por validar,Validar C-099 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+105,1,auxiliar,aux_rcn,Por validar,Validar V-055 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+106,1,auxiliar,aux_rcn,Por validar,Validar V-075 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+107,1,auxiliar,aux_rcn,Por validar,Validar C-122 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+108,1,auxiliar,aux_rcn,Por validar,Validar C-001 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+109,1,auxiliar,aux_rcn,Por validar,Validar C-144 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+110,1,auxiliar,aux_rcn,Por validar,Clasificar X-002 en 601-03-000 (regla RFC + ClaveProdServ) · sugerida (N5),decisión,sí,22.6,302,bandeja/corregir/,Mantenimiento a equipo de aire acondicionado
+111,1,auxiliar,aux_rcn,Por validar,Validar X-002 (PROVISION),decisión,sí,48.8,302,bandeja/validar/,cfdi_manual
+112,1,auxiliar,aux_rcn,Por validar,Validar C-086 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+113,1,auxiliar,aux_rcn,Por validar,Clasificar X-001 en 601-03-000 (regla RFC + ClaveProdServ),decisión,sí,38.3,302,bandeja/corregir/,Servicio de jardinería de enero
+114,1,auxiliar,aux_rcn,Por validar,Validar X-001 (PROVISION),decisión,sí,48.8,302,bandeja/validar/,cfdi_manual
+115,1,auxiliar,aux_rcn,Por validar,Validar V-061 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+116,1,auxiliar,aux_rcn,Por validar,Validar V-062 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+117,1,auxiliar,aux_rcn,Por validar,Validar C-039 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+118,1,auxiliar,aux_rcn,Por validar,Validar C-103 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+119,1,contador,contador,Reglas,Revisar los borradores de regla,consulta,sí,22.5,200,reglas/,
+120,1,contador,contador,Reglas,Aprobar la regla «PRE200606P05 + 01010101 → 601-03-000»,decisión,sí,26.3,200,reglas/19/aprobar/,"Regla aprobada v1: RFC PRE200606P05 + ClaveProdServ 01010101 → 601-03-000, vigente desde el 01/01/2027. Las propuestas vivas se prepararon de nuevo; lo publicado no cambia."
+121,1,contador,contador,Reglas,Aprobar la regla «PRI151010P09 + 01010101 → 601-03-000»,decisión,sí,26.3,200,reglas/18/aprobar/,"Regla aprobada v1: RFC PRI151010P09 + ClaveProdServ 01010101 → 601-03-000, vigente desde el 01/01/2027. Las propuestas vivas se prepararon de nuevo; lo publicado no cambia."
+122,1,contador,contador,Por validar,Abrir la bandeja (combinadas PUE de la semana 1 (DEC-38)),consulta,sí,8.5,200,bandeja/,
+123,1,contador,contador,Por validar,Validar MB-0012 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+124,1,contador,contador,Por validar,Validar MB-0020 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+125,1,contador,contador,Por validar,Validar MB-0013 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+126,1,contador,contador,Por validar,Validar MB-0005 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+127,1,contador,contador,Por validar,Validar MB-0004 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+128,1,contador,contador,Por validar,Validar MB-0019 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+129,1,contador,contador,Por validar,Validar MB-0011 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+130,1,contador,contador,Por validar,Validar MB-0007 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+131,1,contador,contador,Por validar,Validar MB-0008 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+132,1,contador,contador,Por validar,Validar MB-0006 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+133,1,contador,contador,Por validar,Validar MB-0021 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+134,1,contador,contador,Por validar,Validar MB-0003 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+135,1,contador,contador,Por validar,Validar MB-0002 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+136,1,contador,contador,Por validar,Validar MB-0014 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+137,1,contador,contador,Por validar,Validar MB-0001 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+138,1,contador,contador,Por validar,Validar MB-0018 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+139,1,contador,contador,Por validar,Validar MB-0009 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+140,1,contador,contador,Por validar,Validar MB-0010 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+141,1,contador,contador,Por validar,Validar MB-0016 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+142,1,contador,contador,Por validar,Validar MB-0017 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+143,1,contador,contador,Por validar,Validar MB-0015 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+144,2,auxiliar,aux_rcn,Mi día,Abrir «Mi día» al empezar la semana,consulta,sí,12.5,200,/despacho/mi-dia/,
+145,2,auxiliar,aux_rcn,Comprobantes,Descargar del portal del SAT los CFDI emitidos y sus metadatos (08/01–14/01),fuera del sistema,no,360,,,Fuera del sistema por DEC-03/DEC-39: la aplicación no custodia e.firma ni contraseña del SAT
+146,2,auxiliar,aux_rcn,Comprobantes,Cargar ZIP y metadatos de emitidos,carga,sí,34.8,200,facturas/,CFDI_emitidos_0801-1401.zip: lote de 22 archivos: 22 nuevos · 0 reconocidos sin efecto · 0 aislados. | metadatos_emitidos.txt: 21 comprobantes emitidos según metadatos del 08/01/2027 al 14/01/2027 · 21 nuevos.
+147,2,auxiliar,aux_rcn,Comprobantes,Descargar del portal del SAT los CFDI recibidos y sus metadatos (08/01–14/01),fuera del sistema,no,360,,,Fuera del sistema por DEC-03/DEC-39: la aplicación no custodia e.firma ni contraseña del SAT
+148,2,auxiliar,aux_rcn,Comprobantes,Cargar ZIP y metadatos de recibidos,carga,sí,34.8,200,facturas/,CFDI_recibidos_0801-1401.zip: lote de 38 archivos: 38 nuevos · 0 reconocidos sin efecto · 0 aislados. | metadatos_recibidos.txt: 38 comprobantes recibidos según metadatos del 08/01/2027 al 14/01/2027 · 38 nuevos.
+149,2,auxiliar,aux_rcn,Comprobantes,Revisar la cobertura del periodo por día y sentido,consulta,sí,22.5,200,facturas/,
+150,2,auxiliar,aux_rcn,Bancos,Bajar de la banca en línea el estado BBVA 08/01–14/01,fuera del sistema,no,180,,,No hay conexión con el banco: el cliente comparte un acceso de consulta o manda el archivo
+151,2,auxiliar,aux_rcn,Bancos,Subir al buzón el estado BBVA 08/01–14/01 tal como sale del banco,carga,sí,13.8,200,buzon/subir/,1 archivo(s) recibido(s): cada uno quedó guardado tal cual y en proceso. Revisa su estado abajo.
+152,2,auxiliar,aux_rcn,Bancos,Descargar la plantilla del layout para el cliente (Excel con candidatos),descarga,sí,7.3,200,bancos/1/plantilla.xlsx,bancos/plantilla_layout_BBVA_0801-1401.xlsx
+153,2,auxiliar,aux_rcn,Bancos,Mandar la plantilla a la tesorería del cliente y dar seguimiento hasta recibir el layout,fuera del sistema,no,300,,,Sin la evidencia mínima decidida (pregunta 9) la columna «confirma» no aplica nada: la tesorería sigue mandando su layout
+154,2,auxiliar,aux_rcn,Bancos,Cargar el layout de la tesorería (20 renglones),carga,sí,13.8,200,bancos/1/layout/,"Layout: 20 confirmado(s), 0 a aclaración, 0 a rectificación, 0 rechazado(s), 0 sin cambio."
+155,2,auxiliar,aux_rcn,Por validar,Abrir la bandeja (comprobantes y banco semana 2),consulta,sí,8.5,200,bandeja/,
+156,2,auxiliar,aux_rcn,Por validar,Validar C-031 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+157,2,auxiliar,aux_rcn,Por validar,Validar C-121 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+158,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRH210105P60,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+159,2,auxiliar,aux_rcn,Por validar,Validar C-076 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+160,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRFJ811111H10,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+161,2,auxiliar,aux_rcn,Por validar,Revisar MB-0030: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+162,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRO200614P41,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+163,2,auxiliar,aux_rcn,Por validar,Revisar MB-0034: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+164,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRFL820311H38,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+165,2,auxiliar,aux_rcn,Por validar,Revisar MB-0035: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+166,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRD170901P56,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+167,2,auxiliar,aux_rcn,Por validar,Revisar MB-0036: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+168,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLN200315V14,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+169,2,auxiliar,aux_rcn,Por validar,Validar V-015 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+170,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRH230909P08,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+171,2,auxiliar,aux_rcn,Por validar,Validar C-111 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+172,2,auxiliar,aux_rcn,Por validar,Validar C-017 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+173,2,auxiliar,aux_rcn,Por validar,Validar C-130 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+174,2,auxiliar,aux_rcn,Por validar,Validar C-063 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+175,2,auxiliar,aux_rcn,Por validar,Validar V-049 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+176,2,auxiliar,aux_rcn,Por validar,Validar C-041 (PROVISION),decisión,sí,21.8,302,bandeja/validar/,cfdi_regla
+177,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLJ150109V36,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+178,2,auxiliar,aux_rcn,Por validar,Revisar MB-0026: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+179,2,auxiliar,aux_rcn,Por validar,Validar C-048 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+180,2,auxiliar,aux_rcn,Por validar,Validar V-084 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+181,2,auxiliar,aux_rcn,Por validar,Validar V-067 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+182,2,auxiliar,aux_rcn,Por validar,Validar C-136 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+183,2,auxiliar,aux_rcn,Por validar,Validar C-051 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+184,2,auxiliar,aux_rcn,Por validar,Validar C-084 (PROVISION),decisión,sí,15.5,302,bandeja/validar/,cfdi_regla · plegada
+185,2,auxiliar,aux_rcn,Por validar,Validar V-077 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+186,2,auxiliar,aux_rcn,Por validar,Validar C-019 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+187,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRZ230327P26,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+188,2,auxiliar,aux_rcn,Por validar,Revisar MB-0022: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+189,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLE190804V31,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+190,2,auxiliar,aux_rcn,Por validar,Validar V-009 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+191,2,auxiliar,aux_rcn,Por validar,Validar V-003 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+192,2,auxiliar,aux_rcn,Por validar,Validar C-055 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+193,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLF200905V32,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+194,2,auxiliar,aux_rcn,Por validar,Validar V-031 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+195,2,auxiliar,aux_rcn,Por validar,Validar V-037 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+196,2,auxiliar,aux_rcn,Por validar,Validar V-016 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+197,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLD180703V30,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+198,2,auxiliar,aux_rcn,Por validar,Revisar MB-0041: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+199,2,auxiliar,aux_rcn,Por validar,Validar V-017 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+200,2,auxiliar,aux_rcn,Por validar,Validar V-065 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+201,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRV180121P48,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+202,2,auxiliar,aux_rcn,Por validar,Validar C-116 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+203,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRC160828P55,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+204,2,auxiliar,aux_rcn,Por validar,Validar C-077 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+205,2,auxiliar,aux_rcn,Por validar,Validar V-045 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+206,2,auxiliar,aux_rcn,Por validar,Validar C-005 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+207,2,auxiliar,aux_rcn,Por validar,Clasificar X-004 en 601-07-000 (regla RFC + ClaveProdServ),decisión,sí,38.3,302,bandeja/corregir/,Material de limpieza
+208,2,auxiliar,aux_rcn,Por validar,Validar X-004 (PROVISION),decisión,sí,48.8,302,bandeja/validar/,cfdi_manual
+209,2,auxiliar,aux_rcn,Por validar,Validar X-003 (PROVISION),decisión,sí,21.8,302,bandeja/validar/,cfdi_regla
+210,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRH221107P34,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+211,2,auxiliar,aux_rcn,Por validar,Validar C-128 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+212,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRB160501P28,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+213,2,auxiliar,aux_rcn,Por validar,Validar C-114 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+214,2,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRQ230618P17,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+215,2,auxiliar,aux_rcn,Por validar,Validar C-141 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+216,2,auxiliar,aux_rcn,Por validar,Abrir la bandeja (comprobantes y banco semana 2),consulta,sí,8.5,200,bandeja/,
+217,2,auxiliar,aux_rcn,Por validar,Validar C-006 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+218,2,auxiliar,aux_rcn,Por validar,Validar C-059 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+219,2,auxiliar,aux_rcn,Por validar,Validar C-072 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+220,2,auxiliar,aux_rcn,Por validar,Validar V-032 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+221,2,auxiliar,aux_rcn,Por validar,Validar C-142 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+222,2,contador,contador,Reglas,Revisar los borradores de regla,consulta,sí,22.5,200,reglas/,
+223,2,contador,contador,Reglas,Aprobar la regla «PRL180113P12 + 01010101 → 601-07-000»,decisión,sí,26.3,200,reglas/20/aprobar/,"Regla aprobada v1: RFC PRL180113P12 + ClaveProdServ 01010101 → 601-07-000, vigente desde el 01/01/2027. Las propuestas vivas se prepararon de nuevo; lo publicado no cambia."
+224,2,contador,contador,Por validar,Abrir la bandeja (combinadas PUE de la semana 2 (DEC-38)),consulta,sí,8.5,200,bandeja/,
+225,2,contador,contador,Por validar,Validar MB-0030 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+226,2,contador,contador,Por validar,Validar MB-0034 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+227,2,contador,contador,Por validar,Validar MB-0035 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+228,2,contador,contador,Por validar,Validar MB-0037 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+229,2,contador,contador,Por validar,Validar MB-0025 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+230,2,contador,contador,Por validar,Validar MB-0036 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+231,2,contador,contador,Por validar,Validar MB-0039 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+232,2,contador,contador,Por validar,Validar MB-0026 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+233,2,contador,contador,Por validar,Validar MB-0029 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+234,2,contador,contador,Por validar,Validar MB-0024 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+235,2,contador,contador,Por validar,Validar MB-0027 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+236,2,contador,contador,Por validar,Validar MB-0038 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+237,2,contador,contador,Por validar,Validar MB-0032 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+238,2,contador,contador,Por validar,Validar MB-0022 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+239,2,contador,contador,Por validar,Validar MB-0031 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+240,2,contador,contador,Por validar,Validar MB-0028 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+241,2,contador,contador,Por validar,Validar MB-0041 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+242,2,contador,contador,Por validar,Validar MB-0023 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+243,2,contador,contador,Por validar,Validar MB-0033 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+244,2,contador,contador,Por validar,Validar MB-0040 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+245,3,auxiliar,aux_rcn,Mi día,Abrir «Mi día» al empezar la semana,consulta,sí,12.5,200,/despacho/mi-dia/,
+246,3,auxiliar,aux_rcn,Comprobantes,Descargar del portal del SAT los CFDI emitidos y sus metadatos (15/01–21/01),fuera del sistema,no,360,,,Fuera del sistema por DEC-03/DEC-39: la aplicación no custodia e.firma ni contraseña del SAT
+247,3,auxiliar,aux_rcn,Comprobantes,Cargar ZIP y metadatos de emitidos,carga,sí,34.8,200,facturas/,CFDI_emitidos_1501-2101.zip: lote de 24 archivos: 24 nuevos · 0 reconocidos sin efecto · 0 aislados. | metadatos_emitidos.txt: 24 comprobantes emitidos según metadatos del 15/01/2027 al 21/01/2027 · 24 nuevos.
+248,3,auxiliar,aux_rcn,Comprobantes,Descargar del portal del SAT los CFDI recibidos y sus metadatos (15/01–21/01),fuera del sistema,no,360,,,Fuera del sistema por DEC-03/DEC-39: la aplicación no custodia e.firma ni contraseña del SAT
+249,3,auxiliar,aux_rcn,Comprobantes,Cargar ZIP y metadatos de recibidos,carga,sí,34.8,200,facturas/,CFDI_recibidos_1501-2101.zip: lote de 51 archivos: 50 nuevos · 0 reconocidos sin efecto · 1 aislado. | CFDI_recibidos_1501-2101.zip › Z-9.xml: ING-RFC · El XML (UUID …23E3) no es de RCN1905153K7 ni para RCN1905153K7: no pertenece a esta empresa. | metadatos_recibidos.txt: 50 comprobantes recibidos s
+250,3,auxiliar,aux_rcn,Comprobantes,Revisar la cobertura del periodo por día y sentido,consulta,sí,22.5,200,facturas/,
+251,3,auxiliar,aux_rcn,Bancos,Bajar de la banca en línea el estado BBVA 15/01–21/01,fuera del sistema,no,180,,,No hay conexión con el banco: el cliente comparte un acceso de consulta o manda el archivo
+252,3,auxiliar,aux_rcn,Bancos,Subir al buzón el estado BBVA 15/01–21/01 tal como sale del banco,carga,sí,13.8,200,buzon/subir/,1 archivo(s) recibido(s): cada uno quedó guardado tal cual y en proceso. Revisa su estado abajo.
+253,3,auxiliar,aux_rcn,Bancos,Descargar la plantilla del layout para el cliente (Excel con candidatos),descarga,sí,7.3,200,bancos/1/plantilla.xlsx,bancos/plantilla_layout_BBVA_1501-2101.xlsx
+254,3,auxiliar,aux_rcn,Bancos,Mandar la plantilla a la tesorería del cliente y dar seguimiento hasta recibir el layout,fuera del sistema,no,300,,,Sin la evidencia mínima decidida (pregunta 9) la columna «confirma» no aplica nada: la tesorería sigue mandando su layout
+255,3,auxiliar,aux_rcn,Bancos,Cargar el layout de la tesorería (33 renglones),carga,sí,13.8,200,bancos/1/layout/,"Layout: 33 confirmado(s), 0 a aclaración, 0 a rectificación, 0 rechazado(s), 0 sin cambio."
+256,3,auxiliar,aux_rcn,Por validar,Abrir la bandeja (comprobantes y banco semana 3),consulta,sí,8.5,200,bandeja/,
+257,3,auxiliar,aux_rcn,Por validar,Validar MB-0055 (COBRO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+258,3,auxiliar,aux_rcn,Por validar,Validar MB-0053 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+259,3,auxiliar,aux_rcn,Por validar,Validar MB-0070 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+260,3,auxiliar,aux_rcn,Por validar,Validar MB-0052 (PAGO),decisión,sí,16.8,302,bandeja/validar/,banco_layout · plegada
+261,3,auxiliar,aux_rcn,Por validar,Validar C-104 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+262,3,auxiliar,aux_rcn,Por validar,Validar MB-0071 (PAGO),decisión,sí,16.8,302,bandeja/validar/,banco_layout · plegada
+263,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRFW840222H49,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+264,3,auxiliar,aux_rcn,Por validar,Validar C-022 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+265,3,auxiliar,aux_rcn,Por validar,Validar MB-0059 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+266,3,auxiliar,aux_rcn,Por validar,Validar C-143 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+267,3,auxiliar,aux_rcn,Por validar,Validar MB-0043 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+268,3,auxiliar,aux_rcn,Por validar,Validar C-098 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+269,3,auxiliar,aux_rcn,Por validar,Validar C-088 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+270,3,auxiliar,aux_rcn,Por validar,Validar C-078 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+271,3,auxiliar,aux_rcn,Por validar,Validar V-059 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+272,3,auxiliar,aux_rcn,Por validar,Validar V-066 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+273,3,auxiliar,aux_rcn,Por validar,Validar MB-0142 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+274,3,auxiliar,aux_rcn,Por validar,Validar MB-0143 (PAGO),decisión,sí,16.8,302,bandeja/validar/,banco_layout · plegada
+275,3,auxiliar,aux_rcn,Por validar,Validar C-060 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+276,3,auxiliar,aux_rcn,Por validar,Validar V-025 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+277,3,auxiliar,aux_rcn,Por validar,Validar V-086 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+278,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLR150719V18,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+279,3,auxiliar,aux_rcn,Por validar,Revisar MB-0054: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+280,3,auxiliar,aux_rcn,Por validar,Validar V-005 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+281,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRF191103P58,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+282,3,auxiliar,aux_rcn,Por validar,Revisar MB-0049: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+283,3,auxiliar,aux_rcn,Por validar,Validar X-005 (PROVISION),decisión,sí,21.8,302,bandeja/validar/,cfdi_regla
+284,3,auxiliar,aux_rcn,Por validar,Validar C-090 (PROVISION),decisión,sí,15.5,302,bandeja/validar/,cfdi_regla · plegada
+285,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLS160820V19,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+286,3,auxiliar,aux_rcn,Por validar,Validar V-007 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+287,3,auxiliar,aux_rcn,Por validar,Validar C-024 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+288,3,auxiliar,aux_rcn,Por validar,Validar V-014 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+289,3,auxiliar,aux_rcn,Por validar,Validar V-048 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+290,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLL170311V38,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+291,3,auxiliar,aux_rcn,Por validar,Validar V-071 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+292,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRS160820P19,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+293,3,auxiliar,aux_rcn,Por validar,Revisar MB-0069: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+294,3,auxiliar,aux_rcn,Por validar,Validar V-078 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+295,3,auxiliar,aux_rcn,Por validar,Validar C-126 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+296,3,auxiliar,aux_rcn,Por validar,Validar C-113 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+297,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRK160210P37,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+298,3,auxiliar,aux_rcn,Por validar,Validar C-129 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+299,3,auxiliar,aux_rcn,Por validar,Validar V-043 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+300,3,auxiliar,aux_rcn,Por validar,Validar C-096 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+301,3,auxiliar,aux_rcn,Por validar,Validar X-006 (PROVISION),decisión,sí,21.8,302,bandeja/validar/,cfdi_regla
+302,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRX200323P50,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+303,3,auxiliar,aux_rcn,Por validar,Validar C-021 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+304,3,auxiliar,aux_rcn,Por validar,Validar C-013 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+305,3,auxiliar,aux_rcn,Por validar,Validar C-134 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+306,3,auxiliar,aux_rcn,Por validar,Validar C-083 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+307,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRE181002P57,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+308,3,auxiliar,aux_rcn,Por validar,Validar C-092 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+309,3,auxiliar,aux_rcn,Por validar,Validar C-023 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+310,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLO210416V15,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+311,3,auxiliar,aux_rcn,Por validar,Validar V-053 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+312,3,auxiliar,aux_rcn,Por validar,Validar C-110 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+313,3,auxiliar,aux_rcn,Por validar,Validar C-137 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+314,3,auxiliar,aux_rcn,Por validar,Validar C-004 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+315,3,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRT161119P46,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+316,3,auxiliar,aux_rcn,Por validar,Validar C-053 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+317,3,auxiliar,aux_rcn,Por validar,Validar C-138 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+318,3,auxiliar,aux_rcn,Por validar,Validar C-027 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+319,3,auxiliar,aux_rcn,Por validar,Validar C-029 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+320,3,auxiliar,aux_rcn,Por validar,Validar C-147 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+321,3,auxiliar,aux_rcn,Por validar,Abrir la bandeja (comprobantes y banco semana 3),consulta,sí,8.5,200,bandeja/,
+322,3,auxiliar,aux_rcn,Por validar,Validar C-105 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+323,3,auxiliar,aux_rcn,Por validar,Validar V-027 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+324,3,contador,contador,Por validar,Abrir la bandeja (combinadas PUE de la semana 3 (DEC-38)),consulta,sí,8.5,200,bandeja/,
+325,3,contador,contador,Por validar,Validar MB-0066 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+326,3,contador,contador,Por validar,Validar MB-0068 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+327,3,contador,contador,Por validar,Validar MB-0045 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+328,3,contador,contador,Por validar,Validar MB-0057 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+329,3,contador,contador,Por validar,Validar MB-0058 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+330,3,contador,contador,Por validar,Validar MB-0064 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+331,3,contador,contador,Por validar,Validar MB-0056 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+332,3,contador,contador,Por validar,Validar MB-0051 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+333,3,contador,contador,Por validar,Validar MB-0046 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+334,3,contador,contador,Por validar,Validar MB-0065 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+335,3,contador,contador,Por validar,Validar MB-0054 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+336,3,contador,contador,Por validar,Validar MB-0044 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+337,3,contador,contador,Por validar,Validar MB-0049 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+338,3,contador,contador,Por validar,Validar MB-0067 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+339,3,contador,contador,Por validar,Validar MB-0047 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+340,3,contador,contador,Por validar,Validar MB-0048 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+341,3,contador,contador,Por validar,Validar MB-0050 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+342,3,contador,contador,Por validar,Validar MB-0069 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+343,3,contador,contador,Por validar,Validar MB-0042 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+344,3,contador,contador,Por validar,Validar MB-0063 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+345,3,contador,contador,Por validar,Validar MB-0062 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+346,3,contador,contador,Por validar,Validar MB-0072 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+347,3,contador,contador,Por validar,Validar MB-0061 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+348,3,contador,contador,Por validar,Validar MB-0060 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+349,4,auxiliar,aux_rcn,Mi día,Abrir «Mi día» al empezar la semana,consulta,sí,12.5,200,/despacho/mi-dia/,
+350,4,auxiliar,aux_rcn,Comprobantes,Descargar del portal del SAT los CFDI emitidos y sus metadatos (22/01–31/01),fuera del sistema,no,360,,,Fuera del sistema por DEC-03/DEC-39: la aplicación no custodia e.firma ni contraseña del SAT
+351,4,auxiliar,aux_rcn,Comprobantes,Cargar ZIP y metadatos de emitidos,carga,sí,34.8,200,facturas/,CFDI_emitidos_2201-3101.zip: lote de 39 archivos: 38 nuevos · 1 reconocido sin efecto · 0 aislados. | metadatos_emitidos.txt: 39 comprobantes emitidos según metadatos del 22/01/2027 al 31/01/2027 · 39 nuevos.
+352,4,auxiliar,aux_rcn,Comprobantes,Descargar del portal del SAT los CFDI recibidos y sus metadatos (22/01–31/01),fuera del sistema,no,360,,,Fuera del sistema por DEC-03/DEC-39: la aplicación no custodia e.firma ni contraseña del SAT
+353,4,auxiliar,aux_rcn,Comprobantes,Cargar ZIP y metadatos de recibidos,carga,sí,34.8,200,facturas/,CFDI_recibidos_2201-3101.zip: lote de 52 archivos: 52 nuevos · 0 reconocidos sin efecto · 0 aislados. | metadatos_recibidos.txt: 52 comprobantes recibidos según metadatos del 22/01/2027 al 31/01/2027 · 52 nuevos.
+354,4,auxiliar,aux_rcn,Comprobantes,Revisar la cobertura del periodo por día y sentido,consulta,sí,22.5,200,facturas/,
+355,4,auxiliar,aux_rcn,Bancos,Bajar de la banca en línea el estado BBVA 22/01–31/01,fuera del sistema,no,180,,,No hay conexión con el banco: el cliente comparte un acceso de consulta o manda el archivo
+356,4,auxiliar,aux_rcn,Bancos,Subir al buzón el estado BBVA 22/01–31/01 tal como sale del banco,carga,sí,13.8,200,buzon/subir/,1 archivo(s) recibido(s): cada uno quedó guardado tal cual y en proceso. Revisa su estado abajo.
+357,4,auxiliar,aux_rcn,Bancos,Descargar la plantilla del layout para el cliente (Excel con candidatos),descarga,sí,7.3,200,bancos/1/plantilla.xlsx,bancos/plantilla_layout_BBVA_2201-3101.xlsx
+358,4,auxiliar,aux_rcn,Bancos,Mandar la plantilla a la tesorería del cliente y dar seguimiento hasta recibir el layout,fuera del sistema,no,300,,,Sin la evidencia mínima decidida (pregunta 9) la columna «confirma» no aplica nada: la tesorería sigue mandando su layout
+359,4,auxiliar,aux_rcn,Bancos,Cargar el layout de la tesorería (46 renglones),carga,sí,13.8,200,bancos/1/layout/,"Layout: 46 confirmado(s), 0 a aclaración, 0 a rectificación, 0 rechazado(s), 0 sin cambio."
+360,4,auxiliar,aux_rcn,Por validar,Abrir la bandeja (comprobantes y banco semana 4),consulta,sí,8.5,200,bandeja/,
+361,4,auxiliar,aux_rcn,Por validar,Validar MB-0114 (COBRO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+362,4,auxiliar,aux_rcn,Por validar,Validar MB-0111 (COBRO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+363,4,auxiliar,aux_rcn,Por validar,Validar MB-0113 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+364,4,auxiliar,aux_rcn,Por validar,Validar V-030 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+365,4,auxiliar,aux_rcn,Por validar,Validar MB-0093 (COBRO),decisión,sí,16.8,302,bandeja/validar/,banco_layout · plegada
+366,4,auxiliar,aux_rcn,Por validar,Validar MB-0106 (COBRO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+367,4,auxiliar,aux_rcn,Por validar,Validar MB-0108 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+368,4,auxiliar,aux_rcn,Por validar,Validar C-148 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+369,4,auxiliar,aux_rcn,Por validar,Validar MB-0094 (COBRO),decisión,sí,16.8,302,bandeja/validar/,banco_layout · plegada
+370,4,auxiliar,aux_rcn,Por validar,Validar MB-0103 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+371,4,auxiliar,aux_rcn,Por validar,Validar MB-0102 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+372,4,auxiliar,aux_rcn,Por validar,Validar MB-0112 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+373,4,auxiliar,aux_rcn,Por validar,Validar MB-0078 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+374,4,auxiliar,aux_rcn,Por validar,Validar MB-0110 (COBRO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+375,4,auxiliar,aux_rcn,Por validar,Validar MB-0088 (PAGO),decisión,sí,16.8,302,bandeja/validar/,banco_layout · plegada
+376,4,auxiliar,aux_rcn,Por validar,Validar C-030 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+377,4,auxiliar,aux_rcn,Por validar,Validar MB-0107 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+378,4,auxiliar,aux_rcn,Por validar,Validar MB-0109 (PAGO),decisión,sí,16.8,302,bandeja/validar/,banco_layout · plegada
+379,4,auxiliar,aux_rcn,Por validar,Validar MB-0201 (COBRO),decisión,sí,16.8,302,bandeja/validar/,banco_layout · plegada
+380,4,auxiliar,aux_rcn,Por validar,Validar MB-0300 (COBRO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+381,4,auxiliar,aux_rcn,Por validar,Validar MB-0101 (PAGO),decisión,sí,16.8,302,bandeja/validar/,banco_layout · plegada
+382,4,auxiliar,aux_rcn,Por validar,Validar MB-0095 (COBRO),decisión,sí,16.8,302,bandeja/validar/,banco_layout · plegada
+383,4,auxiliar,aux_rcn,Por validar,Validar C-075 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+384,4,auxiliar,aux_rcn,Por validar,Validar V-038 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+385,4,auxiliar,aux_rcn,Por validar,Validar C-064 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+386,4,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRT170921P20,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+387,4,auxiliar,aux_rcn,Por validar,Validar C-067 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+388,4,auxiliar,aux_rcn,Por validar,Validar V-052 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+389,4,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLI151010V09,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+390,4,auxiliar,aux_rcn,Por validar,Revisar MB-0075: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+391,4,auxiliar,aux_rcn,Por validar,Validar MB-0230 (COBRO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+392,4,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRN200315P14,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+393,4,auxiliar,aux_rcn,Por validar,Validar C-035 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+394,4,auxiliar,aux_rcn,Por validar,Validar C-042 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+395,4,auxiliar,aux_rcn,Por validar,Validar C-036 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+396,4,auxiliar,aux_rcn,Por validar,Validar MB-0077 (PAGO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+397,4,auxiliar,aux_rcn,Por validar,Validar C-085 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+398,4,auxiliar,aux_rcn,Por validar,Validar MB-0301 (COBRO),decisión,sí,23.8,302,bandeja/validar/,banco_layout
+399,4,auxiliar,aux_rcn,Por validar,Validar C-008 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+400,4,auxiliar,aux_rcn,Por validar,Validar C-100 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+401,4,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo CLB160501V28,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+402,4,auxiliar,aux_rcn,Por validar,Validar V-023 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+403,4,auxiliar,aux_rcn,Por validar,Validar V-008 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+404,4,auxiliar,aux_rcn,Por validar,Validar V-081 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+405,4,auxiliar,aux_rcn,Por validar,Validar V-006 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+406,4,auxiliar,aux_rcn,Por validar,Validar V-068 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+407,4,auxiliar,aux_rcn,Por validar,Validar C-032 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+408,4,auxiliar,aux_rcn,Por validar,Validar C-095 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+409,4,auxiliar,aux_rcn,Por validar,Validar V-094 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+410,4,auxiliar,aux_rcn,Por validar,Validar V-064 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+411,4,auxiliar,aux_rcn,Por validar,Validar X-008 (PROVISION),decisión,sí,15.5,302,bandeja/validar/,cfdi_regla · plegada
+412,4,auxiliar,aux_rcn,Por validar,Validar V-024 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+413,4,auxiliar,aux_rcn,Por validar,Validar V-099 (PROVISION),decisión,sí,18.8,302,bandeja/validar/,venta
+414,4,auxiliar,aux_rcn,Por validar,Validar V-033 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+415,4,auxiliar,aux_rcn,Por validar,Validar V-029 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+416,4,auxiliar,aux_rcn,Por validar,Validar C-080 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+417,4,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRR150719P18,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+418,4,auxiliar,aux_rcn,Por validar,Revisar MB-0073: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+419,4,auxiliar,aux_rcn,Por validar,Validar V-034 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+420,4,auxiliar,aux_rcn,Por validar,Validar C-125 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+421,4,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRU171220P47,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+422,4,auxiliar,aux_rcn,Por validar,Revisar MB-0082: aún no se puede validar,consulta,sí,15.0,,,botón deshabilitado
+423,4,auxiliar,aux_rcn,Por validar,Validar C-018 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+424,4,auxiliar,aux_rcn,Por validar,Validar X-007 (PROVISION),decisión,sí,15.5,302,bandeja/validar/,cfdi_regla · plegada
+425,4,auxiliar,aux_rcn,Por validar,Confirmar tercero nuevo PRS151018P45,decisión,sí,9.3,302,bandeja/confirmar-tercero/,
+426,4,auxiliar,aux_rcn,Por validar,Validar C-109 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+427,4,auxiliar,aux_rcn,Por validar,Validar C-068 (PROVISION),decisión,sí,28.8,302,bandeja/validar/,cfdi_n3
+428,4,auxiliar,aux_rcn,Por validar,Validar C-046 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+429,4,auxiliar,aux_rcn,Por validar,Validar C-133 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+430,4,auxiliar,aux_rcn,Por validar,Validar C-149 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+431,4,auxiliar,aux_rcn,Por validar,Validar C-102 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+432,4,auxiliar,aux_rcn,Por validar,Validar C-139 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+433,4,auxiliar,aux_rcn,Por validar,Validar MB-9004 (COMISION),decisión,sí,28.8,302,bandeja/validar/,banco_manual
+434,4,auxiliar,aux_rcn,Por validar,Validar C-044 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+435,4,auxiliar,aux_rcn,Por validar,Validar C-028 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+436,4,auxiliar,aux_rcn,Por validar,Validar C-101 (PROVISION),decisión,sí,20.1,302,bandeja/validar/,cfdi_n3 · plegada
+437,4,auxiliar,aux_rcn,Por validar,Validar MB-9006 (COMISION),decisión,sí,28.8,302,bandeja/validar/,banco_manual
+438,4,auxiliar,aux_rcn,Por validar,Validar MB-9005 (COMISION),decisión,sí,28.8,302,bandeja/validar/,banco_manual
+439,4,auxiliar,aux_rcn,Por validar,Validar MB-9007 (COMISION),decisión,sí,28.8,302,bandeja/validar/,banco_manual
+440,4,auxiliar,aux_rcn,Por validar,Abrir la bandeja (comprobantes y banco semana 4),consulta,sí,8.5,200,bandeja/,
+441,4,auxiliar,aux_rcn,Por validar,Validar V-089 (PROVISION),decisión,sí,13.6,302,bandeja/validar/,venta · plegada
+442,4,contador,contador,Por validar,Abrir la bandeja (combinadas PUE de la semana 4 (DEC-38)),consulta,sí,8.5,200,bandeja/,
+443,4,contador,contador,Por validar,Validar MB-0081 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+444,4,contador,contador,Por validar,Validar MB-0099 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+445,4,contador,contador,Por validar,Validar MB-0084 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+446,4,contador,contador,Por validar,Validar MB-0083 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+447,4,contador,contador,Por validar,Validar MB-0075 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+448,4,contador,contador,Por validar,Validar MB-0086 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+449,4,contador,contador,Por validar,Validar MB-0087 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+450,4,contador,contador,Por validar,Validar MB-0089 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+451,4,contador,contador,Por validar,Validar MB-0104 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+452,4,contador,contador,Por validar,Validar MB-0098 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+453,4,contador,contador,Por validar,Validar MB-0074 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+454,4,contador,contador,Por validar,Validar MB-0097 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+455,4,contador,contador,Por validar,Validar MB-0105 (COBRO),decisión,sí,33.8,302,bandeja/validar/,combinada
+456,4,contador,contador,Por validar,Validar MB-0080 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+457,4,contador,contador,Por validar,Validar MB-0096 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+458,4,contador,contador,Por validar,Validar MB-0100 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+459,4,contador,contador,Por validar,Validar MB-0073 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+460,4,contador,contador,Por validar,Validar MB-0092 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+461,4,contador,contador,Por validar,Validar MB-0091 (COBRO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+462,4,contador,contador,Por validar,Validar MB-0085 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+463,4,contador,contador,Por validar,Validar MB-0082 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+464,4,contador,contador,Por validar,Validar MB-0079 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+465,4,contador,contador,Por validar,Validar MB-0076 (PAGO),decisión,sí,33.8,302,bandeja/validar/,combinada
+466,4,contador,contador,Por validar,Validar MB-0090 (PAGO),decisión,sí,23.3,302,bandeja/validar/,combinada · plegada
+467,5,auxiliar,aux_rcn,Bancos,Bajar de la banca en línea el estado Banorte de enero,fuera del sistema,no,180,,,
+468,5,auxiliar,aux_rcn,Bancos,Importar el estado definitivo de Banorte tal como sale del banco,carga,sí,16.8,200,bancos/2/importar/,"Corte 01/01–31/01 de Banorte ···5521: 4 movimiento(s) nuevo(s), 0 ya conocido(s). Saldo inicial 0.00 + abonos 203,000.00 − cargos 230.84 = 202,769.16 ✓"
+469,5,auxiliar,aux_rcn,Bancos,Abrir NB-0002,consulta,sí,10.5,200,bancos/movimiento/129/,
+470,5,auxiliar,aux_rcn,Bancos,Pedir aclaración del depósito sin referencia,decisión,sí,13.3,200,bancos/movimiento/129/aclarar/,ACL-0001 abierta para NB-0002; vence el 09/02/2027.
+471,5,auxiliar,aux_rcn,Bancos,Preguntar al cliente por el depósito sin referencia y dar seguimiento por correo,fuera del sistema,no,300,,,
+472,5,auxiliar,aux_rcn,Bancos,Bajar de la banca en línea el estado definitivo de BBVA de enero,fuera del sistema,no,120,,,
+473,5,auxiliar,aux_rcn,Bancos,Importar el estado definitivo de BBVA tal como sale del banco,carga,sí,16.8,200,bancos/1/importar/,"Corte 01/01–31/01 de BBVA ···4471: 0 movimiento(s) nuevo(s), 127 ya conocido(s). Saldo inicial 1,500,000.00 + abonos 1,635,245.51 − cargos 1,495,621.41 = 1,639,624.10 ✓"
+474,5,auxiliar,aux_rcn,Por validar,Abrir la bandeja (identificación manual),consulta,sí,8.5,200,bandeja/,
+475,5,auxiliar,aux_rcn,Por validar,Validar TR-AUTO-MB-9002 (TRASPASO),decisión,sí,28.8,302,bandeja/validar/,banco_manual
+476,5,auxiliar,aux_rcn,Por validar,Validar NB-0003 (COMISION),decisión,sí,28.8,302,bandeja/validar/,banco_manual
+477,5,auxiliar,aux_rcn,Por validar,Validar NB-0004 (COMISION),decisión,sí,28.8,302,bandeja/validar/,banco_manual
+478,5,auxiliar,aux_rcn,Comprobantes,Bajar del portal del banco el CFDI de comisiones de enero (dos bancos),fuera del sistema,no,120,,,
+479,5,auxiliar,aux_rcn,Comprobantes,Subir al buzón los CFDI de comisiones de los bancos,carga,sí,13.8,200,buzon/subir/,1 archivo(s) recibido(s): cada uno quedó guardado tal cual y en proceso. Revisa su estado abajo.
+480,5,auxiliar,aux_rcn,Comprobantes,Subir al buzón el CFDI de comisiones de Banorte,carga,sí,13.8,200,buzon/subir/,1 archivo(s) recibido(s): cada uno quedó guardado tal cual y en proceso. Revisa su estado abajo.
+481,5,auxiliar,aux_rcn,Caja chica,Subir al buzón la relación de vales del custodio,carga,sí,13.8,200,buzon/subir/,1 archivo(s) recibido(s): cada uno quedó guardado tal cual y en proceso. Revisa su estado abajo.
+482,5,auxiliar,aux_rcn,Caja chica,Revisar los vales importados,consulta,sí,22.5,200,bancos/caja/,
+483,5,auxiliar,aux_rcn,Caja chica,Proponer el consumo de los vales,captura,sí,7.8,200,bancos/caja/1/consumo/,"Consumo DC-0001 por 3,544.00 preparado: valídalo en «Por validar». La reposición es otro hecho: llega con el retiro del banco."
+484,5,auxiliar,aux_rcn,Por validar,Abrir la bandeja (consumo de caja),consulta,sí,8.5,200,bandeja/,
+485,5,auxiliar,aux_rcn,Por validar,Validar DC-0001 (CONSUMO_CAJA),decisión,sí,43.8,302,bandeja/validar/,caja
+486,5,auxiliar,aux_rcn,Bancos,Aplicar las reglas a lo pendiente (reposición de caja),captura,sí,3.8,200,bancos/reglas/,1 movimiento(s) con propuesta nueva.
+487,5,auxiliar,aux_rcn,Por validar,Abrir la bandeja (reposición de caja),consulta,sí,8.5,200,bandeja/,
+488,5,auxiliar,aux_rcn,Por validar,Validar MB-9003 (CAJA),decisión,sí,28.8,302,bandeja/validar/,banco_manual
+489,5,auxiliar,aux_rcn,Bancos,Recibir de la tesorería la corrección del layout (v2) de MB-0201,fuera del sistema,no,180,,,
+490,5,auxiliar,aux_rcn,Bancos,Cargar el layout v2 de MB-0201,carga,sí,13.8,200,bancos/1/layout/,"Layout: 0 confirmado(s), 0 a aclaración, 1 a rectificación, 0 rechazado(s), 0 sin cambio. | MB-0201: MB-0201 ya está contabilizado: el layout v2 abre una rectificación que aprueba el contador. No se crea otro depósito ni otra venta (RQ-30)."
+491,5,contador,contador,Bancos,Revisar la rectificación de MB-0201 (contador),consulta,sí,47.5,200,bancos/rectificacion/1/,
+492,5,contador,contador,Bancos,Aprobar la rectificación (contador),decisión,sí,13.3,200,bancos/rectificacion/1/aprobar/,"Rectificación de MB-0201 aprobada: 0 pólizas nuevas. El banco, las ventas y la cuenta de clientes no cambian; cambió el saldo de cada factura sobre I-34 (RECTIFICA_APLICACION)."
+493,5,auxiliar,aux_rcn,Conciliación,Revisar la conciliación de BBVA ···4471,consulta,sí,62.5,200,bancos/1/conciliacion/,
+494,5,auxiliar,aux_rcn,Conciliación,Revisar la conciliación de Banorte ···5521,consulta,sí,62.5,200,bancos/2/conciliacion/,
+495,5,contador,contador,Bancos,Revisar la aclaración vencida (contador),consulta,sí,22.5,200,bancos/movimiento/129/,
+496,5,contador,contador,Bancos,Mandar el depósito a «por identificar» (contador),decisión,sí,13.3,200,bancos/aclaracion/1/por-identificar/,NB-0002 va a «por identificar»: su propuesta está en «Por validar». Cuando llegue la respuesta se identifica con una nueva versión del layout.
+497,5,auxiliar,aux_rcn,Por validar,Abrir la bandeja (por identificar y pendientes),consulta,sí,8.5,200,bandeja/,
+498,5,auxiliar,aux_rcn,Por validar,Validar NB-0002 (DEPOSITO),decisión,sí,28.8,302,bandeja/validar/,banco_manual
+499,5,contador,contador,Muestra,Abrir la muestra de la semana,consulta,sí,22.5,200,muestreo/,
+500,5,contador,contador,Muestra,Revisar la póliza E-07 de la muestra,consulta,sí,47.5,200,polizas/59/,
+501,5,contador,contador,Muestra,Registrar la revisión de E-07,decisión,sí,1.3,200,muestreo/accion/,E-07: sin observación.
+502,5,contador,contador,Muestra,Revisar la póliza D-19 de la muestra,consulta,sí,47.5,200,polizas/20/,
+503,5,contador,contador,Muestra,Registrar la revisión de D-19,decisión,sí,1.3,200,muestreo/accion/,D-19: sin observación.
+504,5,contador,contador,Muestra,Revisar la póliza D-28 de la muestra,consulta,sí,47.5,200,polizas/29/,
+505,5,contador,contador,Muestra,Registrar la revisión de D-28,decisión,sí,1.3,200,muestreo/accion/,D-28: sin observación.
+506,5,contador,contador,Muestra,Revisar la póliza I-03 de la muestra,consulta,sí,47.5,200,polizas/47/,
+507,5,contador,contador,Muestra,Registrar la revisión de I-03,decisión,sí,1.3,200,muestreo/accion/,I-03: sin observación.
+508,5,contador,contador,Muestra,Revisar la póliza I-05 de la muestra,consulta,sí,47.5,200,polizas/50/,
+509,5,contador,contador,Muestra,Registrar la revisión de I-05,decisión,sí,1.3,200,muestreo/accion/,I-05: sin observación.
+510,5,contador,contador,Muestra,Revisar la póliza E-03 de la muestra,consulta,sí,47.5,200,polizas/54/,
+511,5,contador,contador,Muestra,Registrar la revisión de E-03,decisión,sí,1.3,200,muestreo/accion/,E-03: sin observación.
+512,5,contador,contador,Muestra,Revisar la póliza D-79 de la muestra,consulta,sí,47.5,200,polizas/101/,
+513,5,contador,contador,Muestra,Registrar la revisión de D-79,decisión,sí,1.3,200,muestreo/accion/,D-79: sin observación.
+514,5,contador,contador,Muestra,Revisar la póliza D-80 de la muestra,consulta,sí,47.5,200,polizas/102/,
+515,5,contador,contador,Muestra,Registrar la revisión de D-80,decisión,sí,1.3,200,muestreo/accion/,D-80: sin observación.
+516,5,contador,contador,Muestra,Revisar la póliza E-43 de la muestra,consulta,sí,47.5,200,polizas/196/,
+517,5,contador,contador,Muestra,Registrar la revisión de E-43,decisión,sí,1.3,200,muestreo/accion/,E-43: sin observación.
+518,5,contador,contador,Muestra,Revisar la póliza E-32 de la muestra,consulta,sí,47.5,200,polizas/141/,
+519,5,contador,contador,Muestra,Registrar la revisión de E-32,decisión,sí,1.3,200,muestreo/accion/,E-32: sin observación.
+520,5,contador,contador,Muestra,Revisar la póliza D-120 de la muestra,consulta,sí,47.5,200,polizas/171/,
+521,5,contador,contador,Muestra,Registrar la revisión de D-120,decisión,sí,1.3,200,muestreo/accion/,D-120: sin observación.
+522,5,contador,contador,Muestra,Revisar la póliza E-35 de la muestra,consulta,sí,47.5,200,polizas/182/,
+523,5,contador,contador,Muestra,Registrar la revisión de E-35,decisión,sí,1.3,200,muestreo/accion/,E-35: sin observación.
+524,5,contador,contador,Muestra,Revisar la póliza E-37 de la muestra,consulta,sí,47.5,200,polizas/185/,
+525,5,contador,contador,Muestra,Registrar la revisión de E-37,decisión,sí,1.3,200,muestreo/accion/,E-37: sin observación.
+526,5,contador,contador,Muestra,Revisar la póliza D-163 de la muestra,consulta,sí,47.5,200,polizas/260/,
+527,5,contador,contador,Muestra,Registrar la revisión de D-163,decisión,sí,1.3,200,muestreo/accion/,D-163: sin observación.
+528,5,contador,contador,Muestra,Revisar la póliza I-35 de la muestra,consulta,sí,47.5,200,polizas/221/,
+529,5,contador,contador,Muestra,Registrar la revisión de I-35,decisión,sí,1.3,200,muestreo/accion/,I-35: sin observación.
+530,5,contador,contador,Muestra,Revisar la póliza D-135 de la muestra,consulta,sí,47.5,200,polizas/230/,
+531,5,contador,contador,Muestra,Registrar la revisión de D-135,decisión,sí,1.3,200,muestreo/accion/,D-135: sin observación.
+532,5,contador,contador,Muestra,Revisar la póliza D-159 de la muestra,consulta,sí,47.5,200,polizas/256/,
+533,5,contador,contador,Muestra,Registrar la revisión de D-159,decisión,sí,1.3,200,muestreo/accion/,D-159: sin observación.
+534,5,contador,contador,Muestra,Revisar la póliza E-68 de la muestra,consulta,sí,47.5,200,polizas/280/,
+535,5,contador,contador,Muestra,Registrar la revisión de E-68,decisión,sí,1.3,200,muestreo/accion/,E-68: sin observación.
+536,5,contador,contador,Conciliación,Revisar la conciliación de BBVA ···4471 (contador),consulta,sí,47.5,200,bancos/1/conciliacion/,
+537,5,contador,contador,Conciliación,Marcar revisada la conciliación de BBVA ···4471,decisión,sí,1.3,200,bancos/1/conciliacion/revisar/,"Conciliación de BBVA ···4471 revisada: banco 1,639,624.10 − cheques en tránsito 0.00 + depósitos en tránsito 0.00 = libros 1,639,624.10."
+538,5,auxiliar,aux_rcn,Conciliación,Bajar la cédula de conciliación de BBVA ···4471 (Excel),descarga,sí,7.3,200,reportes/conciliacion/,cedulas/Cedula_conciliacion_BBVA_enero_2027.xlsx
+539,5,auxiliar,aux_rcn,Conciliación,Bajar la cédula de conciliación de BBVA ···4471 (PDF),descarga,sí,7.3,200,reportes/conciliacion/,cedulas/Cedula_conciliacion_BBVA_enero_2027.pdf
+540,5,contador,contador,Conciliación,Revisar la conciliación de Banorte ···5521 (contador),consulta,sí,47.5,200,bancos/2/conciliacion/,
+541,5,contador,contador,Conciliación,Marcar revisada la conciliación de Banorte ···5521,decisión,sí,1.3,200,bancos/2/conciliacion/revisar/,"Conciliación de Banorte ···5521 revisada: banco 202,769.16 − cheques en tránsito 0.00 + depósitos en tránsito 0.00 = libros 202,769.16."
+542,5,auxiliar,aux_rcn,Conciliación,Bajar la cédula de conciliación de Banorte ···5521 (Excel),descarga,sí,7.3,200,reportes/conciliacion/,cedulas/Cedula_conciliacion_Banorte_enero_2027.xlsx
+543,5,auxiliar,aux_rcn,Conciliación,Bajar la cédula de conciliación de Banorte ···5521 (PDF),descarga,sí,7.3,200,reportes/conciliacion/,cedulas/Cedula_conciliacion_Banorte_enero_2027.pdf
+544,5,auxiliar,aux_rcn,Cartera,Comparar por UUID la relación de clientes (su Excel),carga,sí,17.8,200,cartera/clientes/comparar/,"Comparación al 31/01/2027: 54 coinciden, 2 con diferencia, 0 que ellos no traen y 1 que el despacho no tiene. El libro no cambia. | Leída Excel · alias · sin total de control: el renglón 62 de total no trae valor en «saldo» (si es una fórmula, el archivo se guardó sin calcularla: ábrelo y guárdalo e"
+545,5,auxiliar,aux_rcn,Cartera,Revisar las diferencias de clientes contra el cliente,consulta,sí,122.5,200,cartera/clientes/,
+546,5,auxiliar,aux_rcn,Cartera,Revisar el borrador del correo de diferencias de clientes,consulta,sí,62.5,200,borradores/,
+547,5,auxiliar,aux_rcn,Cartera,Explicar al cliente por correo las diferencias de clientes (pegar el borrador y enviarlo),fuera del sistema,no,120,,,
+548,5,auxiliar,aux_rcn,Cartera,Marcar enviado el correo de clientes,captura,sí,4.3,200,borradores/accion/,"Marcado como enviado, con la huella del texto final."
+549,5,auxiliar,aux_rcn,Cartera,Comparar por UUID la relación de proveedores (su Excel),carga,sí,17.8,200,cartera/proveedores/comparar/,"Comparación al 31/01/2027: 85 coinciden, 0 con diferencia, 2 que ellos no traen y 0 que el despacho no tiene. El libro no cambia. | Leída Excel · alias · sin total de control: el renglón 90 de total no trae valor en «saldo» (si es una fórmula, el archivo se guardó sin calcularla: ábrelo y guárdalo e"
+550,5,auxiliar,aux_rcn,Cartera,Revisar las diferencias de proveedores contra el cliente,consulta,sí,122.5,200,cartera/proveedores/,
+551,5,auxiliar,aux_rcn,Cartera,Revisar el borrador del correo de diferencias de proveedores,consulta,sí,62.5,200,borradores/,
+552,5,auxiliar,aux_rcn,Cartera,Explicar al cliente por correo las diferencias de proveedores (pegar el borrador y enviarlo),fuera del sistema,no,120,,,
+553,5,auxiliar,aux_rcn,Cartera,Marcar enviado el correo de proveedores,captura,sí,4.3,200,borradores/accion/,"Marcado como enviado, con la huella del texto final."
+554,5,auxiliar,aux_rcn,Costo de ventas,Pedir al cliente el reporte de almacén firmado,fuera del sistema,no,180,,,El sistema no tiene inventario perpetuo: sin reporte de almacén el margen queda provisional (EST-COSTO)
+555,5,auxiliar,aux_rcn,Costo de ventas,Subir el reporte de almacén,carga,sí,13.8,200,costo/reporte/,"Reporte Reporte_almacen_enero_2027.xlsx recibido en el buzón (insumo 8). Si cuadra por sí mismo, queda la propuesta de costo con su cotejo; la valida el contador en «Por validar»."
+556,5,contador,contador,Costo de ventas,Revisar la propuesta de costo y su cotejo contra el libro,consulta,sí,62.5,200,costo/,
+557,5,contador,contador,Por validar,Abrir la bandeja (costo de ventas (contador)),consulta,sí,8.5,200,bandeja/,
+558,5,contador,contador,Por validar,Validar Costo de ventas enero 2027 (COSTO_VENTAS),decisión,sí,28.8,302,bandeja/validar/,otra
+559,5,auxiliar,aux_rcn,Reportes,Revisar la balanza,consulta,sí,62.5,200,balanza/,
+560,5,auxiliar,aux_rcn,Reportes,Bajar la balanza de comprobación,descarga,sí,7.3,200,balanza/exportar.csv,balanza_enero_2027.csv
+561,5,auxiliar,aux_rcn,Reportes,Bajar el diario de pólizas,descarga,sí,7.3,200,polizas/exportar.csv,polizas_enero_2027.csv
+562,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 102-01-001,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_102-01-001_enero_2027.csv
+563,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 102-01-002,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_102-01-002_enero_2027.csv
+564,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 101-01-000,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_101-01-000_enero_2027.csv
+565,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 115-01-000,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_115-01-000_enero_2027.csv
+566,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 119-01-000,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_119-01-000_enero_2027.csv
+567,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 209-01-000,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_209-01-000_enero_2027.csv
+568,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 208-01-000,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_208-01-000_enero_2027.csv
+569,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 216-04-000,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_216-04-000_enero_2027.csv
+570,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 216-10-000,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_216-10-000_enero_2027.csv
+571,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 105-01-003,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_105-01-003_enero_2027.csv
+572,5,auxiliar,aux_rcn,Reportes,Bajar el auxiliar de 201-01-001,descarga,sí,7.3,200,auxiliares/exportar.csv,auxiliares/auxiliar_201-01-001_enero_2027.csv
+573,5,auxiliar,aux_rcn,Reportes,Bajar la relación de originales,descarga,sí,7.3,200,originales/exportar.csv,originales_enero_2027.csv
+574,5,auxiliar,aux_rcn,Reportes,Bajar el estado de cuenta del principal de clientes,descarga,sí,7.3,200,cartera/clientes/9/exportar.csv,estado_de_cuenta_principal_clientes.csv
+575,5,auxiliar,aux_rcn,Reportes,Bajar el estado de cuenta del principal de proveedores,descarga,sí,7.3,200,cartera/proveedores/22/exportar.csv,estado_de_cuenta_principal_proveedores.csv
+576,5,contador,contador,Reportes,Revisar el reporte antiguedad_clientes,consulta,sí,32.5,200,reportes/ver/antiguedad_clientes/,
+577,5,contador,contador,Reportes,Exportar antiguedad_clientes a xlsx,descarga,sí,7.3,200,reportes/ver/antiguedad_clientes/,antiguedad_clientes_enero_2027.xlsx
+578,5,contador,contador,Reportes,Exportar antiguedad_clientes a pdf,descarga,sí,7.3,200,reportes/ver/antiguedad_clientes/,antiguedad_clientes_enero_2027.pdf
+579,5,contador,contador,Reportes,Revisar el reporte antiguedad_proveedores,consulta,sí,32.5,200,reportes/ver/antiguedad_proveedores/,
+580,5,contador,contador,Reportes,Exportar antiguedad_proveedores a xlsx,descarga,sí,7.3,200,reportes/ver/antiguedad_proveedores/,antiguedad_proveedores_enero_2027.xlsx
+581,5,contador,contador,Reportes,Exportar antiguedad_proveedores a pdf,descarga,sí,7.3,200,reportes/ver/antiguedad_proveedores/,antiguedad_proveedores_enero_2027.pdf
+582,5,contador,contador,Reportes,Revisar el reporte ventas_cobros,consulta,sí,32.5,200,reportes/ver/ventas_cobros/,
+583,5,contador,contador,Reportes,Exportar ventas_cobros a xlsx,descarga,sí,7.3,200,reportes/ver/ventas_cobros/,ventas_cobros_enero_2027.xlsx
+584,5,contador,contador,Reportes,Exportar ventas_cobros a pdf,descarga,sí,7.3,200,reportes/ver/ventas_cobros/,ventas_cobros_enero_2027.pdf
+585,5,contador,contador,Reportes,Revisar el reporte compras_pagos,consulta,sí,32.5,200,reportes/ver/compras_pagos/,
+586,5,contador,contador,Reportes,Exportar compras_pagos a xlsx,descarga,sí,7.3,200,reportes/ver/compras_pagos/,compras_pagos_enero_2027.xlsx
+587,5,contador,contador,Reportes,Exportar compras_pagos a pdf,descarga,sí,7.3,200,reportes/ver/compras_pagos/,compras_pagos_enero_2027.pdf
+588,5,contador,contador,Reportes,Revisar el reporte concentracion_clientes,consulta,sí,32.5,200,reportes/ver/concentracion_clientes/,
+589,5,contador,contador,Reportes,Exportar concentracion_clientes a xlsx,descarga,sí,7.3,200,reportes/ver/concentracion_clientes/,concentracion_clientes_enero_2027.xlsx
+590,5,contador,contador,Reportes,Exportar concentracion_clientes a pdf,descarga,sí,7.3,200,reportes/ver/concentracion_clientes/,concentracion_clientes_enero_2027.pdf
+591,5,contador,contador,Reportes,Revisar el reporte concentracion_proveedores,consulta,sí,32.5,200,reportes/ver/concentracion_proveedores/,
+592,5,contador,contador,Reportes,Exportar concentracion_proveedores a xlsx,descarga,sí,7.3,200,reportes/ver/concentracion_proveedores/,concentracion_proveedores_enero_2027.xlsx
+593,5,contador,contador,Reportes,Exportar concentracion_proveedores a pdf,descarga,sí,7.3,200,reportes/ver/concentracion_proveedores/,concentracion_proveedores_enero_2027.pdf
+594,5,contador,contador,Reportes,Revisar el reporte margen,consulta,sí,32.5,200,reportes/ver/margen/,
+595,5,contador,contador,Reportes,Exportar margen a xlsx,descarga,sí,7.3,200,reportes/ver/margen/,margen_enero_2027.xlsx
+596,5,contador,contador,Reportes,Exportar margen a pdf,descarga,sí,7.3,200,reportes/ver/margen/,margen_enero_2027.pdf
+597,5,contador,contador,Activos,Declarar «sin activos» del mes,decisión,sí,15.8,200,activos/accion/,Declaración registrada desde enero 2027: La empresa no adquirió ni dio de baja activos en enero
+598,5,contador,contador,Estados financieros,"Revisar estados financieros, notas y cuadres",consulta,sí,182.5,200,estados/,
+599,5,contador,contador,Estados financieros,Emitir los estados financieros (congelados),decisión,sí,13.3,200,estados/emitir/,"Estados de enero 2027 emitidos: v1, huella 0299ff4e28ad…, mapa v1, aprobó contador."
+600,5,contador,contador,Cierre,Revisar la lista de cierre,consulta,sí,122.5,200,cierre/,
+601,5,contador,contador,Cierre,Preparar el texto de los seguimientos,captura,sí,1.3,200,cierre/accion/,3 seguimiento(s) con su texto propuesto. Ninguno queda documentado hasta que el contador lo apruebe al guardar la nota.
+602,5,contador,contador,Cierre,Aprobar el seguimiento propuesto «CFDI recibidos»,decisión,sí,41.3,200,cierre/accion/,Seguimiento documentado: queda en el cierre con tu nombre. El borrador del que partió queda aprobado con el texto final.
+603,5,contador,contador,Cierre,Aprobar el seguimiento propuesto «Facturas por pagar vencidas»,decisión,sí,41.3,200,cierre/accion/,Seguimiento documentado: queda en el cierre con tu nombre. El borrador del que partió queda aprobado con el texto final.
+604,5,contador,contador,Cierre,Aprobar el seguimiento propuesto «Depósitos por identificar»,decisión,sí,41.3,200,cierre/accion/,Seguimiento documentado: queda en el cierre con tu nombre. El borrador del que partió queda aprobado con el texto final.
+605,5,contador,contador,Cierre,Volver a la lista de cierre antes de liberar,consulta,sí,32.5,200,cierre/,
+606,5,contador,contador,Cierre,Liberar el cierre de enero,decisión,sí,25.3,200,cierre/accion/,Enero 2027 cerrado · cierre v1 · balanza congelada bd20826b817d… · lo fiscal queda «preliminar».
+607,5,contador,contador,Vista madre,Revisar el informe D+1 y la vista madre,consulta,sí,122.5,200,madre/,
+608,6,contador,contador,Fiscal,Abrir el resumen fiscal y los parámetros del ejercicio,consulta,sí,32.5,200,fiscal/,
+609,6,contador,contador,Fiscal,Proponer el parámetro perfil.regimen (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «perfil.regimen» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+610,6,contador,contador,Fiscal,Proponer el parámetro iva.tasa_general (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «iva.tasa_general» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+611,6,contador,contador,Fiscal,Proponer el parámetro iva.ppd_sin_rep_acredita (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «iva.ppd_sin_rep_acredita» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+612,6,contador,contador,Fiscal,Proponer el parámetro iva.tarjeta_y_cheque (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «iva.tarjeta_y_cheque» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+613,6,contador,contador,Fiscal,Proponer el parámetro isr.tasa (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «isr.tasa» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+614,6,contador,contador,Fiscal,Proponer el parámetro isr.coeficiente_utilidad (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «isr.coeficiente_utilidad» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+615,6,contador,contador,Fiscal,Proponer el parámetro isr.perdidas_pendientes (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «isr.perdidas_pendientes» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+616,6,contador,contador,Fiscal,Proponer el parámetro isr.fuente_ingresos (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «isr.fuente_ingresos» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+617,6,contador,contador,Fiscal,Proponer el parámetro lisr.capx.umbral (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «lisr.capx.umbral» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+618,6,contador,contador,Fiscal,Proponer el parámetro lisr.capx.alerta_1 (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «lisr.capx.alerta_1» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+619,6,contador,contador,Fiscal,Proponer el parámetro lisr.capx.alerta_2 (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «lisr.capx.alerta_2» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+620,6,contador,contador,Fiscal,Proponer el parámetro lisr.capx.factor (cada ejercicio),captura,sí,52.3,200,fiscal/accion/,"Parámetro «lisr.capx.factor» propuesto con su fuente, del 01/01/2027 al 31/12/2027. No cuenta para ningún papel hasta que lo firme el fiscalista."
+621,6,fiscalista,fiscal,Fiscal,Revisar los parámetros propuestos (fiscalista),consulta,sí,62.5,200,fiscal/,
+622,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «perfil.regimen» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+623,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «iva.tasa_general» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+624,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «iva.ppd_sin_rep_acredita» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+625,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «iva.tarjeta_y_cheque» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+626,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «isr.tasa» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+627,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «isr.coeficiente_utilidad» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+628,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «isr.perdidas_pendientes» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+629,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «isr.fuente_ingresos» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+630,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «lisr.capx.umbral» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+631,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «lisr.capx.alerta_1» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+632,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «lisr.capx.alerta_2» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+633,6,fiscalista,fiscal,Fiscal,Firmar un parámetro (fiscalista),decisión,sí,26.3,200,fiscal/accion/,Parámetro «lisr.capx.factor» firmado por fiscal: rige del 01/01/2027 al 31/12/2027.
+634,6,fiscalista,fiscal,Fiscal,Revisar el papel de iva,consulta,sí,302.5,200,fiscal/iva/,
+635,6,fiscalista,fiscal,Fiscal,Decidir un faltante del papel de iva,decisión,sí,61.3,200,fiscal/accion/,Faltante resuelto por fiscal: queda su decisión y su motivo en el papel.
+636,6,fiscalista,fiscal,Fiscal,Volver al papel de iva,consulta,sí,22.5,200,fiscal/iva/,
+637,6,fiscalista,fiscal,Fiscal,Marcar revisado y congelar el papel de iva,decisión,sí,13.3,200,fiscal/accion/,Papel de IVA por flujo revisado: versión 1 congelada con su huella. La presentación la hace una persona fuera de la aplicación; aquí sólo se registra su acuse.
+638,6,fiscalista,fiscal,Fiscal,Revisar el papel de retenciones,consulta,sí,152.5,200,fiscal/retenciones/,
+639,6,fiscalista,fiscal,Fiscal,Volver al papel de retenciones,consulta,sí,22.5,200,fiscal/retenciones/,
+640,6,fiscalista,fiscal,Fiscal,Marcar revisado y congelar el papel de retenciones,decisión,sí,13.3,200,fiscal/accion/,Papel de Retenciones revisado: versión 1 congelada con su huella. La presentación la hace una persona fuera de la aplicación; aquí sólo se registra su acuse.
+641,6,fiscalista,fiscal,Fiscal,Revisar el papel de isr,consulta,sí,152.5,200,fiscal/isr/,
+642,6,fiscalista,fiscal,Fiscal,Volver al papel de isr,consulta,sí,22.5,200,fiscal/isr/,
+643,6,fiscalista,fiscal,Fiscal,Marcar revisado y congelar el papel de isr,decisión,sí,13.3,200,fiscal/accion/,Papel de ISR provisional revisado: versión 1 congelada con su huella. La presentación la hace una persona fuera de la aplicación; aquí sólo se registra su acuse.
+644,6,contador,contador,DIOT,Abrir la hoja de la DIOT,consulta,sí,62.5,200,envios/diot/,
+645,6,contador,contador,DIOT,Clasificar el tercero DIOT BSD920315CD2 (85) · sugerencia,captura,sí,9.3,302,envios/accion/,
+646,6,contador,contador,DIOT,Clasificar el tercero DIOT BSU830831AB1 (85) · sugerencia,captura,sí,9.3,302,envios/accion/,
+647,6,contador,contador,DIOT,Clasificar el tercero DIOT PRFB820303H02 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+648,6,contador,contador,DIOT,Clasificar el tercero DIOT PRFC830404H03 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+649,6,contador,contador,DIOT,Clasificar el tercero DIOT PRFJ811111H10 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+650,6,contador,contador,DIOT,Clasificar el tercero DIOT PRFL820311H38 (02),captura,sí,17.3,302,envios/accion/,
+651,6,contador,contador,DIOT,Clasificar el tercero DIOT PRA160202P01 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+652,6,contador,contador,DIOT,Clasificar el tercero DIOT PRD190505P04 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+653,6,contador,contador,DIOT,Clasificar el tercero DIOT PRE200606P05 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+654,6,contador,contador,DIOT,Clasificar el tercero DIOT PRF210707P06 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+655,6,contador,contador,DIOT,Clasificar el tercero DIOT PRG220808P07 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+656,6,contador,contador,DIOT,Clasificar el tercero DIOT PRH230909P08 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+657,6,contador,contador,DIOT,Clasificar el tercero DIOT PRI151010P09 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+658,6,contador,contador,DIOT,Clasificar el tercero DIOT PRK171212P11 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+659,6,contador,contador,DIOT,Clasificar el tercero DIOT PRL180113P12 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+660,6,contador,contador,DIOT,Clasificar el tercero DIOT PRQ230618P17 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+661,6,contador,contador,DIOT,Clasificar el tercero DIOT PRR150719P18 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+662,6,contador,contador,DIOT,Clasificar el tercero DIOT PRS160820P19 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+663,6,contador,contador,DIOT,Clasificar el tercero DIOT PRY220226P25 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+664,6,contador,contador,DIOT,Clasificar el tercero DIOT PRZ230327P26 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+665,6,contador,contador,DIOT,Clasificar el tercero DIOT PRA150428P27 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+666,6,contador,contador,DIOT,Clasificar el tercero DIOT PRB160501P28 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+667,6,contador,contador,DIOT,Clasificar el tercero DIOT PRD180703P30 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+668,6,contador,contador,DIOT,Clasificar el tercero DIOT PRO200614P41 (06) · sugerencia,captura,sí,9.3,302,envios/accion/,
+669,6,contador,contador,DIOT,Clasificar el tercero DIOT PRQ220816P43 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+670,6,contador,contador,DIOT,Clasificar el tercero DIOT PRT161119P46 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+671,6,contador,contador,DIOT,Clasificar el tercero DIOT PRU171220P47 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+672,6,contador,contador,DIOT,Clasificar el tercero DIOT PRV180121P48 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+673,6,contador,contador,DIOT,Clasificar el tercero DIOT PRX200323P50 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+674,6,contador,contador,DIOT,Clasificar el tercero DIOT PRD170901P56 (85),captura,sí,17.3,302,envios/accion/,
+675,6,contador,contador,DIOT,Clasificar el tercero DIOT PRF191103P58 (02) · sugerencia,captura,sí,9.3,302,envios/accion/,
+676,6,fiscalista,fiscal,DIOT,Revisar la DIOT contra el papel de IVA (fiscalista),consulta,sí,182.5,200,envios/diot/,
+677,6,fiscalista,fiscal,DIOT,Decidir un faltante de la DIOT,decisión,sí,61.3,200,envios/accion/,Faltante de la DIOT resuelto por fiscal: queda su decisión y su motivo.
+678,6,fiscalista,fiscal,DIOT,Generar la DIOT,decisión,sí,3.8,200,envios/accion/,"DIOT v1 generado: «DIOT_RCN1905153K7_202701.txt», huella 22e62bea9a89…. La aplicación no lo envía: una persona lo descarga y lo presenta en el portal del SAT; después se registra su acuse."
+679,6,fiscalista,fiscal,Contabilidad electrónica,Generar el XML de catalogo,decisión,sí,23.8,200,envios/accion/,"Catálogo de cuentas v1 generado: «RCN1905153K7202701CT.xml», huella 6510fde333ea…. La aplicación no lo envía: una persona lo descarga y lo presenta en el portal del SAT; después se registra su acuse."
+680,6,fiscalista,fiscal,Contabilidad electrónica,Generar el XML de balanza,decisión,sí,23.8,200,envios/accion/,"Balanza de comprobación v1 generado: «RCN1905153K7202701BN.xml», huella 9644c31c6587…. La aplicación no lo envía: una persona lo descarga y lo presenta en el portal del SAT; después se registra su acuse."
+681,6,fiscalista,fiscal,SAT,Descargar el archivo de diot,descarga,sí,7.3,200,envios/1/descargar/,sat/DIOT_RCN1905153K7_202701.txt
+682,6,fiscalista,fiscal,SAT,Presentar diot en el portal del SAT y guardar el acuse (fuera del sistema),fuera del sistema,no,720,,,Nada se presenta desde la aplicación (DEC-03)
+683,6,fiscalista,fiscal,SAT,Registrar el acuse de diot,captura,sí,25.8,200,envios/accion/,Acuse SIM-DIOT-0001 registrado: el archivo queda «Presentado». La aplicación no presentó nada: dejó constancia de lo que presentó Lic. Robles (fiscalista).
+684,6,fiscalista,fiscal,SAT,Descargar el archivo de catalogo,descarga,sí,7.3,200,envios/2/descargar/,sat/RCN1905153K7202701CT.xml
+685,6,fiscalista,fiscal,SAT,Presentar catalogo en el portal del SAT y guardar el acuse (fuera del sistema),fuera del sistema,no,480,,,Nada se presenta desde la aplicación (DEC-03)
+686,6,fiscalista,fiscal,SAT,Registrar el acuse de catalogo,captura,sí,25.8,200,envios/accion/,Acuse SIM-CATALOGO-0001 registrado: el archivo queda «Presentado». La aplicación no presentó nada: dejó constancia de lo que presentó Lic. Robles (fiscalista).
+687,6,fiscalista,fiscal,SAT,Descargar el archivo de balanza,descarga,sí,7.3,200,envios/3/descargar/,sat/RCN1905153K7202701BN.xml
+688,6,fiscalista,fiscal,SAT,Presentar balanza en el portal del SAT y guardar el acuse (fuera del sistema),fuera del sistema,no,480,,,Nada se presenta desde la aplicación (DEC-03)
+689,6,fiscalista,fiscal,SAT,Registrar el acuse de balanza,captura,sí,25.8,200,envios/accion/,Acuse SIM-BALANZA-0001 registrado: el archivo queda «Presentado». La aplicación no presentó nada: dejó constancia de lo que presentó Lic. Robles (fiscalista).
+690,6,fiscalista,fiscal,Fiscal,Descargar la hoja de captura de iva,descarga,sí,7.3,200,fiscal/iva/hoja/,fiscal/hoja_iva.xlsx
+691,6,fiscalista,fiscal,Fiscal,Descargar la hoja de captura de isr,descarga,sí,7.3,200,fiscal/isr/hoja/,fiscal/hoja_isr.xlsx
+692,6,fiscalista,fiscal,Fiscal,Descargar la hoja de captura de retenciones,descarga,sí,7.3,200,fiscal/retenciones/hoja/,fiscal/hoja_retenciones.xlsx
+693,6,fiscalista,fiscal,Fiscal,Capturar y presentar la declaración provisional de ISR e IVA en el portal del SAT,fuera del sistema,no,1500,,,Se captura en el SAT con la hoja de captura de cada papel revisado (en el orden del formulario)
+694,6,contador,contador,Fiscal,Subir al buzón el acuse de iva,carga,sí,13.8,200,buzon/subir/,"BANCO SINTETICO DOS: proveedor nacional, otros. Se reutiliza en las DIOT siguientes. | BANCO SINTETICO UNO: proveedor nacional, otros. Se reutiliza en las DIOT siguientes. | PROFESIONISTA 02 REGIOMONTANO: proveedor nacional, enajenación de bienes. Se reutiliza en las DIOT siguientes. | PROFESIONISTA"
+695,6,contador,contador,Fiscal,Subir al buzón el acuse de isr,carga,sí,13.8,200,buzon/subir/,1 archivo(s) recibido(s): cada uno quedó guardado tal cual y en proceso. Revisa su estado abajo.
+696,6,contador,contador,Fiscal,Subir al buzón el acuse de retenciones,carga,sí,13.8,200,buzon/subir/,1 archivo(s) recibido(s): cada uno quedó guardado tal cual y en proceso. Revisa su estado abajo.
+697,6,fiscalista,fiscal,Fiscal,Confirmar el acuse leído de la declaración (iva),decisión,sí,16.3,200,fiscal/accion/,"Acuse SIMIVA0001 registrado desde su lectura: coincide con la hoja del papel revisado (27,861.57). La aplicación no presentó nada."
+698,6,fiscalista,fiscal,Fiscal,Confirmar el acuse leído de la declaración (isr),decisión,sí,16.3,200,fiscal/accion/,"Acuse SIMISR0001 registrado desde su lectura: coincide con la hoja del papel revisado (192,000.00). La aplicación no presentó nada."
+699,6,fiscalista,fiscal,Fiscal,Confirmar el acuse leído de la declaración (retenciones),decisión,sí,16.3,200,fiscal/accion/,"Acuse SIMRETENCIONES0001 registrado desde su lectura: coincide con la hoja del papel revisado (22,666.67). La aplicación no presentó nada."
+700,6,auxiliar,aux_rcn,Cartera,Revisar los seguimientos de REP del mes,consulta,sí,62.5,200,cartera/rep/,
+701,6,auxiliar,aux_rcn,Cartera,Revisar los recordatorios de REP,consulta,sí,62.5,200,borradores/,
+702,6,auxiliar,aux_rcn,Cartera,Pedir el REP por correo (CFDI de pagos pendiente · CLIENTE 13 DEL NORTE · 2027-01),fuera del sistema,no,60,,,
+703,6,auxiliar,aux_rcn,Cartera,Marcar enviado el recordatorio de REP,captura,sí,4.3,200,borradores/accion/,"Marcado como enviado, con la huella del texto final."
+704,6,auxiliar,aux_rcn,Cartera,Pedir el REP por correo (CFDI de pagos pendiente · PROVEEDOR 17 REGIOMONTANO · 2027-0),fuera del sistema,no,60,,,
+705,6,auxiliar,aux_rcn,Cartera,Marcar enviado el recordatorio de REP,captura,sí,4.3,200,borradores/accion/,"Marcado como enviado, con la huella del texto final."
+706,6,contador,contador,Expediente,Revisar los requisitos del paquete del dueño,consulta,sí,47.5,200,expediente/,
+707,6,contador,contador,Expediente,Preparar el paquete del dueño y redactar la nota ejecutiva,captura,sí,144.8,200,expediente/accion/,Borrador del paquete v1 listo: revísalo y apruébalo.
+708,6,contador,contador,Expediente,Revisar el paquete antes de aprobar,consulta,sí,92.5,200,expediente/,
+709,6,contador,contador,Expediente,Aprobar el paquete,decisión,sí,1.3,200,expediente/accion/,Paquete v1 aprobado: su contenido quedó congelado. Aún no se ha entregado a nadie.
+710,6,contador,contador,Expediente,Publicar el paquete en el portal del dueño,decisión,sí,14.8,200,expediente/accion/,"Entrega registrada a Dueño de RCN: publicado, todavía sin acuse de recibo."
+711,6,dueño,dueno_rcn,Portal del dueño,Abrir el portal y leer el paquete,consulta,sí,242.5,200,/e/RCN1905153K7/2027-01/dueno/,
+712,6,dueño,dueno_rcn,Portal del dueño,Acusar de recibido,decisión,sí,1.3,200,/e/RCN1905153K7/2027-01/dueno/acuse/,Acuse registrado: recibiste el paquete v1 de enero 2027.
+713,6,contador,contador,Cierre,Pedir el expediente de papeles de trabajo (ZIP),captura,sí,3.8,200,cierre/papeles/,Expediente v1 solicitado: la cola lo genera y aquí aparece «listo» con su huella.
+714,6,contador,contador,Cierre,Descargar el expediente de papeles (ZIP),descarga,sí,7.3,200,cierre/papeles/1/,papeles/papeles_RCN1905153K7_2027-01_v1.zip
+715,6,contador,contador,Agentes,Correr los agentes de IA sobre enero (observación),consulta,sí,13.8,200,agentes/accion/,Análisis de enero 2027: 9 caso(s) revisados por 8 agente(s). Son observaciones: nada se contabilizó ni se envió.
+716,6,contador,contador,Agentes,Leer lo que observaron los agentes,consulta,sí,122.5,200,agentes/,

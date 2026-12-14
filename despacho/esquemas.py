@@ -145,6 +145,11 @@ PRIVILEGIOS = {
     "senal_propuesta": "SELECT, INSERT",                 # F14.6 · una señal no se edita ni se borra
     "muestra": "SELECT, INSERT",
     "muestra_poliza": "SELECT, INSERT, UPDATE",        # UPDATE sólo registra la revisión una vez (lo vigila su disparador)
+    # F15 · reglas de identificación bancaria. Nada es el diario: confirman el layout y preparan; la persona valida.
+    "regla_banco": "SELECT, INSERT, UPDATE",           # UPDATE sólo cambia de estado (lo vigila su disparador)
+    "comprobante_ligado": "SELECT, INSERT, UPDATE",    # UPDATE sólo deshace la liga con motivo (lo vigila su disparador)
+    "cfdi_banco_aparte": "SELECT, INSERT",             # C2 · la decisión del contador; no se edita (su disparador)
+    "expediente_papeles": "SELECT, INSERT, UPDATE",    # F15.7 · UPDATE sólo deja el resultado de la cola (lo vigila su disparador)
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).

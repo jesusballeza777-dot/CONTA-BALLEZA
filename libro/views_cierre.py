@@ -18,7 +18,7 @@ from django.views.decorators.http import require_POST
 from despacho import reloj
 from despacho.permisos import puede, requiere
 
-from . import agentes, cancelaciones, cierre, consultas, expediente, informe, relaciones
+from . import agentes, borradores, cancelaciones, cierre, consultas, expediente, informe, relaciones
 from .cierre import ErrorCierre
 from .contabilidad import nombre_periodo
 from .expediente import ErrorExpediente
@@ -28,7 +28,7 @@ from .periodos import ErrorPeriodo
 from .views import _base
 
 MENU = dict(m_cie="on")
-ERRORES = (ErrorCierre, ErrorInforme, ErrorExpediente, ErrorPeriodo)
+ERRORES = (ErrorCierre, ErrorInforme, ErrorExpediente, ErrorPeriodo, borradores.ErrorBorrador)
 # A dónde lleva cada control de la lista (nombre de ruta y argumentos extra).
 LIGAS = {"balanza": ("balanza", {}), "polizas": ("polizas", {}), "cartera": ("cartera", {"clave": "cxc"}), "bancos": ("bancos", {}),
          "cobertura": ("facturas", {}), "facturas": ("facturas", {}), "bandeja": ("bandeja", {}), "estados": ("estados", {}),
@@ -65,7 +65,8 @@ def _permisos(request):
         ("liberar", "controlar_periodo"), ("documentar", "documentar_cierre"), ("solicitar", "solicitar_reapertura"),
         ("autorizar", "autorizar_reapertura"), ("cofirmar", "cofirmar_reapertura"), ("efecto", "registrar_efecto_externo"),
         ("informe", "generar_informe"), ("gestionar", "gestionar_hallazgo"), ("resolver", "resolver_hallazgo"),
-        ("paquete", "aprobar_paquete"), ("entregar", "entregar_paquete"), ("decidir", "decidir_observacion"))}
+        ("paquete", "aprobar_paquete"), ("entregar", "entregar_paquete"), ("decidir", "decidir_observacion"),
+        ("redactar", "redactar_borrador"))}
 
 
 # ══════════════════════════════════════════════════════════════════════════════ Cierre (B-27)
@@ -93,9 +94,11 @@ def _regreso(request, controles):
 @requiere("ver")
 def inicio(request, rfc, periodo):
     L = cierre.lista(periodo)
+    vivos = borradores.seguimientos(periodo)            # F15.11 · el texto propuesto de cada seguimiento (lo aprueba el contador)
     for c in L.controles:
         c.url = _url(request, c.liga) if c.liga else ""
         c.ancla = _ancla(c.clave)
+        c.borrador = vivos.get(borradores.clave_seguimiento(periodo, c)) if c.por_documentar else None
     abierto = Periodo.objects.filter(estado="abierto", solo_apertura=False, anio_mes__gt=periodo).order_by("anio_mes").first()
     historial = cierre.historial(periodo)
     return render(request, "libro/cierre.html", _base(
@@ -113,8 +116,15 @@ def accion(request, rfc, periodo):
     P, que = request.POST, request.POST.get("accion", "")
     try:
         if que == "documentar":
-            cierre.documentar(periodo, P.get("clave", ""), P.get("nota", ""), P.get("evidencia", ""))
-            messages.success(request, "Seguimiento documentado: queda en el cierre con tu nombre.")
+            borrador = _entero(P.get("borrador"))
+            cierre.documentar(periodo, P.get("clave", ""), P.get("nota", ""), P.get("evidencia", ""), borrador=borrador)
+            messages.success(request, "Seguimiento documentado: queda en el cierre con tu nombre."
+                             + (" El borrador del que partió queda aprobado con el texto final." if borrador else ""))
+        elif que == "borradores_seguimiento":
+            hechos = borradores.preparar_seguimientos(periodo)
+            ag08 = sum(1 for b in hechos.values() if b.origen == "AG-08")
+            messages.success(request, f"{len(hechos)} seguimiento(s) con su texto propuesto" + (f" ({ag08} redactado(s) por AG-08, verificados)" if ag08 else "")
+                             + ". Ninguno queda documentado hasta que el contador lo apruebe al guardar la nota.")
         elif que == "liberar":
             c = cierre.liberar(periodo, P.get("confirmacion", ""), P.get("huella_vista", ""))
             messages.success(request, f"{nombre_periodo(periodo).capitalize()} cerrado · cierre v{c.version} · balanza congelada "
@@ -324,3 +334,43 @@ def _reportes_del_paquete(p):
             cuerpo, pie = reportes.tabla(r)
             out.append(dict(r=r, cuerpo=cuerpo, pie=pie))
     return out
+
+
+# ═══════════════════════════════════════════════════════════════════════ F15.7 · MA-17 · Expediente de papeles de trabajo
+@requiere("exportar")
+def papeles(request, rfc, periodo):
+    """GET: los expedientes del periodo. POST: se pide uno; la cola lo genera (si el libro no cambió, es el mismo: 0 efectos)."""
+    from . import papeles as svc
+    if request.method == "POST":
+        try:
+            e, nuevo = svc.solicitar(periodo)
+            messages.success(request, f"Expediente v{e.version} solicitado: la cola lo genera y aquí aparece «listo» con su huella."
+                             if nuevo else f"El libro no cambió desde el expediente v{e.version}: es el mismo (0 efectos).")
+        except svc.ErrorPapeles as e:
+            messages.error(request, f"{e.codigo} · {e.mensaje}")
+        return redirect("libro:papeles", rfc=rfc, periodo=periodo)
+    lista = svc.expedientes(periodo)
+    al_dia = svc.huella_libro(periodo)
+    return render(request, "libro/papeles.html", _base(request, **MENU, expedientes=lista, al_dia=al_dia,
+                                                       periodo_nombre=nombre_periodo(periodo)))
+
+
+@requiere("exportar")
+def papeles_descargar(request, rfc, periodo, expediente_id):
+    """El ZIP, sólo si da la huella con que se generó."""
+    from django.http import HttpResponse
+    from . import papeles as svc
+    from .models import ExpedientePapeles
+    e = ExpedientePapeles.objects.filter(pk=expediente_id, periodo=periodo).first()
+    if e is None or e.estado != "listo":
+        raise Http404
+    try:
+        crudo = svc.archivo(e)
+    except svc.ErrorPapeles as x:
+        messages.error(request, f"{x.codigo} · {x.mensaje}")
+        return redirect("libro:papeles", rfc=rfc, periodo=periodo)
+    svc.anotar_descarga(e)
+    r = HttpResponse(crudo, content_type="application/zip")
+    r["Content-Disposition"] = f'attachment; filename="{e.nombre}"'
+    r["X-Huella"] = e.huella
+    return r

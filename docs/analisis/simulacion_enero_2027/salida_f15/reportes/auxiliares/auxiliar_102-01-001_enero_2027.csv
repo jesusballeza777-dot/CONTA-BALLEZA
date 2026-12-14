@@ -1,0 +1,138 @@
+﻿# RFC: RCN1905153K7
+"# Razón social: Refacciones del Centro Norte, S.A. de C.V."
+# Periodo: 2027-01
+# Cuenta: 102-01-001 Banco MXN 1
+# Rango: 2027-01-01 a 2027-01-31
+# Moneda: importes en MXN
+# Filtros: cuenta=102-01-001
+# Generado: 2026-12-13 21:47 por aux_rcn
+fecha,poliza,concepto,cuenta,sucursal,documento,moneda,importe_original,debe,haber,saldo
+,,Saldo inicial,,,,,,,,1500000.00
+2027-01-02,I-04,Cobro MB-0004 de V-011 CLIENTE 05 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0004,MXN,,31747.39,0.00,1531747.39
+2027-01-02,E-05,Pago MB-0003 de C-131 PROVEEDOR 01 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0003,MXN,,0.00,17012.47,1514734.92
+2027-01-02,E-06,Pago MB-0002 de C-093 PROVEEDOR 04 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0002,MXN,,0.00,12523.21,1502211.71
+2027-01-02,E-07,Pago MB-0001 de C-034 PROVEEDOR 30 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0001,MXN,,0.00,9499.03,1492712.68
+2027-01-03,E-01,Pago MB-0005 de C-047 PROVEEDOR 43 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0005,MXN,,0.00,29781.71,1462930.97
+2027-01-04,D-25,Caja chica (MB-9001): RETIRO EFECTIVO FONDO FIJO CAJA,102-01-001,,MB-9001,MXN,,0.00,5000.00,1457930.97
+2027-01-04,E-02,Pago MB-0007 de C-016 PROVEEDOR 05 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0007,MXN,,0.00,41892.51,1416038.46
+2027-01-04,I-07,Cobro MB-0008 de V-047 CLIENTE 08 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0008,MXN,,19693.35,0.00,1435731.81
+2027-01-04,E-03,Pago MB-0006 de C-003 PROVEEDOR 06 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0006,MXN,,0.00,9646.71,1426085.10
+2027-01-05,I-01,Cobro MB-0012 de V-072 CLIENTE 07 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0012,MXN,,93235.72,0.00,1519320.82
+2027-01-05,I-03,Cobro MB-0013 de V-097 CLIENTE 33 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0013,MXN,,66079.83,0.00,1585400.65
+2027-01-05,I-06,Cobro MB-0011 de V-040 CLIENTE 06 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0011,MXN,,12832.96,0.00,1598233.61
+2027-01-05,I-08,Cobro MB-0014 de V-098 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0014,MXN,,11114.01,0.00,1609347.62
+2027-01-05,E-09,Pago MB-0009 de C-033 PROVEEDOR 11 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0009,MXN,,0.00,7500.83,1601846.79
+2027-01-05,E-10,Pago MB-0010 de C-132 PROVEEDOR 01 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0010,MXN,,0.00,6674.87,1595171.92
+2027-01-06,I-02,Cobro MB-0020 de V-095 CLIENTE 07 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0020,MXN,,53022.71,0.00,1648194.63
+2027-01-06,I-05,Cobro MB-0019 de V-035 CLIENTE 05 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0019,MXN,,27109.98,0.00,1675304.61
+2027-01-06,E-08,Pago MB-0018 de C-119 PROVEEDOR 07 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0018,MXN,,0.00,9299.43,1666005.18
+2027-01-06,E-11,Pago MB-0016 de C-061 PROVEEDOR 05 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0016,MXN,,0.00,6523.13,1659482.05
+2027-01-06,E-12,Pago MB-0017 de C-106 PROVEEDOR 12 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0017,MXN,,0.00,5824.19,1653657.86
+2027-01-06,E-13,Pago MB-0015 de C-009 PROFESIONISTA 02 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0015,MXN,,0.00,4885.21,1648772.65
+2027-01-07,E-04,Pago MB-0021 de C-056 PROVEEDOR 27 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0021,MXN,,0.00,26149.54,1622623.11
+2027-01-08,I-09,Cobro MB-0025 de V-020 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0025,MXN,,10058.33,0.00,1632681.44
+2027-01-08,I-10,Cobro MB-0026 de V-051 CLIENTE 36 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0026,MXN,,50185.14,0.00,1682866.58
+2027-01-08,I-11,Cobro MB-0024 de V-012 CLIENTE 07 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0024,MXN,,36053.40,0.00,1718919.98
+2027-01-08,I-12,Cobro MB-0027 de V-056 CLIENTE 35 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0027,MXN,,32449.85,0.00,1751369.83
+2027-01-08,E-22,Pago MB-0022 de C-082 PROVEEDOR 26 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0022,MXN,,0.00,38114.48,1713255.35
+2027-01-08,I-15,Cobro MB-0028 de V-060 CLIENTE 08 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0028,MXN,,19582.05,0.00,1732837.40
+2027-01-08,E-23,Pago MB-0023 de C-091 PROVEEDOR 04 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0023,MXN,,0.00,5998.80,1726838.60
+2027-01-09,E-14,Pago MB-0030 de C-094 PROFESIONISTA 10 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0030,MXN,,0.00,28267.90,1698570.70
+2027-01-09,E-20,Pago MB-0029 de C-025 PROVEEDOR 05 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0029,MXN,,0.00,10420.06,1688150.64
+2027-01-09,I-13,Cobro MB-0032 de V-083 CLIENTE 04 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0032,MXN,,25755.64,0.00,1713906.28
+2027-01-09,I-14,Cobro MB-0031 de V-013 CLIENTE 06 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0031,MXN,,23196.07,0.00,1737102.35
+2027-01-10,E-15,Pago MB-0034 de C-037 PROVEEDOR 41 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0034,MXN,,0.00,27787.79,1709314.56
+2027-01-10,E-24,Pago MB-0033 de C-026 PROVEEDOR 09 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0033,MXN,,0.00,5048.26,1704266.30
+2027-01-11,E-76,Traspaso TR-AUTO-MB-9002,102-01-001,,MB-9002,MXN,,0.00,200000.00,1504266.30
+2027-01-12,E-16,Pago MB-0035 de C-045 PROFESIONISTA 38 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0035,MXN,,0.00,18706.57,1485559.73
+2027-01-13,E-17,Pago MB-0037 de C-050 PROFESIONISTA 02 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0037,MXN,,0.00,28496.27,1457063.46
+2027-01-13,E-18,Pago MB-0036 de C-010 PROVEEDOR 56 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0036,MXN,,0.00,16180.82,1440882.64
+2027-01-13,E-21,Pago MB-0038 de C-074 PROVEEDOR 09 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0038,MXN,,0.00,40672.07,1400210.57
+2027-01-14,E-19,Pago MB-0039 de C-007 PROVEEDOR 05 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0039,MXN,,0.00,13860.50,1386350.07
+2027-01-14,I-16,Cobro MB-0041 de V-028 CLIENTE 30 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0041,MXN,,21681.70,0.00,1408031.77
+2027-01-14,E-25,Pago MB-0040 de C-052 PROVEEDOR 08 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0040,MXN,,0.00,2883.31,1405148.46
+2027-01-15,E-43,Pago MB-0042 de C-057 PROFESIONISTA 02 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0042,MXN,,0.00,25526.93,1379621.53
+2027-01-16,E-31,Pago MB-0043 aplicado a C-011,102-01-001,,MB-0043,MXN,,0.00,11153.69,1368467.84
+2027-01-16,E-34,Pago MB-0045 de C-145 PROVEEDOR 12 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0045,MXN,,0.00,20938.73,1347529.11
+2027-01-16,I-22,Cobro MB-0046 de V-092 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0046,MXN,,57336.27,0.00,1404865.38
+2027-01-16,E-39,Pago MB-0044 de C-127 PROVEEDOR 05 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0044,MXN,,0.00,7034.73,1397830.65
+2027-01-17,I-25,Cobro MB-0047 de V-074 CLIENTE 06 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0047,MXN,,25959.44,0.00,1423790.09
+2027-01-18,E-40,Pago MB-0049 de C-097 PROVEEDOR 58 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0049,MXN,,0.00,41783.63,1382006.46
+2027-01-18,E-41,Pago MB-0048 de C-081 PROFESIONISTA 03 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0048,MXN,,0.00,4225.45,1377781.01
+2027-01-18,I-26,Cobro MB-0050 de V-039 CLIENTE 13 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0050,MXN,,18222.50,0.00,1396003.51
+2027-01-19,I-17,Cobro MB-0055 aplicado a V-055,102-01-001,,MB-0055,MXN,,32858.64,0.00,1428862.15
+2027-01-19,E-26,Pago MB-0053 aplicado a C-121,102-01-001,,MB-0053,MXN,,0.00,31370.25,1397491.90
+2027-01-19,E-28,Pago MB-0052 aplicado a C-054,102-01-001,,MB-0052,MXN,,0.00,23709.46,1373782.44
+2027-01-19,I-20,Cobro MB-0057 de V-091 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0057,MXN,,85686.50,0.00,1459468.94
+2027-01-19,I-21,Cobro MB-0056 de V-079 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0056,MXN,,75538.69,0.00,1535007.63
+2027-01-19,E-37,Pago MB-0051 de C-049 PROVEEDOR 01 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0051,MXN,,0.00,13810.40,1521197.23
+2027-01-19,I-23,Cobro MB-0054 de V-041 CLIENTE 18 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0054,MXN,,43663.93,0.00,1564861.16
+2027-01-20,E-30,Pago MB-0059 aplicado a C-063,102-01-001,,MB-0059,MXN,,0.00,11983.29,1552877.87
+2027-01-20,E-32,Pago MB-0142 aplicado a C-141,102-01-001,,MB-0142,MXN,,0.00,5800.00,1547077.87
+2027-01-20,E-33,Pago MB-0143 aplicado a C-142,102-01-001,,MB-0143,MXN,,0.00,5800.00,1541277.87
+2027-01-20,I-18,Cobro MB-0066 de V-010 CLIENTE 02 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0066,MXN,,34308.74,0.00,1575586.61
+2027-01-20,I-19,Cobro MB-0068 de V-050 CLIENTE 07 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0068,MXN,,16383.68,0.00,1591970.29
+2027-01-20,E-35,Pago MB-0058 de C-014 PROVEEDOR 09 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0058,MXN,,0.00,16812.61,1575157.68
+2027-01-20,E-36,Pago MB-0064 de C-124 PROFESIONISTA 10 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0064,MXN,,0.00,20644.51,1554513.17
+2027-01-20,E-38,Pago MB-0065 de C-146 PROVEEDOR 06 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0065,MXN,,0.00,8472.91,1546040.26
+2027-01-20,I-24,Cobro MB-0067 de V-018 CLIENTE 07 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0067,MXN,,26242.56,0.00,1572282.82
+2027-01-20,E-44,Pago MB-0063 de C-120 PROVEEDOR 11 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0063,MXN,,0.00,15883.62,1556399.20
+2027-01-20,E-45,Pago MB-0062 de C-118 PROVEEDOR 07 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0062,MXN,,0.00,11231.69,1545167.51
+2027-01-20,E-46,Pago MB-0061 de C-117 PROVEEDOR 07 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0061,MXN,,0.00,8756.64,1536410.87
+2027-01-20,E-47,Pago MB-0060 de C-071 PROVEEDOR 08 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0060,MXN,,0.00,8354.97,1528055.90
+2027-01-21,E-27,Pago MB-0070 aplicado a C-073,102-01-001,,MB-0070,MXN,,0.00,27507.10,1500548.80
+2027-01-21,E-29,Pago MB-0071 aplicado a C-130,102-01-001,,MB-0071,MXN,,0.00,15464.80,1485084.00
+2027-01-21,E-42,Pago MB-0069 de C-070 PROVEEDOR 19 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0069,MXN,,0.00,25783.32,1459300.68
+2027-01-21,I-27,Cobro MB-0072 de V-063 CLIENTE 19 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0072,MXN,,7718.15,0.00,1467018.83
+2027-01-22,I-34,Cobro MB-0201 aplicado a V-061,102-01-001,,MB-0201,MXN,,11600.00,0.00,1478618.83
+2027-01-22,I-40,Cobro MB-0075 de V-044 CLIENTE 09 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0075,MXN,,105149.15,0.00,1583767.98
+2027-01-22,I-43,Cobro MB-0074 de V-036 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0074,MXN,,37412.49,0.00,1621180.47
+2027-01-22,E-69,Pago MB-0073 de C-112 PROVEEDOR 18 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0073,MXN,,0.00,22565.00,1598615.47
+2027-01-23,E-53,Pago MB-0078 aplicado a C-122,102-01-001,,MB-0078,MXN,,0.00,15396.04,1583219.43
+2027-01-23,E-58,Pago MB-0077 aplicado a C-114,102-01-001,,MB-0077,MXN,,0.00,6706.35,1576513.08
+2027-01-23,I-46,Cobro MB-0080 de V-002 CLIENTE 04 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0080,MXN,,29538.03,0.00,1606051.11
+2027-01-23,E-73,Pago MB-0079 de C-140 PROVEEDOR 50 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0079,MXN,,0.00,10805.89,1595245.22
+2027-01-23,E-74,Pago MB-0076 de C-043 PROVEEDOR 46 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0076,MXN,,0.00,9967.28,1585277.94
+2027-01-24,E-63,Pago MB-0081 de C-040 PROVEEDOR 11 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0081,MXN,,0.00,46142.64,1539135.30
+2027-01-24,E-65,Pago MB-0083 de C-123 PROVEEDOR 12 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0083,MXN,,0.00,22446.46,1516688.84
+2027-01-24,E-72,Pago MB-0082 de C-107 PROVEEDOR 47 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0082,MXN,,0.00,15580.68,1501108.16
+2027-01-25,I-35,Cobro MB-0300 aplicado a V-073,102-01-001,,MB-0300,MXN,,11600.00,0.00,1512708.16
+2027-01-25,E-64,Pago MB-0084 de C-015 PROFESIONISTA 02 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0084,MXN,,0.00,20317.65,1492390.51
+2027-01-25,E-66,Pago MB-0086 de C-065 PROVEEDOR 04 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0086,MXN,,0.00,94143.45,1398247.06
+2027-01-25,I-41,Cobro MB-0087 de V-001 CLIENTE 07 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0087,MXN,,53053.34,0.00,1451300.40
+2027-01-25,E-71,Pago MB-0085 de C-020 PROVEEDOR 48 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0085,MXN,,0.00,18120.46,1433179.94
+2027-01-26,E-54,Pago MB-0088 aplicado a C-001,102-01-001,,MB-0088,MXN,,0.00,13085.43,1420094.51
+2027-01-26,I-37,Cobro MB-0230 aplicado a V-080,102-01-001,,MB-0230,MXN,,8000.00,0.00,1428094.51
+2027-01-26,E-67,Pago MB-0089 de C-012 PROVEEDOR 30 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0089,MXN,,0.00,12075.73,1416018.78
+2027-01-26,I-49,Cobro MB-0091 de V-026 CLIENTE 04 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0091,MXN,,12210.43,0.00,1428229.21
+2027-01-26,E-75,Pago MB-0090 de C-079 PROVEEDOR 01 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0090,MXN,,0.00,4541.09,1423688.12
+2027-01-27,I-30,Cobro MB-0093 aplicado a V-003,102-01-001,,MB-0093,MXN,,28851.57,0.00,1452539.69
+2027-01-27,I-32,Cobro MB-0094 aplicado a V-016,102-01-001,,MB-0094,MXN,,22822.79,0.00,1475362.48
+2027-01-27,I-36,Cobro MB-0095 aplicado a V-017,102-01-001,,MB-0095,MXN,,9498.09,0.00,1484860.57
+2027-01-27,I-38,Cobro MB-0301 aplicado a V-090,102-01-001,,MB-0301,MXN,,5800.00,0.00,1490660.57
+2027-01-27,I-39,Cobro MB-0099 de V-070 CLIENTE 02 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0099,MXN,,14227.98,0.00,1504888.55
+2027-01-27,I-42,Cobro MB-0098 de V-058 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0098,MXN,,41854.15,0.00,1546742.70
+2027-01-27,I-44,Cobro MB-0097 de V-046 CLIENTE 36 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0097,MXN,,36154.47,0.00,1582897.17
+2027-01-27,I-47,Cobro MB-0096 de V-042 CLIENTE 02 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0096,MXN,,24016.13,0.00,1606913.30
+2027-01-27,I-48,Cobro MB-0100 de V-087 CLIENTE 08 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0100,MXN,,23453.29,0.00,1630366.59
+2027-01-27,E-70,Pago MB-0092 de C-002 PROFESIONISTA 02 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0092,MXN,,0.00,19592.43,1610774.16
+2027-01-28,E-50,Pago MB-0103 aplicado a C-143,102-01-001,,MB-0103,MXN,,0.00,21316.83,1589457.33
+2027-01-28,E-51,Pago MB-0102 aplicado a C-062,102-01-001,,MB-0102,MXN,,0.00,20108.48,1569348.85
+2027-01-28,E-57,Pago MB-0101 aplicado a C-051,102-01-001,,MB-0101,MXN,,0.00,11407.27,1557941.58
+2027-01-28,E-68,Pago MB-0104 de C-150 PROVEEDOR 06 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),102-01-001,,MB-0104,MXN,,0.00,10255.43,1547686.15
+2027-01-28,I-45,Cobro MB-0105 de V-082 CLIENTE 02 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),102-01-001,,MB-0105,MXN,,34602.52,0.00,1582288.67
+2027-01-29,I-31,Cobro MB-0106 aplicado a V-031,102-01-001,,MB-0106,MXN,,27192.55,0.00,1609481.22
+2027-01-29,D-172,Caja chica (MB-9003): RETIRO REPOSICION CAJA CHICA · reposición de 8 vale(s),102-01-001,,MB-9003,MXN,,0.00,3544.00,1605937.22
+2027-01-30,I-29,Cobro MB-0111 aplicado a V-093,102-01-001,,MB-0111,MXN,,62380.00,0.00,1668317.22
+2027-01-30,E-49,Pago MB-0108 aplicado a C-135,102-01-001,,MB-0108,MXN,,0.00,25651.31,1642665.91
+2027-01-30,I-33,Cobro MB-0110 aplicado a V-027,102-01-001,,MB-0110,MXN,,13990.21,0.00,1656656.12
+2027-01-30,E-55,Pago MB-0107 aplicado a C-110,102-01-001,,MB-0107,MXN,,0.00,12409.25,1644246.87
+2027-01-30,E-56,Pago MB-0109 aplicado a C-144,102-01-001,,MB-0109,MXN,,0.00,12169.40,1632077.47
+2027-01-31,I-28,Cobro MB-0114 aplicado a V-004,102-01-001,,MB-0114,MXN,,64121.09,0.00,1696198.56
+2027-01-31,E-48,Pago MB-0113 aplicado a C-031,102-01-001,,MB-0113,MXN,,0.00,39473.04,1656725.52
+2027-01-31,E-52,Pago MB-0112 aplicado a C-005,102-01-001,,MB-0112,MXN,,0.00,15999.42,1640726.10
+2027-01-31,E-59,Comisión bancaria (MB-9004): COMISION TRANSFERENCIAS SPEI,102-01-001,,MB-9004,MXN,,0.00,600.00,1640126.10
+2027-01-31,E-60,Comisión bancaria (MB-9006): COMISION MANEJO DE CUENTA,102-01-001,,MB-9006,MXN,,0.00,350.00,1639776.10
+2027-01-31,E-61,Comisión bancaria (MB-9005): IVA COMISION TRANSFERENCIAS SPEI,102-01-001,,MB-9005,MXN,,0.00,96.00,1639680.10
+2027-01-31,E-62,Comisión bancaria (MB-9007): IVA COMISION MANEJO DE CUENTA,102-01-001,,MB-9007,MXN,,0.00,56.00,1639624.10
+,,Movimientos y saldo final,,,,,,1635245.51,1495621.41,1639624.10

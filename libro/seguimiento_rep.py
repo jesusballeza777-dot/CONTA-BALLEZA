@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from django.utils import timezone
 
-from despacho.bitacora import registrar, transaccion_empresa
+from despacho.bitacora import registrar, transaccion_empresa, negacion
 from despacho.contexto import actual, candado
 from despacho.permisos import puede
 
@@ -38,24 +38,25 @@ class ErrorSeguimiento(ValueError):
 def _exigir(permiso, mensaje):
     ctx = actual()
     if not puede(ctx.rol, permiso):
-        _negar(permiso)
-        raise ErrorSeguimiento("SEG-PERMISO", mensaje)
+        raise negacion(ErrorSeguimiento("SEG-PERMISO", mensaje), {"permiso": permiso})
 
 
-@transaccion_empresa
-def _negar(permiso):
-    registrar("PERMISO_DENEGADO", {"permiso": permiso})
-
-
-def pendientes(periodo):
-    """{(tercero_id, tipo): [documentos]} tal como los ve el papel de IVA del periodo. No escribe."""
+def _leer(periodo):
+    """(grupos, con_datos): los pendientes y si el papel pudo leer el IVA por flujo. Sin las cuentas de IVA del catálogo el
+    papel no trae documentos: eso es «sin datos», no «llegó el REP» (auditoría F13–F16)."""
     lista = []
-    fiscal.papel_iva(periodo, rep=lista)
+    papel = fiscal.papel_iva(periodo, rep=lista)
     grupos = defaultdict(list)
     for d in lista:
         detenido = d["clase"] == "conflicto" or d["tipo"] == "CXP"
         grupos[(d["tercero_id"], d["tipo"])].append(dict(d, iva_detenido=d["iva"] if detenido else "0.00"))
-    return grupos
+    con_datos = not any(f["clave"].startswith("funcion|") for f in papel.get("faltantes", []))
+    return grupos, con_datos
+
+
+def pendientes(periodo):
+    """{(tercero_id, tipo): [documentos]} tal como los ve el papel de IVA del periodo. No escribe."""
+    return _leer(periodo)[0]
 
 
 @transaccion_empresa
@@ -64,7 +65,7 @@ def actualizar(periodo):
     _exigir("seguir_rep", "Tu función consulta: el seguimiento de REP lo llevan el auxiliar o el contador.")
     candado(f"seguimiento_rep|{periodo}")
     ahora = timezone.now()
-    grupos = pendientes(periodo)
+    grupos, con_datos = _leer(periodo)
     vistos, salida = set(), []
     for (tercero_id, tipo), docs in sorted(grupos.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         iva = sum((Decimal(d["iva_detenido"]) for d in docs), CERO)
@@ -85,6 +86,9 @@ def actualizar(periodo):
         vistos.add(s.id)
         salida.append(s)
     # Lo que el papel ya no trae: llegó el REP (o dejó de estar en el flujo del periodo). Es un hecho, no una decisión.
+    # Si el papel no pudo leer el IVA por flujo (sin datos), nada pasa a «recibido»: lo que falta se ve.
+    if not con_datos:
+        return salida
     for s in SeguimientoRep.objects.select_for_update().filter(periodo=periodo, estado__in=VIVOS).exclude(pk__in=vistos):
         SeguimientoRep.objects.filter(pk=s.pk).update(estado="recibido", iva_detenido=CERO, actualizado_en=ahora)
         registrar("SEGUIMIENTO_REP_RECIBIDO", {"seguimiento": s.id, "tercero": s.tercero_id, "periodo": periodo})

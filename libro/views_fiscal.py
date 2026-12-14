@@ -65,6 +65,31 @@ def _titular(clase, cifras):
     return dict(etiqueta=etiqueta, importe=cifras.get(campo))
 
 
+def bancos_fm(x):
+    from .contabilidad import fm
+    return fm(x)
+
+
+@requiere("ver")
+def hoja(request, rfc, periodo, clase):
+    """F15.5 · La hoja de captura del papel revisado en Excel o PDF (con RFC, razón social, periodo, versión y fecha)."""
+    from django.http import HttpResponse
+    from . import declaracion, exportar
+    try:
+        r = declaracion.reporte(clase, periodo)
+    except ErrorFiscal as e:
+        raise Http404(e.mensaje)
+    empresa = request.contexto.empresa
+    if request.GET.get("formato") == "pdf":
+        resp = HttpResponse(exportar.pdf([r], empresa), content_type=exportar.PDF)
+        ext = "pdf"
+    else:
+        resp = HttpResponse(exportar.excel([r], empresa), content_type=exportar.XLSX)
+        ext = "xlsx"
+    resp["Content-Disposition"] = f'attachment; filename="{exportar.nombre_archivo(r, empresa, ext)}"'
+    return resp
+
+
 @requiere("ver")
 def inicio(request, rfc, periodo):
     try:
@@ -78,9 +103,10 @@ def inicio(request, rfc, periodo):
         p["detienen"] = [f for f in p["papel"]["faltantes"] if f["bloquea"]]
         p["avisos"] = [f for f in p["papel"]["faltantes"] if not f["bloquea"] and not f["resolucion"]]
     acuses = list(AcuseFiscal.objects.filter(papel__periodo=periodo).select_related("papel", "fuente").order_by("id"))
+    from . import declaracion
     return render(request, "libro/fiscal.html", _base(
         request, papeles=papeles, umbral=u, parametros=fiscal.parametros(fin), historial=fiscal.historial_parametros(), claves=fiscal.CLAVES,
-        acuses=acuses, periodo_nombre=nombre_periodo(periodo), fin=fin, preliminar=fiscal.perfil_preliminar(fin),
+        acuses=acuses, leidos=declaracion.acuses_leidos(periodo), periodo_nombre=nombre_periodo(periodo), fin=fin, preliminar=fiscal.perfil_preliminar(fin),
         cierre=Cierre.objects.filter(periodo=periodo, estado="cerrado").first(), **_permisos(request), **MENU))
 
 
@@ -108,9 +134,11 @@ def papel(request, rfc, periodo, clase):
     totales = {k: sum((Decimal(f.get("iva") or f.get("importe") or "0") for f in fs), Decimal("0.00")) for k, fs in grupos.items()}
     resoluciones = list(ResolucionFiscal.objects.filter(periodo=periodo, clase=clase).order_by("id"))
     acuse = AcuseFiscal.objects.filter(papel=e["version"]).select_related("fuente").first() if e["version"] is not None else None
+    from . import declaracion
+    hoja = declaracion.hoja_de(e["version"]) if e["version"] is not None and congelado is None and fiscal.integro(e["version"]) else None
     return render(request, f"libro/fiscal_{clase}.html", _base(
         request, e=e, p=p, c=p["cifras"], clase=clase, nombre=fiscal.CLASES[clase], grupos=grupos, totales=totales, versiones=versiones,
-        congelado=congelado, integro=integro, resoluciones=resoluciones, acuse=acuse,
+        congelado=congelado, integro=integro, resoluciones=resoluciones, acuse=acuse, hoja=hoja,
         detienen=[f for f in p["faltantes"] if f["bloquea"]], titular=_titular(clase, p["cifras"]), periodo_nombre=nombre_periodo(periodo),
         cierre=Cierre.objects.filter(periodo=periodo, estado="cerrado").first(), **_permisos(request), **MENU))
 
@@ -153,6 +181,11 @@ def accion(request, rfc, periodo):
                                        P.get("importe", ""), fuente)
             messages.success(request, f"Acuse {a.numero_operacion} registrado: el papel queda «Presentado». La aplicación no presentó nada: "
                                       f"dejó constancia de lo que presentó {a.presento}.")
+        elif que == "acuse_leido":
+            from . import declaracion                # F15.5 · sólo si coincide con la hoja del papel revisado; si no, aviso y nada
+            a = declaracion.registrar_desde_insumo(_entero(P.get("insumo")), P.get("presento", ""))
+            messages.success(request, f"Acuse {a.numero_operacion} registrado desde su lectura: coincide con la hoja del papel revisado "
+                                      f"({bancos_fm(a.importe)}). La aplicación no presentó nada.")
         else:
             messages.error(request, "Acción desconocida.")
     except ErrorFiscal as e:

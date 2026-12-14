@@ -77,10 +77,30 @@ def transaccion_empresa(funcion):
             if negado and _anidamiento.n == 1:
                 e.permiso_denegado = None
                 registrar("PERMISO_DENEGADO", negado)
+            tras = getattr(e, "tras_rollback", None)          # p. ej. ORIGINAL_RECHAZADO (DEC-03): mismo trato que la negación
+            if tras and _anidamiento.n == 1 and not transaction.get_connection().in_atomic_block:
+                e.tras_rollback = None
+                registrar(*tras)
             raise
         finally:
             _anidamiento.n -= 1
     return envoltura
+
+
+def en_transaccion_empresa():
+    """Si el hilo está dentro de un `transaccion_empresa` (para decidir si una negación se registra ya o tras el ROLLBACK)."""
+    return getattr(_anidamiento, "n", 0) > 0
+
+
+def negacion(e, detalle):
+    """Deja la negación de un permiso para la bitácora y devuelve la excepción: dentro de un `transaccion_empresa`, se registra
+    DESPUÉS de su ROLLBACK (`permiso_denegado`); fuera, en el acto. Registrarla dentro con `registrar()` o con un ayudante
+    decorado (un savepoint) se la llevaba el ROLLBACK de la transacción externa (auditoría F13–F16)."""
+    if en_transaccion_empresa():
+        e.permiso_denegado = detalle
+    else:
+        registrar("PERMISO_DENEGADO", detalle)
+    return e
 
 
 def registrar(evento, detalle=None, usuario=None, rol=None):

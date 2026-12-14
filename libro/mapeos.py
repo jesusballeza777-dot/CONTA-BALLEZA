@@ -10,6 +10,7 @@ Los mapeos bancarios siguen en `mapeo_bancario` (bancos.definir_mapeo): aquí no
 """
 import csv
 import io
+import itertools
 import re
 import unicodedata
 import uuid as uuidlib
@@ -18,7 +19,7 @@ from decimal import Decimal, InvalidOperation
 from django.db.models import Max
 from django.utils import timezone
 
-from despacho.bitacora import registrar, transaccion_empresa
+from despacho.bitacora import registrar, transaccion_empresa, negacion
 from despacho.contexto import actual, candado
 from despacho.permisos import puede
 
@@ -29,7 +30,8 @@ from .models import MapeoArchivo, Tercero
 CENT = Decimal("0.01")
 TIPOS = {"cartera": "Relación de cartera del cliente", "almacen": "Reporte de almacén", "vales": "Relación de vales de caja",
          "banco": "Estado bancario"}
-CAMPOS = ("uuid", "saldo", "folio", "rfc", "total", "concepto", "importe", "fecha", "iva", "comprobante", "cargo", "abono", "referencia")
+CAMPOS = ("uuid", "saldo", "folio", "rfc", "total", "concepto", "importe", "fecha", "iva", "comprobante", "cargo", "abono", "referencia",
+          "cuenta")
 OBLIGATORIOS = {"cartera": ("uuid", "saldo"), "almacen": ("concepto", "importe"), "vales": ("folio", "total"),
                 "banco": ("fecha", "cargo", "abono")}
 FECHAS_BANCO = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y", "%Y/%m/%d")
@@ -37,7 +39,7 @@ FECHAS_BANCO = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y", "%Y/%m/%d")
 ALIAS = {"uuid": ("uuid", "folio fiscal"), "saldo": ("saldo", "insoluto", "saldo insoluto"), "folio": ("folio", "factura", "documento"),
          "rfc": ("rfc",), "total": ("total", "importe total"), "concepto": ("concepto", "descripcion"), "importe": ("importe", "monto"),
          "fecha": ("fecha",), "iva": ("iva",), "comprobante": ("comprobante",), "cargo": ("cargo", "cargos"), "abono": ("abono", "abonos"),
-         "referencia": ("referencia",)}
+         "referencia": ("referencia",), "cuenta": ("cuenta", "cuenta de gasto", "cuenta contable")}
 MAX_MUESTRA = 30
 MAX_RENGLONES = 50_000
 
@@ -77,6 +79,9 @@ def tabla(contenido):
     """Todas las filas de un Excel (primera hoja) o de un CSV, como listas de texto. ErrorMapeo si no es tabla."""
     if contenido[:2] == b"PK":
         import openpyxl
+        from .originales import zip_razonable
+        if not zip_razonable(contenido):
+            raise ErrorMapeo("MAP-FORMATO", "El libro de Excel descomprimido excede el tamaño que se lee.")
         try:
             wb = openpyxl.load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
         except Exception:
@@ -93,7 +98,7 @@ def tabla(contenido):
         texto = contenido.decode("latin-1")
     primera = next((l for l in texto.splitlines() if l.strip()), "")
     delim = max(",;\t|", key=primera.count)
-    return [list(r) for r in csv.reader(io.StringIO(texto), delimiter=delim)][:MAX_RENGLONES + 1]
+    return [list(r) for r in itertools.islice(csv.reader(io.StringIO(texto), delimiter=delim), MAX_RENGLONES + 1)]
 
 
 def _importe(v, campo, n):
@@ -248,6 +253,9 @@ def _cuadre_almacen(renglones):
         clave = ("inicial" if "inicial" in c else "entradas" if "entrada" in c else "disponible" if "disponible" in c
                  else "costo" if "costo" in c else "final" if "final" in c else None)
         if clave:
+            if clave in por:
+                # F15.6 · dos renglones de «costo» (o de inventario final…) no se resuelven tomando uno: el reporte es ambiguo.
+                raise Descartada(f"el reporte trae dos renglones de {clave}: no se sabe cuál vale")
             por[clave] = r["importe"]
     faltan = [k for k in ("inicial", "entradas", "costo", "final") if k not in por]
     if faltan:
@@ -260,6 +268,9 @@ def _cuadre_almacen(renglones):
 
 
 def verificar_mapeo(caso, salida):
+    if caso.extra.get("modo") == "regla_banco":                # F15.2 · AG-12 en modo «regla_banco»
+        from .reglas_banco import verificar_regla
+        return verificar_regla(caso, salida)
     if salida.get("abstencion"):
         return {"abstencion": " ".join(str(salida["abstencion"]).split())[:300]}
     if not set(salida) <= set(ESQUEMA_MAPEO["properties"]):
@@ -340,8 +351,7 @@ def aprobar_mapeo(clave, tipo, definicion, fuente, tercero=None, propuesta_ia=No
     """El contador aprueba una definición como versión nueva. Si trae el archivo, se vuelve a verificar contra él."""
     ctx = actual()
     if not puede(ctx.rol, "aprobar_mapeo"):
-        registrar("PERMISO_DENEGADO", {"permiso": "aprobar_mapeo"})
-        raise ErrorMapeo("MAP-PERMISO", "Los mapeos de archivos los aprueba el contador.")
+        raise negacion(ErrorMapeo("MAP-PERMISO", "Los mapeos de archivos los aprueba el contador."), {"permiso": "aprobar_mapeo"})
     clave, fuente = str(clave or "").strip().lower(), " ".join(str(fuente or "").split())
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,60}", clave) or tipo not in TIPOS or not fuente:
         raise ErrorMapeo("MAP-DATOS", "El mapeo necesita clave (minúsculas y _), tipo y fuente.")
@@ -351,6 +361,10 @@ def aprobar_mapeo(clave, tipo, definicion, fuente, tercero=None, propuesta_ia=No
         except Descartada as d:
             raise ErrorMapeo("MAP-CUADRE", f"El mapeo no cuadra con el archivo: {d}.")
     candado(f"mapeo_archivo|{clave}")
+    ultimo = MapeoArchivo.objects.filter(clave=clave).order_by("-version").first()
+    tercero_id = tercero.id if isinstance(tercero, Tercero) else None
+    if ultimo is not None and (ultimo.tipo, ultimo.tercero_id, ultimo.definicion) == (tipo, tercero_id, definicion):
+        return ultimo                                    # repetir la aprobación (otro clic, la misma propuesta) no crea otra versión
     version = (MapeoArchivo.objects.filter(clave=clave).aggregate(m=Max("version"))["m"] or 0) + 1
     m = MapeoArchivo.objects.create(clave=clave, tipo=tipo, tercero=tercero if isinstance(tercero, Tercero) else None, version=version,
                                     definicion=definicion, fuente=fuente, propuesta_ia=propuesta_ia, aprobado_por=ctx.nombre_usuario,

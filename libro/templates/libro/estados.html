@@ -30,7 +30,7 @@
 {% for d in marca.diferencias %}<tr><td>{{ d.estado }}</td><td>{{ d.renglon }}</td><td class="r mono">{{ d.antes|dinero }}</td><td class="r mono">{{ d.ahora|dinero }}</td><td class="r mono">{{ d.diferencia|dinero }}</td></tr>{% endfor %}</table></div>{% endif %}</div>
 {% elif marca.emision %}<div class="box ok" id="vigente">Estos estados son la <a href="{% url 'libro:estados_emision' empresa.rfc ctx.periodo marca.emision.id %}">emisión v{{ marca.emision.version }}</a>: los aprobó {{ marca.emision.aprobado_por }} el {{ marca.emision.emitido_en|date:"d/m/Y H:i" }}.</div>{% endif %}
 {% if e.avisos %}<div class="box" id="avisos">{% for a in e.avisos %}<div>{{ a }}</div>{% endfor %}</div>{% endif %}
-{% if e.bloqueos %}<div class="box warn" id="bloqueos"><b>No se pueden emitir todavía.</b><ul style="margin:6px 0 0;padding-left:18px">{% for cod, msg in e.bloqueos %}<li><span class="mono">{{ cod }}</span> · {{ msg }}</li>{% endfor %}</ul></div>{% endif %}
+{% if e.bloqueos %}<div class="box warn" id="bloqueos"><b>No se pueden emitir todavía.</b><ul style="margin:6px 0 0;padding-left:18px">{% for cod, msg in e.bloqueos %}<li><span class="mono">{{ cod }}</span> · {{ msg }}{% if cod == "EST-COSTO" %} <a href="{% url 'libro:costo' empresa.rfc ctx.periodo %}" id="ir_costo">Costo de ventas</a>{% endif %}</li>{% endfor %}</ul></div>{% endif %}
 {% endif %}
 
 <h2>Cuadres</h2>

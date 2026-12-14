@@ -75,16 +75,20 @@ NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (P
            "muestreo.criterio": "Criterio de la muestra del contador (V-18): ponderado | uniforme | pendiente",
            "redondeo.tolerancia": "Diferencia en pesos por documento que la comparación de cartera rotula como redondeo "
                                   "(decisión 10; se rotula, nunca se absorbe)",
-           "ficha.agil": "Diseño de la ficha en «Por validar» (MA-04): plegada | completa | pendiente"}
+           "ficha.agil": "Diseño de la ficha en «Por validar» (MA-04): plegada | completa | pendiente",
+           # F15 · DEC-38: la propuesta combinada PUE la valida el contador mientras él no decida otra cosa (sin valor: contador)
+           "pue_combinada.valida": "Quién valida la propuesta combinada PUE —provisión y liquidación del mismo día— (DEC-38): "
+                                   "contador | auxiliar"}
 
 # Parámetros cuyo valor no es un entero. Lo que no aparece aquí es entero (PAR-3).
 TIPOS = {"buzon.responsable": "usuario", "ia.presupuesto_mensual": "decimal",
          "layout.evidencia_confirmacion": "opcion", "layout.similitud_nombre": "decimal", "muestreo.porcentaje": "decimal",
-         "muestreo.criterio": "opcion", "redondeo.tolerancia": "decimal", "ficha.agil": "opcion"}
+         "muestreo.criterio": "opcion", "redondeo.tolerancia": "decimal", "ficha.agil": "opcion", "pue_combinada.valida": "opcion"}
 # Valores permitidos de un parámetro «opción». «pendiente» dice que la decisión no está tomada.
 OPCIONES = {"layout.evidencia_confirmacion": ("pendiente", "columna", "correo"),
             "muestreo.criterio": ("pendiente", "ponderado", "uniforme"),
-            "ficha.agil": ("pendiente", "plegada", "completa")}
+            "ficha.agil": ("pendiente", "plegada", "completa"),
+            "pue_combinada.valida": ("contador", "auxiliar")}
 # Tope de un decimal acotado (además de no negativo).
 TOPES = {"layout.similitud_nombre": Decimal("1"), "muestreo.porcentaje": Decimal("100"), "redondeo.tolerancia": Decimal("100")}
 PENDIENTE = "pendiente"

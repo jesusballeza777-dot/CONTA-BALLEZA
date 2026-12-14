@@ -63,6 +63,10 @@ def aplicar_cancelacion(doc, fecha_cancelacion=None, carga=None):
         viva = preparacion.propuesta_viva(doc)
         if viva is not None and viva.estado in preparacion.VIVAS:
             detenida = preparacion.detener(viva, f"CFDI cancelado en el SAT el {_fecha(fecha_cancelacion)} ({doc.referencia}).")
+        # F15.1 · si el CFDI iba en la propuesta combinada de un movimiento, el movimiento vuelve a prepararse y su propuesta
+        # dice que falta otra versión del layout (no se queda sin propuesta).
+        from . import pue_combinada
+        pue_combinada.al_cancelarse(doc)
     else:
         periodos = _periodos_afectados(doc, poliza)
         cerrados = [p["periodo"] for p in periodos if p["estado"] != "abierto"]

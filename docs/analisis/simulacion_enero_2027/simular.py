@@ -19,6 +19,15 @@ compara desde su Excel y deja el borrador del correo, la cédula de conciliació
 Las decisiones del contador que F14 deja pendientes (ficha ágil y muestreo) se toman al inicio como SUPUESTOS rotulados de la
 simulación; la evidencia de la confirmación del cliente (pregunta 9) y la tolerancia de redondeo (decisión 10) siguen pendientes.
 
+Desde F15 la jornada es la rutina D+1: CFDI, estado bancario y layout de la tesorería entran juntos y después se abre
+«Por validar»; un CFDI PUE pagado el mismo día sale en UNA propuesta combinada que valida el contador (DEC-38). Las reglas
+bancarias, las cuentas de función del costo y el RFC de cada banco se dejan aprobados en el arranque (una vez, como supuesto
+rotulado del estado estable: los aprueba el contador con el histórico del cliente). La relación de vales y el reporte de almacén
+entran por el buzón, el CFDI mensual de cada banco se liga a sus comisiones, los acuses se leen por reglas y se cotejan contra la
+hoja del papel revisado, la DIOT parte de la sugerencia por tercero y los seguimientos del cierre parten de su borrador.
+SIM_ORDEN=semanal corre el mismo mes con el orden anterior (cada CFDI se valida antes de que llegue su banco): sirve para
+comprobar que la balanza, la cartera y el papel de IVA salen idénticos al centavo con y sin la propuesta combinada.
+
 Datos sintéticos siempre. No se envía nada al SAT ni a terceros.
 
 Uso (desde la raíz del repositorio, con una base desechable):
@@ -65,8 +74,9 @@ from despacho.servicios import confirmar_perfil, crear_empresa, dar_acceso_dueno
 from libro import bancos, catalogo, cierre, clasificacion, consultas, fiscal as fiscal_  # noqa: E402
 from libro.contabilidad import clave_idempotente, contabilizar, huella_propuesta, linea, propuesta  # noqa: E402
 from libro.models import (AclaracionBancaria, BorradorMensaje, ComparacionExterna, CuentaBancaria, DocumentoCartera,  # noqa: E402
-                          DocumentoFiscal, Entrega, EnvioSat, FondoCaja, Insumo, MovimientoBancario, Muestra, MuestraPoliza, Paquete, Poliza,
-                          PolizaLinea, Propuesta, Rectificacion, ReglaClasificacion, SeguimientoRep, SenalPropuesta, Tercero)
+                          DocumentoFiscal, Entrega, EnvioSat, FondoCaja, FuenteArchivo, Insumo, MovimientoBancario, Muestra, MuestraPoliza,
+                          Paquete, Poliza, PolizaLinea, Propuesta, Rectificacion, ReglaBanco, ReglaClasificacion, SeguimientoRep,
+                          SenalPropuesta, Tercero)
 from libro.sintetico import NOMBRES, RCN, concepto, gen_vol, metadatos_sat, uuid_sintetico, xml_cfdi, zip_de  # noqa: E402
 
 SALIDA = Path(sys.argv[1] if len(sys.argv) > 1 else REPO / "docs/analisis/simulacion_enero_2027/salida").resolve()
@@ -94,7 +104,8 @@ TIEMPOS = {
 }
 # Lectura y decisión de una ficha antes de validarla (lo que más pesa), por tipo de propuesta.
 LECTURA = {"venta": 15.0, "cfdi_regla": 18.0, "cfdi_n3": 25.0, "cfdi_manual": 45.0, "banco_layout": 20.0, "banco_manual": 25.0,
-           "caja": 40.0, "otra": 25.0}
+           "caja": 40.0, "otra": 25.0,
+           "combinada": 30.0}    # F15.1 · la ficha combinada se lee como la del CFDI más la del renglón del banco, menos lo repetido
 # F14.6 · MA-04 · Una ficha plegada (lo igual a la última validada del mismo RFC y regla) se lee en menos tiempo. El factor sale del
 # modelo del análisis (MA-04: 35 % menos de lectura). Una ficha con una cuenta o un IVA distinto, de un tercero nuevo o con una marca
 # de la IA no se pliega y se lee completa.
@@ -106,6 +117,17 @@ FUENTE_SUPUESTO = "Supuesto de la simulación F14 · decisión pendiente del con
 IA_SIM = os.environ.get("SIM_IA", "simulado")
 if IA_SIM not in ("simulado", "ninguno"):
     sys.exit("SIM_IA es «simulado» (IA en observación desde el día 1) o «ninguno» (IA apagada).")
+# F15.1 · «d1»: CFDI, banco y layout entran juntos y después se valida (rutina D+1; PUE del mismo día → propuesta combinada).
+# «semanal»: el orden anterior (los CFDI se validan antes de que llegue el banco), para comparar al centavo.
+ORDEN = os.environ.get("SIM_ORDEN", "d1")
+if ORDEN not in ("d1", "semanal"):
+    sys.exit("SIM_ORDEN es «d1» (rutina D+1 con propuesta combinada) o «semanal» (cada CFDI se valida antes que su banco).")
+# F15 · Lo que el contador deja aprobado en el arranque con el histórico del cliente (una vez; supuesto rotulado del estado estable).
+FUENTE_F15 = "Supuesto de la simulación F15 · arranque con el histórico del cliente (lo aprueba el contador una vez)"
+REGLAS_F15 = [("COMISION", "comision", "601-20-000", False), ("IVA COMISION", "comision", "118-01-000", False),
+              ("RETIRO EFECTIVO FONDO FIJO", "fondeo", None, True), ("RETIRO REPOSICION CAJA CHICA", "reposicion", None, True)]
+FUNCIONES_F15 = [("costo.ventas", "501-01-000"), ("inventario.mercancia", "115-01-000")]
+BANCOS_RFC = {"102-01-001": ("BSU830831AB1", "BANCO SINTETICO UNO"), "102-01-002": ("BSD920315CD2", "BANCO SINTETICO DOS")}
 
 
 class Bitacora:
@@ -230,6 +252,19 @@ class Persona:
 
 
 INV_INICIAL = D("1600000.00")     # inventario al 31/12/2026 en la balanza de apertura (dato sintético)
+
+
+def acuse_pdf(folio, fecha, importe, concepto, rfc):
+    """El acuse que da el portal del SAT (sintético, con capa de texto como los de docs/anexos/evaluacion/AG-11)."""
+    from reportlab.pdfgen import canvas
+    b = io.BytesIO()
+    c = canvas.Canvas(b)
+    for i, txt in enumerate(("SERVICIO DE ADMINISTRACION TRIBUTARIA (documento sintetico)", "Acuse de recibo de la declaracion",
+                             f"RFC {rfc}", f"Numero de operacion {folio}", f"Fecha de presentacion {fecha}", "Ejercicio 2027 Periodo Enero",
+                             f"Concepto {concepto} · Tipo Normal", f"Importe a cargo {importe}")):
+        c.drawString(72, 760 - 18 * i, txt)
+    c.save()
+    return b.getvalue()
 RESTO = re.compile(r"^Póliza \S+ publicada: \S+\. Sólo esa\.$")
 
 
@@ -451,6 +486,9 @@ class Mundo:
              anchos=[10, 6, 16, 38, 9, 14, 8, 8, 10, 10, 9, 22, 8, 40], formatos=[None, None, None, None, None, MXN], primera=True)
         return wb, len(filas)
 
+    OPERACION_DIOT = {"115-01-000": "02", "601-04-000": "02", "601-05-000": "02", "601-06-000": "02", "601-07-000": "02", "601-10-000": "03",
+                      "601-02-000": "06"}
+
     def tipo_operacion_diot(self, rfc):
         """Lo que la persona sabe del proveedor (qué le compra la empresa) → tipo de operación de la DIOT."""
         codigo = next((k for k, v in self.proveedores.items() if v[0] == rfc), None)
@@ -458,8 +496,15 @@ class Mundo:
         if not cuentas:
             return "85"
         cuenta = cuentas.most_common(1)[0][0]
-        return {"115-01-000": "02", "601-04-000": "02", "601-05-000": "02", "601-06-000": "02", "601-07-000": "02", "601-10-000": "03",
-                "601-02-000": "06"}.get(cuenta, "85")
+        return self.OPERACION_DIOT.get(cuenta, "85")
+
+    def empate_diot(self, rfc):
+        """¿La regla de la persona («lo que más le compra», por número de facturas) empata entre tipos de operación distintos? Entonces
+        lo que elige depende del orden en que lee las facturas: no hay una sola respuesta que comparar."""
+        codigo = next((k for k, v in self.proveedores.items() if v[0] == rfc), None)
+        por_op = Counter(self.OPERACION_DIOT.get(r["cuenta"], "85") for r in self.compras_csv if r["tercero"] == codigo)
+        top = por_op.most_common(2)
+        return len(top) == 2 and top[0][1] == top[1][1]
 
 
 # ════════════════════════════════════════════════════════════════════ La simulación
@@ -520,12 +565,45 @@ class Simulacion:
             vigentes = {k: parametros.decision(k, date(2027, 1, 15)) for k in list(SUPUESTOS_F14) + ["layout.evidencia_confirmacion", "redondeo.tolerancia"]}
         self.medidas["decisiones_f14"] = dict(vigentes, rotulo=FUENTE_SUPUESTO)
         print(f"  Decisiones F14 (supuestos de la simulación): {vigentes}")
+        self.arranque_f15()
         if IA_SIM == "simulado":
             from django.conf import settings
             from despacho import ia
             settings.IA_PROVEEDOR = "simulado"
             ia.encender(self.u["francisco"], "Simulación F14: IA en observación desde el día 1 (señales antes de validar)")
         self.medidas["ia_sim"] = IA_SIM
+
+    def arranque_f15(self):
+        """F15 · Una vez, con el histórico del cliente: cuentas de función del costo (F15.6), RFC con que factura cada banco (F15.3) y
+        reglas por concepto del banco que propone el auxiliar y aprueba el contador (F15.2). Supuesto rotulado: el estado estable."""
+        for funcion, cuenta in FUNCIONES_F15:
+            r, msg = self.con.envia("cuentas/", dict(accion="funcion", funcion=funcion, cuenta=cuenta, fuente=FUENTE_F15), "Cuentas",
+                                    f"Definir la cuenta de función {funcion} (una vez)", t(lista=2, texto=1, clic=1), tipo="decisión")
+            print(f"  Función {funcion}: {msg[:120]}")
+        for cuenta, (rfc, _) in BANCOS_RFC.items():
+            r, msg = self.con.envia("bancos/ligas/", dict(accion="rfc_banco", cuenta_bancaria=self.cb[cuenta].id, rfc=rfc), "Bancos",
+                                    f"Anotar el RFC con que factura el banco de {cuenta} (una vez)", t(pantalla=0, corto=1, clic=1), tipo="captura")
+        self.aux.ver("bancos/reglas/", "Bancos", "Abrir las reglas por concepto del banco (una vez)", lectura=10)
+        for patron, naturaleza, cuenta, con_fondo in REGLAS_F15:
+            datos = dict(accion="proponer", patron=patron, sentido="cargo", naturaleza=naturaleza, evidencia=FUENTE_F15)
+            if cuenta:
+                datos["cuenta"] = cuenta
+            if con_fondo:
+                datos["fondo"] = self.fondo.id
+            self.aux.envia("bancos/reglas/", datos, "Bancos", f"Proponer la regla «{patron}» (una vez)", t(pantalla=0, corto=1, lista=2, texto=1, clic=1),
+                           tipo="captura")
+        with self.ctx("contador"):
+            borradores = list(ReglaBanco.objects.filter(estado="borrador").order_by("id").values_list("id", "patron"))
+        for rid, patron in borradores:
+            r, msg = self.con.envia("bancos/reglas/", dict(accion="aprobar", regla=rid), "Bancos", f"Aprobar la regla «{patron}» (una vez)",
+                                    t(pantalla=0, clic=1, lectura=20), tipo="decisión")
+        with self.ctx("contador"):
+            aprobadas = list(ReglaBanco.objects.filter(estado="aprobada").values_list("patron", flat=True))
+        self.medidas["arranque_f15"] = dict(reglas=aprobadas, funciones=[f for f, _ in FUNCIONES_F15], bancos=BANCOS_RFC, rotulo=FUENTE_F15,
+                                            orden=ORDEN)
+        print(f"  Arranque F15: {len(aprobadas)} reglas bancarias aprobadas · orden «{ORDEN}»")
+        comprueba(len(aprobadas) == len(REGLAS_F15), "F15.2 · Las reglas por concepto del banco las propone el auxiliar y las aprueba el contador",
+                  ", ".join(aprobadas))
 
     def ctx(self, rol="auxiliar"):
         nombre = {"auxiliar": "aux_rcn", "contador": "contador", "fiscalista": "fiscal"}[rol]
@@ -559,15 +637,26 @@ class Simulacion:
                 hallazgo("cfdi_rechazo", f"Semana {i + 1} {sentido}s: el lote trae rechazos que la persona debe leer", msg[:300])
         self.aux.ver("facturas/", "Comprobantes", "Revisar la cobertura del periodo por día y sentido", lectura=20)
 
-    def bandeja(self, etiqueta, persona=None):
-        """Valida, una por una, las propuestas que la bandeja tiene listas: lo que hace una persona, ficha por ficha."""
+    def bandeja(self, etiqueta, persona=None, solo_combinadas=False):
+        """Valida, una por una, las propuestas que la bandeja tiene listas: lo que hace una persona, ficha por ficha. La propuesta
+        combinada PUE la valida el contador (DEC-38): el auxiliar la ve rotulada y la deja en la bandeja del contador."""
+        from libro import pue_combinada
         persona = persona or self.aux
         n = Counter()
         vistas = set()
         for _ in range(4):           # tras confirmar terceros, clasificar o aprobar reglas, las propuestas se preparan de nuevo
             with self.ctx("contador"):
-                vivas = [p for p in Propuesta.objects.filter(estado__in=VIVAS).order_by("-exposicion", "fecha", "id").values_list("id", flat=True)
-                         if p not in vistas]
+                filas = list(Propuesta.objects.filter(estado__in=VIVAS).order_by("-exposicion", "fecha", "id").values_list("id", "contenido", "fecha"))
+                vivas = []
+                for p, contenido, fecha in filas:
+                    if p in vistas:
+                        continue
+                    combinada = pue_combinada.es_combinada(contenido or {})
+                    if solo_combinadas and not combinada:
+                        continue
+                    if combinada and not pue_combinada.puede_validar(persona.rol, fecha):
+                        continue
+                    vivas.append(p)
             if not vivas:
                 break
             persona.ver("bandeja/", "Por validar", f"Abrir la bandeja ({etiqueta})", lectura=6)
@@ -601,8 +690,13 @@ class Simulacion:
             if not h:
                 hallazgo("n6_sin_formulario", f"{prop.referencia} está por clasificar y la ficha no ofrece corregir", persona.rol)
                 return "n6_sin_formulario"
+            # F15.8 · N5 sin IA: las cuentas que el RFC ya usó y las de conceptos parecidos, con un botón «Usar …».
+            sugeridas = re.findall(r'name="sugerida_0" value="([^"]+)"', txt)
+            n5 = cuenta in sugeridas
+            self.medidas.setdefault("n5", Counter())["sugerida" if n5 else ("otra" if sugeridas else "sin sugerencia")] += 1
             persona.envia("bandeja/corregir/", dict(h, cuenta_0=cuenta, alcance_0="rfc_clave"), "Por validar",
-                          f"Clasificar {prop.referencia} en {cuenta} (regla RFC + ClaveProdServ)", t(pantalla=0, corto=1, lista=1, clic=1, lectura=30),
+                          f"Clasificar {prop.referencia} en {cuenta} (regla RFC + ClaveProdServ)" + (" · sugerida (N5)" if n5 else ""),
+                          t(pantalla=0, clic=2, lectura=20) if n5 else t(pantalla=0, corto=1, lista=1, clic=1, lectura=30),
                           tipo="decisión", detalle=desc, seguir=False)
             prop = self._viva(prop)
             if prop is None:
@@ -646,8 +740,9 @@ class Simulacion:
                     .select_related("documento", "documento__tercero").order_by("-id").first())
 
     def _lectura(self, prop):
+        from libro import pue_combinada
         if prop.evento_tipo in ("COBRO", "PAGO"):
-            return "banco_layout"
+            return "combinada" if pue_combinada.es_combinada(prop.contenido or {}) else "banco_layout"
         if prop.evento_tipo == "CONSUMO_CAJA":
             return "caja"
         if prop.evento_tipo in bancos.EVENTOS_BANCO:
@@ -750,9 +845,14 @@ class Simulacion:
     def identificar(self, persona, mov_id, datos, tarea, segundos):
         with self.ctx("contador"):
             mov = MovimientoBancario.objects.filter(mov_id=mov_id).first()
+            lay = bancos.layout_vigente(mov_id) if mov is not None else None
         if mov is None:
             print(f"    ! {mov_id} no está en el estado")
             return None
+        if lay is not None:
+            # F15.2 · Nació con su propuesta (regla aprobada o traspaso entre cuentas propias): se valida en «Por validar», no se identifica.
+            self.medidas.setdefault("nacen_con_propuesta", {})[mov_id] = f"{lay.naturaleza} · {lay.preparo}"
+            return "con propuesta"
         persona.ver(f"bancos/movimiento/{mov.id}/", "Bancos", f"Abrir {mov_id}", lectura=8)
         r, msg = persona.envia(f"bancos/movimiento/{mov.id}/identificar/", dict(datos, origen="despacho"), "Bancos", tarea, segundos, tipo="decisión")
         if "LAY-" in msg or "CAJ-" in msg or "BAN-" in msg:
@@ -764,6 +864,15 @@ class Simulacion:
         """Lo que el layout no cubre: fondeo de caja, traspaso entre cuentas, comisiones con su IVA y el depósito sin referencia."""
         cbb, cbn = self.cb[BBVA], self.cb[BANORTE]
         a = self.aux
+        # F15.2 · Banorte llega primero: con sus dos cuentas importadas, el traspaso se reconoce solo (dos piernas, una propuesta).
+        # F14.2 · El definitivo también se importa tal como lo da el banco (antes: 3 min de los 6 eran limpiarlo en Excel)
+        contenido, _, sel = self.m.estado_banco_excel(self.m.banorte, D("0"), date(2027, 1, 1), date(2027, 1, 31), "0654325521", YO[1],
+                                                      banco="Banorte")
+        (SALIDA / "insumos" / "bancos" / "Banorte_5521_enero.xlsx").write_bytes(contenido)
+        fuera("auxiliar", "aux_rcn", "Bancos", "Bajar de la banca en línea el estado Banorte de enero", 3)
+        r, msg = a.envia(f"bancos/{cbn.id}/importar/", dict(clase="definitivo"), "Bancos", "Importar el estado definitivo de Banorte tal como sale del banco",
+                         t(archivo=1, lista=1, clic=1), tipo="carga", archivos={"archivo": ("Banorte_5521_enero.xlsx", contenido)})
+        print(f"  Banorte: {msg[:160]}")
         self.identificar(a, "MB-9001", dict(naturaleza="caja", fondo=self.fondo.id, caja_accion="fondeo", evidencia="Vale de fondo fijo firmado por el custodio"),
                          "Identificar el fondeo de caja chica", t(pantalla=0, lista=3, texto=1, clic=1))
         self.identificar(a, "MB-9002", dict(naturaleza="traspaso", otra=cbn.id, clave="TR-ENE-01", evidencia="Instrucción de tesorería del 11/01"),
@@ -774,15 +883,6 @@ class Simulacion:
             self.identificar(a, mov_id, dict(naturaleza="comision", d_cuenta_1=cuenta, d_importe_1=imp, d_concepto_1=conc,
                                              evidencia="Estado de cuenta BBVA de enero"),
                              f"Identificar {conc}", t(pantalla=0, lista=1, corto=3, texto=1, clic=1))
-        # Banorte: su estado llega al final del mes (definitivo)
-        # F14.2 · El definitivo también se importa tal como lo da el banco (antes: 3 min de los 6 eran limpiarlo en Excel)
-        contenido, _, sel = self.m.estado_banco_excel(self.m.banorte, D("0"), date(2027, 1, 1), date(2027, 1, 31), "0654325521", YO[1],
-                                                      banco="Banorte")
-        (SALIDA / "insumos" / "bancos" / "Banorte_5521_enero.xlsx").write_bytes(contenido)
-        fuera("auxiliar", "aux_rcn", "Bancos", "Bajar de la banca en línea el estado Banorte de enero", 3)
-        r, msg = a.envia(f"bancos/{cbn.id}/importar/", dict(clase="definitivo"), "Bancos", "Importar el estado definitivo de Banorte tal como sale del banco",
-                         t(archivo=1, lista=1, clic=1), tipo="carga", archivos={"archivo": ("Banorte_5521_enero.xlsx", contenido)})
-        print(f"  Banorte: {msg[:160]}")
         self.identificar(a, "NB-0001", dict(naturaleza="traspaso", otra=cbb.id, clave="TR-ENE-01", evidencia="Instrucción de tesorería del 11/01"),
                          "Identificar el otro lado del traspaso (Banorte)", t(pantalla=0, lista=2, corto=1, texto=1, clic=1))
         for mov_id, cuenta, imp, conc in (("NB-0003", "601-20-000", "199.00", "Comisión banca electrónica"),
@@ -810,20 +910,27 @@ class Simulacion:
         """El custodio manda la relación de vales en Excel; el auxiliar los captura uno por uno, propone el consumo y, validado,
         identifica la reposición en el banco."""
         wb = openpyxl.Workbook()
+        # Los totales van escritos (como queda un Excel que alguien guardó): una fórmula sin calcular no es un total (F15.4).
         hoja(wb, "Vales", ["Folio", "Fecha", "Concepto", "Cuenta sugerida", "Total", "IVA", "Comprobante"],
              [[v[0], v[1], v[2], v[3], D(v[4]), D(v[5]), v[6] or "SIN COMPROBANTE"] for v in self.m.vales]
-             + [["Total", "", f"{len(self.m.vales)} vales", "", f"=SUM(E5:E{4 + len(self.m.vales)})", f"=SUM(F5:F{4 + len(self.m.vales)})", ""]],
+             + [["Total", "", f"{len(self.m.vales)} vales", "", sum(D(v[4]) for v in self.m.vales), sum(D(v[5]) for v in self.m.vales), ""]],
              anchos=[8, 11, 36, 15, 12, 10, 18],
              formatos=[None, None, None, None, MXN, MXN], nota=["Refacciones del Centro Norte · Relación de vales de caja chica · enero 2027",
                                                                  "Custodio: Mostrador · Fondo fijo 5,000.00"], primera=True)
-        guarda(wb, "insumos", "Vales_caja_chica_enero_2027.xlsx")
-        self.aux.ver("bancos/caja/", "Caja chica", "Abrir caja chica", lectura=5)
-        for v in self.m.vales:
-            r, msg = self.aux.envia(f"bancos/caja/{self.fondo.id}/vale/", dict(folio=v[0], fecha=v[1], concepto=v[2], cuenta_gasto=v[3], total=v[4],
-                                                                              iva=v[5], comprobante=v[6]), "Caja chica", f"Capturar el vale {v[0]}",
-                                    t(pantalla=0, corto=5, lista=1, texto=1, clic=1), tipo="captura")
-            if "CAJ-" in msg:
-                hallazgo("caja", f"Vale {v[0]} rechazado", msg[:200])
+        p = guarda(wb, "insumos", "Vales_caja_chica_enero_2027.xlsx")
+        # F15.4 · MA-21 · La relación entra por el buzón: un vale por renglón con capturar_vale() (DEC-34 intacto); Σ = total o nada.
+        r, msg = self.aux.envia("buzon/subir/", {}, "Caja chica", "Subir al buzón la relación de vales del custodio", t(archivo=1, clic=1),
+                                tipo="carga", archivos={"archivos": (p.name, p.read_bytes())})
+        from libro.models import ValeCaja
+        with self.ctx("contador"):
+            vales = {v.folio: v for v in ValeCaja.objects.filter(fondo=self.fondo)}
+        self.medidas["vales"] = dict(importados=len(vales), no_deducibles=sorted(f for f, v in vales.items() if v.motivo),
+                                     iva=str(sum((v.iva for v in vales.values()), D("0"))))
+        print(f"  Relación de vales por el buzón: {len(vales)} vales · {msg[:140]}")
+        comprueba(len(vales) == len(self.m.vales) and sum((v.iva for v in vales.values()), D("0")) == D("216.00"),
+                  "F15.4 · La relación de vales del custodio da sus 8 vales por el buzón (IVA 216.00; sin CFDI o combustible en efectivo, no deducible)",
+                  ", ".join(self.medidas["vales"]["no_deducibles"]))
+        self.aux.ver("bancos/caja/", "Caja chica", "Revisar los vales importados", lectura=20)
         r, msg = self.aux.envia(f"bancos/caja/{self.fondo.id}/consumo/", dict(fecha="2027-01-29"), "Caja chica", "Proponer el consumo de los vales",
                                 t(corto=1, clic=1), tipo="captura")
         print(f"  Caja chica: {msg[:170]}")
@@ -831,8 +938,14 @@ class Simulacion:
         if n.get("detenida"):
             n2 = self.bandeja("consumo de caja (contador)", self.con)
             print(f"  Consumo de caja: auxiliar {dict(n)} · contador {dict(n2)}")
+        # F15.2 · Con el consumo validado, la regla de reposición ya puede proponer MB-9003: un clic para volver a aplicar las reglas.
+        r, msg = self.aux.envia("bancos/reglas/", dict(accion="aplicar"), "Bancos", "Aplicar las reglas a lo pendiente (reposición de caja)",
+                                t(pantalla=1, clic=1), tipo="captura")
+        print(f"  Reglas sobre lo pendiente: {msg[:160]}")
         self.identificar(self.aux, "MB-9003", dict(naturaleza="caja", fondo=self.fondo.id, caja_accion="reposicion", evidencia="Vales V-01 a V-08 revisados"),
                          "Identificar la reposición de caja", t(pantalla=0, lista=3, texto=1, clic=1))
+        n = self.bandeja("reposición de caja")
+        print(f"  Bandeja (reposición): {dict(n)}")
 
     def rectificacion_f5(self):
         """F5 · Llega la v2 del layout de MB-0201: la factura correcta es V-062. Se rectifica con la aprobación del contador."""
@@ -995,26 +1108,34 @@ class Simulacion:
         final = INV_INICIAL + entradas - costo
         wb = openpyxl.Workbook()
         hoja(wb, "Almacén", ["Concepto", "Importe"], [["Inventario inicial al 31/12/2026", INV_INICIAL], ["Entradas por compras de enero", entradas],
-                                                     ["Mercancía disponible", "=B6+B7"], ["Costo de lo vendido (salidas valuadas)", costo],
-                                                     ["Inventario final según conteo físico al 31/01/2027", "=B8-B9"]],
+                                                     ["Mercancía disponible", INV_INICIAL + entradas], ["Costo de lo vendido (salidas valuadas)", costo],
+                                                     ["Inventario final según conteo físico al 31/01/2027", final]],
              anchos=[52, 18], formatos=[None, MXN], primera=True,
              nota=["Reporte de almacén · enero 2027 (lo manda el cliente)", f"{YO[1]} · RFC {YO[0]} · firmado por el encargado de almacén",
                    "Dato sintético de la simulación"])
         destino = SALIDA / "insumos" / "Reporte_almacen_enero_2027.xlsx"
         wb.save(destino)
-        fuera("contador", "contador", "Costo de ventas", "Pedir y revisar el reporte de almacén firmado; cotejar entradas contra el auxiliar 115", 15,
+        fuera("auxiliar", "aux_rcn", "Costo de ventas", "Pedir al cliente el reporte de almacén firmado", 3,
               "El sistema no tiene inventario perpetuo: sin reporte de almacén el margen queda provisional (EST-COSTO)")
-        c = self.con
-        r = c.ver("polizas/nueva/", "Pólizas", "Abrir la captura manual de póliza", lectura=5)
-        clave = ocultos(r.content.decode(), form_id="captura")["clave"]
-        datos = dict(clave=clave, tipo="diario", fecha="2027-01-31", concepto="Costo de ventas de enero según reporte de almacén firmado",
-                     evidencia="Reporte de almacén firmado (Reporte_almacen_enero_2027.xlsx)",
-                     cuenta=["501-01-000", "115-01-000"], concepto_linea=["Costo de ventas", "Salida de inventario"],
-                     debe=[str(costo), ""], haber=["", str(costo)])
-        r, _ = c.envia("polizas/nueva/", datos, "Pólizas", "Capturar la póliza de costo de ventas (2 renglones)",
-                       t(pantalla=0, texto=3, corto=6, clic=1, lectura=30), tipo="captura")
-        h = ocultos(r.content.decode(), form_id="validar")
-        r, msg = c.envia("polizas/validar/", h, "Pólizas", "Validar la póliza de costo de ventas", t(clic=1, lectura=20), tipo="decisión")
+        # F15.6 · MA-16 · El reporte entra por el buzón: costo = inicial + entradas − final, con su cotejo contra el auxiliar 115 a la vista.
+        r, msg = self.aux.envia("costo/reporte/", {}, "Costo de ventas", "Subir el reporte de almacén", t(archivo=1, clic=1), tipo="carga",
+                                archivos={"archivo": (destino.name, destino.read_bytes())})
+        r = self.con.ver("costo/", "Costo de ventas", "Revisar la propuesta de costo y su cotejo contra el libro", lectura=60)
+        from libro import costo as costo_
+        with self.ctx("contador"):
+            res = costo_.resumen(PER)
+            viva = res["viva"]
+            cotejo = res["cotejo"] or {}
+        n = self.bandeja("costo de ventas (contador)", self.con) if viva is not None else {}
+        with self.ctx("contador"):
+            pol = costo_.poliza_vigente(PER)
+            costo_501 = sum((l.debe for l in pol.lineas.filter(cuenta_id="501-01-000")), D("0")) if pol is not None else None
+            from libro import estados as estados_
+            bloqueos = [c_ for c_, _ in estados_.calcular(PER).bloqueos]
+        msg = f"Propuesta {viva.total:,.2f} · cotejo {'cuadra' if cotejo.get('ok') else 'con diferencias'} · bandeja {dict(n)}" if viva else msg
+        comprueba(costo_501 == costo and "EST-COSTO" not in bloqueos,
+                  "F15.6 · El costo de ventas sale del reporte de almacén igual que la captura manual y EST-COSTO deja de bloquear",
+                  f"{costo:,.2f} · {pol.folio if pol else 'sin póliza'}")
         print(f"  Costo de ventas: {costo:,.2f} (ventas netas {ventas:,.2f}; margen {(1 - costo / ventas) * 100:.1f} %) · {msg[:120]}")
         self.medidas["costo_ventas"] = dict(inventario_inicial=str(INV_INICIAL), entradas=str(entradas), costo=str(costo), inventario_final=str(final),
                                             ventas_netas=str(ventas), mensaje=msg[:200])
@@ -1040,10 +1161,24 @@ class Simulacion:
         self.medidas["lista_cierre"] = dict(controles=controles, bloqueos=bloqueos, por_documentar=[x[:3] for x in por_doc])
         for b in bloqueos:
             hallazgo("cierre_bloqueo", f"Bloqueo de integridad: {b[1]}", b[2])
+        # F15.11 · MA-23 · Cada seguimiento trae su texto propuesto con sus cifras; el contador lo lee, lo ajusta si hace falta y lo aprueba.
+        if por_doc:
+            c.envia("cierre/accion/", dict(accion="borradores_seguimiento"), "Cierre", "Preparar el texto de los seguimientos", t(pantalla=0, clic=1),
+                    tipo="captura")
+        from libro import borradores
+        with self.ctx("contador"):
+            vivos = borradores.seguimientos(PER)
+            textos = {x.clave: vivos.get(borradores.clave_seguimiento(PER, x)) for x in cierre.lista(PER).por_documentar}
         for clave, control, resultado, cat in por_doc:
-            c.envia("cierre/accion/", dict(accion="documentar", clave=clave, nota=f"Revisado con el auxiliar ({resultado[:80]}): queda en seguimiento",
-                                           evidencia="Papel de trabajo de enero"), "Cierre", f"Documentar el seguimiento «{control[:50]}»",
-                    t(pantalla=0, texto=2, clic=1, lectura=40), tipo="decisión")
+            b = textos.get(clave)
+            if b is not None:
+                c.envia("cierre/accion/", dict(accion="documentar", clave=clave, nota=b.cuerpo, borrador=b.id, evidencia="Papel de trabajo de enero"),
+                        "Cierre", f"Aprobar el seguimiento propuesto «{control[:50]}»", t(pantalla=0, clic=1, lectura=40), tipo="decisión")
+            else:
+                c.envia("cierre/accion/", dict(accion="documentar", clave=clave, nota=f"Revisado con el auxiliar ({resultado[:80]}): queda en seguimiento",
+                                               evidencia="Papel de trabajo de enero"), "Cierre", f"Documentar el seguimiento «{control[:50]}»",
+                        t(pantalla=0, texto=2, clic=1, lectura=40), tipo="decisión")
+        self.medidas["seguimientos"] = dict(por_documentar=len(por_doc), con_borrador=sum(1 for x in textos.values() if x is not None))
         r = c.ver("cierre/", "Cierre", "Volver a la lista de cierre antes de liberar", lectura=30)
         h = ocultos(r.content.decode(), form_id="f_liberar") or {}
         r, msg = c.envia("cierre/accion/", dict(h, confirmacion=PER), "Cierre", "Liberar el cierre de enero", t(pantalla=0, corto=1, clic=1, lectura=20),
@@ -1102,12 +1237,33 @@ class Simulacion:
         r = self.con.ver("envios/diot/", "DIOT", "Abrir la hoja de la DIOT", lectura=60)
         txt = r.content.decode()
         terceros_pend = list(dict.fromkeys(re.findall(r'id="clasificar_(\d+)"', txt)))
+        from libro import diot as diot_
+        cotejo_diot = []
         for tid in terceros_pend:
             with self.ctx("contador"):
                 tr = Tercero.objects.get(pk=tid)
+                sug = diot_.sugerencia(tr)
             op = self.m.tipo_operacion_diot(tr.rfc)
+            igual = (sug["tipo_tercero"], sug["tipo_operacion"]) == ("04", op)
+            cotejo_diot.append(dict(rfc=tr.rfc, persona=op, sugerencia=sug["tipo_operacion"], igual=igual, empate=self.m.empate_diot(tr.rfc),
+                                    mixto=bool(sug.get("mixto")), razon=sug["razones"][-1][:220]))
+            # F15.9 · Si la sugerencia es lo que la persona elegiría, la usa con un clic; si no, elige en las dos listas como antes.
             self.con.envia("envios/accion/", dict(accion="clasificar", destino="diot", tercero=tid, tipo_tercero="04", tipo_operacion=op), "DIOT",
-                           f"Clasificar el tercero DIOT {tr.rfc} ({op})", t(pantalla=0, lista=2, clic=1, lectura=10), tipo="captura", seguir=False)
+                           f"Clasificar el tercero DIOT {tr.rfc} ({op})" + (" · sugerencia" if igual else ""),
+                           t(pantalla=0, clic=1, lectura=8) if igual else t(pantalla=0, lista=2, clic=1, lectura=10), tipo="captura", seguir=False)
+        claros = [x for x in cotejo_diot if not x["empate"]]
+        empates = [x for x in cotejo_diot if x["empate"]]
+        self.medidas["diot_sugerencia"] = dict(terceros=len(cotejo_diot), iguales=sum(x["igual"] for x in cotejo_diot),
+                                               distintas=[x for x in cotejo_diot if not x["igual"]], empates=empates,
+                                               mixtos=sum(x["mixto"] for x in cotejo_diot))
+        comprueba(claros and all(x["igual"] for x in claros),
+                  f"F15.9 · Los {len(claros)} proveedores con una elección clara salen con la sugerencia DIOT que la persona eligió a mano",
+                  f"{sum(x['igual'] for x in claros)} de {len(claros)} · {len(empates)} con empate 1–1 entre tipos de operación (la persona "
+                  f"elige; la sugerencia va por importe y lo dice): " + ", ".join(f"{x['rfc']} persona {x['persona']} · sugerencia {x['sugerencia']}"
+                                                                                for x in empates))
+        if empates:
+            hallazgo("diot_empate", f"{len(empates)} proveedores con 1 y 1 facturas de distinto tipo de operación: la DIOT lleva un tipo por "
+                     f"tercero; lo decide el fiscalista", "fiscalista")
         r = self.fis.ver("envios/diot/", "DIOT", "Revisar la DIOT contra el papel de IVA (fiscalista)", lectura=180)
         pend = faltantes(r.content.decode())
         for f in pend:
@@ -1135,14 +1291,52 @@ class Simulacion:
                                     "SAT", f"Registrar el acuse de {clase}", t(corto=3, archivo=1, clic=1), tipo="captura",
                                     archivos={"archivo": (f"acuse_{clase}.pdf", b"%PDF-1.4 acuse sintetico de la simulacion")})
             print(f"  Acuse {clase}: {msg[:160]}")
-        fuera("fiscalista", "fiscal", "Fiscal", "Capturar y presentar la declaración provisional de ISR e IVA en el portal del SAT", 30,
-              "La declaración se captura a mano en el SAT con las cifras de los papeles")
+        # F15.5 · MA-15 · La hoja de captura sale del papel revisado: el fiscalista la descarga y captura en el portal con ella.
+        from libro import declaracion
+        hojas = {}
         for clase in ("iva", "isr", "retenciones"):
-            r, msg = self.fis.envia("fiscal/accion/", dict(accion="acuse", clase=clase, numero_operacion=f"SIM{clase.upper()}0001", fecha="2027-02-15",
-                                                         presento="Lic. Robles (fiscalista)", importe="0"), "Fiscal",
-                                    f"Registrar el acuse de la declaración ({clase})", t(corto=4, archivo=1, clic=1), tipo="captura",
-                                    archivos={"archivo": (f"acuse_{clase}.pdf", b"%PDF-1.4 acuse sintetico de la simulacion")})
+            self.fis.baja(f"fiscal/{clase}/hoja/", "Fiscal", f"Descargar la hoja de captura de {clase}", f"fiscal/hoja_{clase}.xlsx", formato="xlsx")
+            with self.ctx("fiscalista"):
+                try:
+                    hojas[clase] = declaracion.hoja(clase, PER)
+                except fiscal_.ErrorFiscal as e:
+                    hojas[clase] = None
+                    hallazgo("hoja_captura", f"Sin hoja de captura de {clase}", f"{e.codigo} · {e.mensaje[:160]}")
+        fuera("fiscalista", "fiscal", "Fiscal", "Capturar y presentar la declaración provisional de ISR e IVA en el portal del SAT", 25,
+              "Se captura en el SAT con la hoja de captura de cada papel revisado (en el orden del formulario)")
+        nombres = {"iva": "IVA mensual", "isr": "ISR provisional", "retenciones": "Retenciones ISR e IVA"}
+        leidos = {}
+        for clase in ("iva", "isr", "retenciones"):
+            h = hojas.get(clase)
+            if h is None or h["a_pagar"] is None:
+                continue
+            pdf = acuse_pdf(f"SIM{clase.upper()}0001", "2027-02-05", f"{h['a_pagar']:.2f}", nombres[clase], RCN)
+            (SALIDA / "insumos" / f"acuse_{clase}_enero_2027.pdf").write_bytes(pdf)
+            self.con.envia("buzon/subir/", {}, "Fiscal", f"Subir al buzón el acuse de {clase}", t(archivo=1, clic=1), tipo="carga",
+                           archivos={"archivos": (f"acuse_{clase}_enero_2027.pdf", pdf)})
+        with self.ctx("fiscalista"):
+            for x in declaracion.acuses_leidos(PER):
+                leidos[x["cotejo"]["clase"]] = x
+        for clase in ("iva", "isr", "retenciones"):
+            x = leidos.get(clase)
+            if x is not None and x["cotejo"]["coincide"]:
+                r, msg = self.fis.envia("fiscal/accion/", dict(accion="acuse_leido", insumo=x["insumo"].id, presento="Lic. Robles (fiscalista)"), "Fiscal",
+                                        f"Confirmar el acuse leído de la declaración ({clase})", t(pantalla=0, clic=1, lectura=15), tipo="decisión")
+            else:
+                if x is not None:
+                    hallazgo("acuse_no_coincide", f"El acuse de {clase} no coincide con su hoja", " ".join(x["cotejo"]["diferencias"])[:200])
+                r, msg = self.fis.envia("fiscal/accion/", dict(accion="acuse", clase=clase, numero_operacion=f"SIM{clase.upper()}0001",
+                                                             fecha="2027-02-05", presento="Lic. Robles (fiscalista)", importe="0"), "Fiscal",
+                                        f"Registrar a mano el acuse de la declaración ({clase})", t(corto=4, archivo=1, clic=1), tipo="captura",
+                                        archivos={"archivo": (f"acuse_{clase}.pdf", b"%PDF-1.4 acuse sintetico de la simulacion")})
             print(f"  Acuse declaración {clase}: {msg[:160]}")
+        from libro.models import AcuseFiscal
+        with self.ctx("fiscalista"):
+            por_buzon = AcuseFiscal.objects.filter(fuente__isnull=False, papel__periodo=PER).count()
+        self.medidas["acuses_leidos"] = dict(por_buzon=por_buzon, leidos=sorted(leidos), hojas={k: (str(v["a_pagar"]) if v else None) for k, v in hojas.items()})
+        comprueba(por_buzon >= 1 and all(leidos[k]["cotejo"]["coincide"] for k in leidos),
+                  "F15.5 · Los acuses llegan por el buzón, se leen por reglas y coinciden con la hoja del papel revisado antes de registrarse",
+                  f"{por_buzon} registrado(s) desde su lectura: {', '.join(sorted(leidos))}")
 
     def paquete(self):
         c = self.con
@@ -1177,23 +1371,33 @@ class Simulacion:
         self.alta()
         for i in range(4):
             BIT.semana = i + 1
+            self.mi_dia(i)
             self.paso(f"Semana {i + 1} ({SEMANAS[i][0]:%d/%m}–{SEMANAS[i][1]:%d/%m}) · comprobantes")
             self.comprobantes(i)
-            n = self.bandeja(f"comprobantes semana {i + 1}")
-            print(f"  Bandeja (comprobantes): {dict(n)}")
-            self.reglas()
-            n = self.bandeja(f"después de aprobar reglas, semana {i + 1}")
-            if n:
-                print(f"  Bandeja (tras reglas): {dict(n)}")
+            if ORDEN == "semanal":
+                n = self.bandeja(f"comprobantes semana {i + 1}")
+                print(f"  Bandeja (comprobantes): {dict(n)}")
+                self.reglas()
+                n = self.bandeja(f"después de aprobar reglas, semana {i + 1}")
+                if n:
+                    print(f"  Bandeja (tras reglas): {dict(n)}")
             self.paso(f"Semana {i + 1} · bancos")
             self.banco_semana(i)
-            n = self.bandeja(f"banco semana {i + 1}")
-            print(f"  Bandeja (banco): {dict(n)}")
+            n = self.bandeja(f"{'comprobantes y ' if ORDEN == 'd1' else ''}banco semana {i + 1}")
+            print(f"  Bandeja ({'D+1' if ORDEN == 'd1' else 'banco'}): {dict(n)}")
+            if ORDEN == "d1":
+                self.reglas()
+                n = self.bandeja(f"después de aprobar reglas, semana {i + 1}")
+                if n:
+                    print(f"  Bandeja (tras reglas): {dict(n)}")
+                n = self.bandeja(f"combinadas PUE de la semana {i + 1} (DEC-38)", self.con, solo_combinadas=True)
+                print(f"  Bandeja del contador (combinadas PUE): {dict(n)}")
         BIT.semana = 5
         self.paso("Cierre de mes · identificación manual, caja chica y rectificación")
         self.identificar_a_mano()
         n = self.bandeja("identificación manual")
         print(f"  Bandeja (manual): {dict(n)}")
+        self.cfdi_bancos()
         self.caja_chica()
         self.rectificacion_f5()
         self.conciliaciones()
@@ -1217,9 +1421,96 @@ class Simulacion:
         self.paquete()
         self.papeles()
         self.decisiones()
+        self.foto_f15()
+        self.f16()
         self.ia_en_observacion()
         self.escribe()
         self.paso("Fin")
+
+    def mi_dia(self, i):
+        """F15.10 · «Mi día»: el auxiliar abre su cola del despacho al empezar la semana (una sola vista, por RFC)."""
+        r = self.aux.ver("/despacho/mi-dia/", "Mi día", "Abrir «Mi día» al empezar la semana", lectura=10)
+        txt = r.content.decode(errors="replace")
+        rfcs = re.findall(r'id="empresa_([A-Z0-9&Ñ]+)"', txt)
+        total = re.search(r'id="mi_dia_total"><b>(\d+)</b>', txt)
+        self.medidas.setdefault("mi_dia", []).append(dict(semana=i + 1, empresas=rfcs, pendientes=int(total.group(1)) if total else None))
+        if i == 0:
+            comprueba(r.status_code == 200 and rfcs == [RCN], "F15.10 · «Mi día» de aux_rcn muestra sólo su empresa, calculada en su esquema",
+                      ", ".join(rfcs))
+
+    def cfdi_bancos(self):
+        """F15.3 · El CFDI mensual de cada banco llega en febrero y se liga solo a las comisiones del mes (RFC + mes + IVA)."""
+        def cfdi(cuenta, conceptos, folio):
+            emisor = BANCOS_RFC[cuenta]
+            return (f"{emisor[0]}_{folio}.xml", xml_cfdi(uuid=uuid_sintetico(f"SIM-ENE/BANCO/{folio}"), emisor=emisor, receptor=YO,
+                                                       fecha="2027-01-31T23:00:00", serie="CB", folio=folio, metodo="PUE", forma="03", uso="G03",
+                                                       conceptos=[concepto(d, i, clave="84121500") for d, i in conceptos]))
+        xs = [cfdi(BBVA, [("Comisión por transferencias SPEI", "600.00"), ("Comisión por manejo de cuenta", "350.00")], "ENE27-01"),
+              cfdi(BANORTE, [("Comisión por servicio de banca electrónica", "199.00")], "ENE27-02")]
+        carpeta = SALIDA / "insumos" / "cfdi"
+        for n, x in xs:
+            (carpeta / n).write_bytes(x)
+        fuera("auxiliar", "aux_rcn", "Comprobantes", "Bajar del portal del banco el CFDI de comisiones de enero (dos bancos)", 2)
+        r, msg = self.aux.envia("buzon/subir/", {}, "Comprobantes", "Subir al buzón los CFDI de comisiones de los bancos", t(archivo=1, clic=1),
+                                tipo="carga", archivos={"archivos": xs[0]})
+        r, msg2 = self.aux.envia("buzon/subir/", {}, "Comprobantes", "Subir al buzón el CFDI de comisiones de Banorte", t(archivo=1, clic=1),
+                                 tipo="carga", archivos={"archivos": xs[1]})
+        from libro.models import ComprobanteLigado
+        with self.ctx("contador"):
+            ligas = list(ComprobanteLigado.objects.filter(estado="vigente", origen="comision").values_list("mov_id", "iva"))
+            vivas = Propuesta.objects.filter(documento__emisor_rfc__in=[v[0] for v in BANCOS_RFC.values()], estado__in=VIVAS).count()
+        iva = sum((v for _, v in ligas), D("0"))
+        self.medidas["ligas_comisiones"] = dict(movimientos=sorted(m for m, _ in ligas), iva=str(iva), provisiones_vivas=vivas)
+        print(f"  CFDI de los bancos: {len(ligas)} comisiones ligadas · IVA {iva:,.2f} · {msg[:100]} | {msg2[:100]}")
+        comprueba(iva == D("183.84") and vivas == 0, "F15.3 · Los 183.84 de IVA de comisiones quedan ligados a los CFDI de los bancos (sin provisión)",
+                  f"{len(ligas)} movimientos · {iva:,.2f}")
+
+    def f16(self):
+        """F16 · Lo no decidido sigue apagado y la e.firma no entra (DEC-03). Es una revisión, no trabajo de nadie: no suma minutos."""
+        from despacho import capacidades
+        from libro import buzon
+        apagadas = [c for c in ("descarga_sat_agente", "banco_agregador", "portal_cliente") if not capacidades.encendida(c)]
+        llave = b"\x30\x82\x05\x1c\x30\x4e" + bytes.fromhex("06092a864886f70d01050d") + b"\x00" * 64      # forma de una llave (sintética)
+        codigos = []
+        with self.ctx("auxiliar"):
+            antes = FuenteArchivo.objects.count()
+            for nombre, canal in (("FIEL_cliente.key", "carga"), ("CFDI.xml", "agente_sat"), ("CFDI.xml", "portal")):
+                try:
+                    buzon.recibir(nombre, llave if nombre.endswith(".key") else b"<x/>", canal=canal)
+                    codigos.append("guardado")
+                except buzon.ErrorBuzon as e:
+                    codigos.append(e.codigo)
+            guardados = FuenteArchivo.objects.count() - antes
+        comprueba(len(apagadas) == 3 and codigos == ["BUZ-EFIRMA", "CAP-APAGADA", "CAP-APAGADA"] and guardados == 0,
+                  "F16 · Lo no decidido sigue apagado (agente SAT, agregador, portal) y la e.firma no se guarda (DEC-03)",
+                  f"{', '.join(apagadas)} · {', '.join(codigos)} · {guardados} archivos guardados")
+        self.medidas["f16"] = dict(apagadas=apagadas, rechazos=codigos, guardados=guardados)
+
+    def foto_f15(self):
+        """F15.1 · Lo que debe salir idéntico con y sin la propuesta combinada: saldo por cuenta, cartera, aplicaciones y papel de IVA."""
+        from libro.models import Aplicacion
+        with self.ctx("fiscalista"):
+            saldos = (PolizaLinea.objects.values("cuenta_id").annotate(d=Sum("debe"), h=Sum("haber")).order_by("cuenta_id"))
+            netos = {x["cuenta_id"]: str(x["d"] - x["h"]) for x in saldos if x["d"] - x["h"]}
+            docs = sorted([d.folio, d.tipo, str(d.total), str(d.insoluto), str(d.iva), str(d.iva_pendiente)] for d in DocumentoCartera.objects.all())
+            apls = sorted([a.documento.folio, str(a.importe), str(a.iva_trasladado), a.clase, a.mov_id or "", str(a.fecha_efecto)]
+                          for a in Aplicacion.objects.select_related("documento"))
+            papel = fiscal_.papel_iva(PER)
+            validadas = Propuesta.objects.filter(estado="validada").count()
+            from libro import pue_combinada
+            combinadas = sum(1 for c in Propuesta.objects.filter(estado="validada", evento_tipo__in=("COBRO", "PAGO")).values_list("contenido", flat=True)
+                             if pue_combinada.es_combinada(c or {}))
+        foto = dict(netos=netos, docs=docs, aplicaciones=apls, papel_iva=papel["cifras"], decisiones=validadas, combinadas=combinadas)
+        (SALIDA / "foto_f15.json").write_text(json.dumps(foto, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        self.medidas["foto_f15"] = dict(decisiones=validadas, combinadas=combinadas, orden=ORDEN)
+        print(f"  Foto F15 ({ORDEN}): {validadas} decisiones · {combinadas} combinadas · {len(netos)} cuentas con saldo")
+        nacen = self.medidas.get("nacen_con_propuesta", {})
+        esperados = {"MB-9001", "MB-9002", "MB-9003", "MB-9004", "MB-9005", "MB-9006", "MB-9007", "NB-0001", "NB-0003", "NB-0004"}
+        comprueba(set(nacen) == esperados, "F15.2 · Comisiones, su IVA, el traspaso (dos piernas), el fondeo y la reposición de caja nacen con propuesta",
+                  f"{len(set(nacen) & esperados)} de {len(esperados)} · NB-0002 (sin referencia) sigue en aclaración")
+        if ORDEN == "d1":
+            comprueba(combinadas == 89, "F15.1 · Los 89 cobros y pagos de CFDI PUE del mismo día salen en propuesta combinada (los valida el contador)",
+                      combinadas)
 
     def ia_en_observacion(self):
         """Después del mes (hecho todo con la IA apagada), el socio enciende la IA en observación con el proveedor simulado y el
@@ -1403,6 +1694,19 @@ class Simulacion:
 
     # ── Papeles de trabajo que la persona arma en Excel (lo que el sistema no exporta)
     def papeles(self):
+        # F15.7 · MA-17 · El expediente de papeles del periodo en un clic (se arma en la cola, con su manifiesto de huellas).
+        r, msg = self.con.envia("cierre/papeles/", {}, "Cierre", "Pedir el expediente de papeles de trabajo (ZIP)", t(clic=1), tipo="captura")
+        from libro import papeles as papeles_
+        from libro.models import ExpedientePapeles
+        with self.ctx("contador"):
+            e = ExpedientePapeles.objects.filter(periodo=PER).order_by("-id").first()
+            ok = papeles_.verificar(e)[0] if e is not None and e.estado == "listo" else False
+        if e is not None and ok:
+            self.con.baja(f"cierre/papeles/{e.id}/", "Cierre", "Descargar el expediente de papeles (ZIP)", f"papeles/{e.nombre}")
+        self.medidas["expediente_papeles"] = dict(estado=e.estado if e else None, archivos=(e.manifiesto or {}).get("archivos") if e else None,
+                                                  tamano=e.tamano if e else None)
+        comprueba(ok, "F15.7 · El expediente de papeles de enero sale en ZIP con su manifiesto verificado",
+                  f"{(e.manifiesto or {}).get('archivos')} archivos · {e.tamano:,} bytes" if e and e.tamano else msg[:120])
         with self.ctx("contador"):
             for clave, cb in self.cb.items():
                 c = bancos.conciliar(cb, PER)

@@ -20,7 +20,7 @@ from decimal import ROUND_CEILING, Decimal
 
 from django.utils import timezone
 
-from despacho.bitacora import registrar, transaccion_empresa
+from despacho.bitacora import registrar, transaccion_empresa, negacion
 from despacho.contexto import actual, candado
 from despacho.permisos import puede
 
@@ -39,13 +39,7 @@ class ErrorMuestreo(ValueError):
 def _exigir():
     ctx = actual()
     if not puede(ctx.rol, "revisar_muestra"):
-        _negar()
-        raise ErrorMuestreo("MUE-PERMISO", "La muestra de lo validado la revisa el contador.")
-
-
-@transaccion_empresa
-def _negar():
-    registrar("PERMISO_DENEGADO", {"permiso": "revisar_muestra"})
+        raise negacion(ErrorMuestreo("MUE-PERMISO", "La muestra de lo validado la revisa el contador."), {"permiso": "revisar_muestra"})
 
 
 def semana_de(fecha):

@@ -25,7 +25,7 @@ from despacho.contexto import actual
 from despacho.permisos import puede, requiere
 
 from . import agentes, cancelaciones, cartera, clasificacion, cobertura, confianza, consultas, ficha_agil, ingesta, lotes, metadatos, preparacion, relaciones
-from . import senales
+from . import pue_combinada, senales
 from . import terceros as svc_terceros
 from .bancos import EVENTOS_BANCO, NOMBRE_EVENTO
 from .cfdi import IMPUESTOS, MAX_XML, TIPOS
@@ -416,6 +416,8 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
             l.cuenta_nombre = nombres.get(l.cuenta, "")
             l.limite = confianza.cuatro(l.wilson) if l.n else None
             l.ia = agentes.sugerencia("AG-01", f"AG-01|{doc.id}|{l.renglon}") if ag01 and l.nivel == "N6" else None
+            # F15.8 · N5 determinista: lo que este RFC ya usó y los conceptos parecidos validados (la persona elige).
+            l.sugerencias = clasificacion.sugerencias(doc, l) if l.nivel == "N6" and prop.estado in VIVAS else []
         abierta = clasificacion.aclaracion_abierta(prop)
         banco = _origen_bancario(prop) if doc is None and prop.evento_tipo != "CONSUMO_CAJA" else None
         ficha = dict(
@@ -432,7 +434,11 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
             editable=bool(doc and doc.rol == "recibido" and prop.estado in VIVAS and clas),
             # F14.6 · Ficha ágil y señales: lo igual a la última validada se pliega (no se oculta); una marca nunca se pliega.
             senales=senales.de(prop, ctx.rol) if prop.estado in VIVAS else [],
-            agil=ficha_agil.comparar(prop) if prop.estado in VIVAS else None)
+            agil=ficha_agil.comparar(prop) if prop.estado in VIVAS else None,
+            # F15.1 · DEC-38: provisión y liquidación del mismo día en una sola póliza; quién la valida lo dice su parámetro.
+            combinada=pue_combinada.ficha(prop, ctx.rol))
+        if ficha["combinada"] is not None and not ficha["combinada"]["puede"]:
+            ficha["validable"] = False
     hoy = timezone.localdate()
     ini_hoy = timezone.make_aware(timezone.datetime.combine(hoy, timezone.datetime.min.time()))
     validadas_hoy = Propuesta.objects.filter(estado="validada", decidida_en__gte=ini_hoy, decidida_en__lt=ini_hoy + timedelta(days=1)).count()
@@ -591,7 +597,8 @@ def bandeja_corregir(request, rfc, periodo):
     abierta_en = _abierta_en(request, prop)
     hechas, avisos = 0, []
     for l in ClasificacionLinea.objects.filter(propuesta=prop).order_by("renglon"):
-        cuenta = (request.POST.get(f"cuenta_{l.renglon}") or "").strip()
+        # F15.8 · «Usar esta cuenta» de una sugerencia es la misma corrección, con un clic (lo escrito a mano manda).
+        cuenta = (request.POST.get(f"cuenta_{l.renglon}") or request.POST.get(f"sugerida_{l.renglon}") or "").strip()
         alcance = request.POST.get(f"alcance_{l.renglon}") or "factura"
         if not cuenta:
             continue

@@ -14,11 +14,11 @@ Sólo lectura del libro; nada se presenta desde la aplicación.
 """
 import hashlib
 import json
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.utils import timezone
 
-from despacho.bitacora import registrar, transaccion_empresa
+from despacho.bitacora import registrar, transaccion_empresa, negacion
 from despacho.contexto import actual
 from despacho.permisos import puede
 
@@ -94,6 +94,93 @@ def propuesta_tipo(tercero):
     return "05" if tercero.rfc == "XEXX010101000" or (tercero.residencia or "MEX").strip() != "MEX" else "04"
 
 
+def sugerencia(tercero):
+    """F15.9 · MA-13 · Tipo de tercero por el RFC y de operación por lo que la empresa le compra: la cuenta dominante de lo
+    validado (criterios del despacho), si no, la ClaveProdServ y el uso del CFDI. Sólo sugiere, con su porqué: lo guarda una
+    persona con `clasificar_tercero` (un clic). Sin compras registradas no sugiere operación."""
+    from collections import Counter
+    from .clasificacion import validadas_en_pie
+    from .models import ClasificacionLinea
+    from .plantillas import CLAVES_DIOT, CRITERIOS_DIOT, SEGMENTO_SERVICIOS
+    if es_generico(tercero.rfc) and tercero.rfc != "XEXX010101000":
+        return dict(tipo_tercero=GLOBAL[0], tipo_operacion=GLOBAL[1], por_periodo=True,
+                    razones=["RFC genérico: se informa como proveedor global; lo decide el fiscalista en la DIOT de cada periodo."])
+    tipo = propuesta_tipo(tercero)
+    razones = ["Proveedor extranjero por su RFC o su residencia." if tipo == "05" else "Proveedor nacional por su RFC."]
+    base = ClasificacionLinea.objects.filter(propuesta__documento__rol="recibido", propuesta__documento__emisor_rfc=tercero.rfc)
+    validadas = base.filter(propuesta__in=validadas_en_pie())
+    filas = list((validadas if validadas.exists() else base.exclude(propuesta__estado="obsoleta"))
+                 .values_list("cuenta_id", "importe", "clave_prod_serv", "propuesta__documento__uso_cfdi", "propuesta__documento_id"))
+    de = "lo validado" if validadas.exists() else "lo preparado (aún sin validar)"
+    if not filas:
+        # Sin provisión propia (p. ej. el CFDI del banco ligado a sus comisiones, F15.3): lo que dicen sus CFDI recibidos vigentes.
+        filas = _filas_de_cfdi(tercero)
+        de = "sus CFDI recibidos sin provisión propia"
+        if filas:
+            razones.append("Sin compras provisionadas: se lee lo que ampara su CFDI (p. ej. el del banco, ligado a las comisiones ya registradas).")
+    if not filas:
+        return dict(tipo_tercero=tipo, tipo_operacion=None, por_periodo=False,
+                    razones=razones + ["Sin compras registradas de este proveedor: el tipo de operación lo elige una persona."])
+    por_cuenta, por_clave, por_uso = Counter(), Counter(), Counter()
+    for cuenta, importe, clave, uso, _ in filas:
+        if cuenta:
+            por_cuenta[cuenta] += importe
+        por_clave[clave or ""] += importe
+        por_uso[uso or ""] += importe
+    docs = len({f[4] for f in filas})
+    if por_cuenta:
+        cuenta = min(por_cuenta, key=lambda k: (-por_cuenta[k], k))
+        op = _criterio(cuenta, CRITERIOS_DIOT)
+        if op:
+            en = len({f[4] for f in filas if f[0] == cuenta})
+            razon = (f"La mayor parte del importe de {de} va a {cuenta} ({en} de {docs} factura{'s' if docs != 1 else ''}): "
+                     f"{TIPOS_OPERACION[op].lower()}.")
+            # Un proveedor mixto se dice: la DIOT lleva un tipo de operación por tercero y lo confirma el fiscalista.
+            otras = sorted({c for c in por_cuenta if c != cuenta and (_criterio(c, CRITERIOS_DIOT) or "85") != op})
+            if otras:
+                parte = sum((por_cuenta[c] for c in otras), Decimal("0.00"))
+                razon += (f" Otra parte ({parte:,.2f} de {sum(por_cuenta.values(), Decimal('0.00')):,.2f}) va a {', '.join(otras)}, de otro "
+                          f"tipo de operación: proveedor mixto, lo confirma el fiscalista.")
+            return dict(tipo_tercero=tipo, tipo_operacion=op, por_periodo=False, mixto=bool(otras), razones=razones + [razon])
+    clave = min(por_clave, key=lambda k: (-por_clave[k], k))
+    for prefijo, op in CLAVES_DIOT:
+        if clave.startswith(prefijo):
+            return dict(tipo_tercero=tipo, tipo_operacion=op, por_periodo=False,
+                        razones=razones + [f"ClaveProdServ dominante {clave}: {TIPOS_OPERACION[op].lower()}."])
+    uso = min(por_uso, key=lambda k: (-por_uso[k], k))
+    bienes = uso == "G01" or (clave[:2].isdigit() and int(clave[:2]) < SEGMENTO_SERVICIOS)
+    op = "02" if bienes else "85"
+    motivo = (f"uso del CFDI {uso} (adquisición de mercancías)" if uso == "G01" else f"ClaveProdServ dominante {clave or '—'} "
+              f"({'bienes' if bienes else 'servicios'})")
+    return dict(tipo_tercero=tipo, tipo_operacion=op, por_periodo=False, razones=razones + [f"{motivo[0].upper()}{motivo[1:]}: {TIPOS_OPERACION[op].lower()}."])
+
+
+def _filas_de_cfdi(tercero):
+    """Conceptos de los CFDI de ingreso recibidos vigentes de este emisor: (cuenta, importe, ClaveProdServ, uso, documento)."""
+    from .models import DocumentoFiscal
+    filas = []
+    for d in DocumentoFiscal.objects.filter(rol="recibido", tipo="I", emisor_rfc=tercero.rfc, estado_sat="vigente"):
+        for c in d.conceptos or []:
+            try:
+                importe = Decimal(str(c.get("importe") or "0")) - Decimal(str(c.get("descuento") or "0"))
+            except (InvalidOperation, TypeError):
+                continue
+            filas.append((None, importe, str(c.get("clave") or ""), d.uso_cfdi, d.id))
+    return filas
+
+
+def _criterio(cuenta, criterios):
+    """El criterio de la cuenta o, si es una subcuenta, el de la primera cuenta padre que tenga uno."""
+    from .models import Cuenta
+    vistas = set()
+    while cuenta and cuenta not in vistas:
+        if cuenta in criterios:
+            return criterios[cuenta]
+        vistas.add(cuenta)
+        cuenta = Cuenta.objects.filter(pk=cuenta).values_list("padre_id", flat=True).first()
+    return None
+
+
 def _coherente(tercero, tipo_tercero, tipo_operacion):
     if tipo_tercero not in TIPOS_TERCERO or tipo_operacion not in TIPOS_OPERACION:
         return "Elige el tipo de tercero y el tipo de operación del catálogo de la DIOT."
@@ -110,8 +197,8 @@ def _coherente(tercero, tipo_tercero, tipo_operacion):
 def clasificar_tercero(tercero_id, tipo_tercero, tipo_operacion):
     """Captura, una vez, el tipo de tercero y de operación con que el proveedor se informa en la DIOT (M03)."""
     if not puede(actual().rol, "clasificar_tercero_diot"):
-        registrar("PERMISO_DENEGADO", {"permiso": "clasificar_tercero_diot"})
-        raise ErrorDiot("DIOT-PERMISO", "El tipo de tercero y de operación para la DIOT los captura el contador o el fiscalista.")
+        raise negacion(ErrorDiot("DIOT-PERMISO", "El tipo de tercero y de operación para la DIOT los captura el contador o el "
+                                                 "fiscalista."), {"permiso": "clasificar_tercero_diot"})
     t = Tercero.objects.select_for_update().filter(pk=tercero_id).first()
     if t is None:
         raise ErrorDiot("DIOT-TERCERO", "Ese tercero no existe en esta empresa.")
@@ -133,8 +220,8 @@ def capturar_residencia(tercero_id, pais, id_fiscal=""):
     """X2 · El país de residencia (y, si se tiene, el número de identificación fiscal) de un proveedor extranjero, que la DIOT
     exige. Queda en el tercero con su rastro: quién lo capturó y qué decía antes."""
     if not puede(actual().rol, "clasificar_tercero_diot"):
-        registrar("PERMISO_DENEGADO", {"permiso": "clasificar_tercero_diot"})
-        raise ErrorDiot("DIOT-PERMISO", "Los datos del tercero para la DIOT los captura el contador o el fiscalista.")
+        raise negacion(ErrorDiot("DIOT-PERMISO", "Los datos del tercero para la DIOT los captura el contador o el fiscalista."),
+                       {"permiso": "clasificar_tercero_diot"})
     t = Tercero.objects.select_for_update().filter(pk=tercero_id).first()
     if t is None:
         raise ErrorDiot("DIOT-TERCERO", "Ese tercero no existe en esta empresa.")
@@ -174,6 +261,9 @@ def _partidas(contenido, periodo, faltantes):
     cfdis = {str(x.uuid): x for x in DocumentoFiscal.objects.filter(uuid__in=uuids, rol="recibido").select_related("tercero")}
     por_rfc = {t.rfc: t for t in Tercero.objects.filter(rfc__in=[f["rfc"] for f in filas if f["rfc"] and not es_generico(f["rfc"])])}
     por_diferir = {x["doc_id"]: Decimal(x["iva"]) for x in contenido.get("diferidos", [])}
+    # Auditoría F15 · D-08 firmada «en espera» o «no acreditable»: el IVA de comisiones sin CFDI salió del acreditable del papel;
+    # en la DIOT va como IVA pagado que no se acredita (campo 37), igual que lo diferido. Sin esto la DIOT no cuadraba.
+    com_fuera = Decimal(contenido["cifras"].get("comisiones_no_acreditadas") or "0")
     tasa = next((Decimal(u["valor"]) for u in contenido["parametros"] if u["clave"] == "iva.tasa_general"), None)
     otra_tasa, sin_base, out = [], [], []
     for f in filas:
@@ -200,6 +290,10 @@ def _partidas(contenido, periodo, faltantes):
         if doc is not None and por_diferir.get(doc.id, CERO) > 0 and iva > 0:
             diferido = min(iva, por_diferir[doc.id])
             por_diferir[doc.id] -= diferido
+        if com_fuera > 0 and iva > 0 and f.get("evento") == "COMISION" and not f["uuid"] and not f["documento"]:
+            d08 = min(iva, com_fuera)
+            diferido += d08
+            com_fuera -= d08
         out.append(dict(tercero=tercero, nombre=(tercero.nombre if tercero is not None else f["tercero"]) or "", rfc=(tercero.rfc if tercero is not None else f["rfc"]) or "",
                         iva=iva, base=base or CERO, diferido=diferido, retenido=retenido, folio=f["folio"], poliza=f["poliza"], fecha=f["fecha"],
                         documento=f["documento"], origen=f["origen"], origen_base=origen_base, uuid=f["uuid"]))
@@ -210,7 +304,7 @@ def _partidas(contenido, periodo, faltantes):
     if sin_base:
         faltantes.append(_faltante("base", f"{len(sin_base)} renglón(es) del papel sin comprobante ni tasa firmada con que derivar el valor de los actos: "
                                    + ", ".join(sin_base[:6]) + "."))
-    restante = sum(por_diferir.values(), CERO)
+    restante = sum(por_diferir.values(), CERO) + com_fuera
     if restante:
         faltantes.append(_faltante("diferido", f"{fm(restante)} de IVA diferido del papel no se pudo asignar a un renglón pagado del periodo."))
     return out
@@ -404,8 +498,8 @@ def resolver(periodo, clave, decision, motivo):
     """El fiscalista decide un faltante de la DIOT (renglones sin tercero, comprobantes sin desglose) con su motivo."""
     ctx = actual()
     if not puede(ctx.rol, "resolver_faltante"):
-        registrar("PERMISO_DENEGADO", {"permiso": "resolver_faltante", "periodo": periodo})
-        raise ErrorDiot("DIOT-PERMISO", "Los faltantes de la DIOT los resuelve el fiscalista.")
+        raise negacion(ErrorDiot("DIOT-PERMISO", "Los faltantes de la DIOT los resuelve el fiscalista."),
+                       {"permiso": "resolver_faltante", "periodo": periodo})
     motivo = " ".join(str(motivo or "").split())[:400]
     f = next((x for x in preparar(periodo)["faltantes"] if x["clave"] == clave), None)
     if f is None or not f["opciones"]:

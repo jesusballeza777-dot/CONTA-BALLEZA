@@ -340,7 +340,8 @@ def _coincide_con_layout(filas_):
         if lay is None:
             diferencias.append(f"{mov_id}: sin layout confirmado")
             continue
-        suyos = {(x.documento_id, x.importe) for x in lay.aplicaciones.all() if x.documento_id is not None}
+        from .bancos import documentos_del_layout
+        suyos = set(documentos_del_layout(lay))
         for a in apls:
             if a.layout_version != lay.version or (a.documento_id, a.importe) not in suyos:
                 diferencias.append(f"{mov_id}: la póliza {a.poliza.folio} usó el layout v{a.layout_version} y el vigente es v{lay.version}")

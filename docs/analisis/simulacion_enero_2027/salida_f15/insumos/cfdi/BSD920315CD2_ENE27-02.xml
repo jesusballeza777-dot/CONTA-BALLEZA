@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.sat.gob.mx/cfd/4 http://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd" Version="4.0" Serie="CB" Folio="ENE27-02" Fecha="2027-01-31T23:00:00" Sello="SINTETICO" FormaPago="03" NoCertificado="00000000000000000000" Certificado="SINTETICO" SubTotal="199.00" Moneda="MXN" Total="230.84" TipoDeComprobante="I" Exportacion="01" MetodoPago="PUE" LugarExpedicion="64000">
+  <cfdi:Emisor Rfc="BSD920315CD2" Nombre="BANCO SINTETICO DOS" RegimenFiscal="601"/>
+  <cfdi:Receptor Rfc="RCN1905153K7" Nombre="REFACCIONES DEL CENTRO NORTE" DomicilioFiscalReceptor="64000" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="84121500" Cantidad="1" ClaveUnidad="E48" Descripcion="Comisión por servicio de banca electrónica" ValorUnitario="199.00" Importe="199.00" ObjetoImp="02"><cfdi:Impuestos><cfdi:Traslados><cfdi:Traslado Base="199.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="31.84"/></cfdi:Traslados></cfdi:Impuestos></cfdi:Concepto>
+  </cfdi:Conceptos>
+  <cfdi:Impuestos TotalImpuestosTrasladados="31.84">
+    <cfdi:Traslados><cfdi:Traslado Base="199.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="31.84"/></cfdi:Traslados>
+  </cfdi:Impuestos>
+  <cfdi:Complemento>
+    <tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1" UUID="3984f4f5-46eb-59de-86e6-bb671f877475" FechaTimbrado="2027-01-31T23:00:59" RfcProvCertif="AAA010101AAA" SelloCFD="SINTETICO" NoCertificadoSAT="00000000000000000000" SelloSAT="SINTETICO"/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>

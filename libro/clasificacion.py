@@ -391,6 +391,86 @@ def guardar_lineas(prop, lineas):
         for l in lineas])
 
 
+# ════════════════════════════════════════════════════════════════════════════════ F15.8 · N5 determinista (MA-19)
+UMBRAL_PARECIDO = 0.60          # similitud de texto mínima para «concepto parecido» (dato técnico de presentación, no fiscal)
+MAX_SUGERENCIAS = 3
+MAX_CANDIDATOS = 3000           # descripciones validadas que se comparan, las más recientes
+
+
+def _norma(t):
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(t or "")).encode("ascii", "ignore").decode().lower()
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in t).split())
+
+
+def _con_trgm():
+    """¿El servidor tiene `pg_trgm` instalado? Si no, la similitud se calcula con difflib (mismo umbral)."""
+    from django.db import connection
+    with connection.cursor() as c:
+        c.execute("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'")
+        return c.fetchone() is not None
+
+
+def _parecidos(descripcion, excepto_documento):
+    """[(similitud, descripción, cuenta, referencia, emisor)] de conceptos validados que se parecen al de la ficha."""
+    texto = _norma(descripcion)
+    if len(texto) < 4:
+        return []
+    base = (ClasificacionLinea.objects.filter(propuesta__in=validadas_en_pie(), propuesta__documento__rol="recibido", cuenta__isnull=False)
+            .exclude(propuesta__documento_id=excepto_documento).exclude(descripcion=""))
+    campos = ("descripcion", "cuenta_id", "propuesta__documento__referencia", "propuesta__documento__emisor_nombre")
+    if _con_trgm():
+        try:
+            from django.db.models import FloatField
+            from django.db.models.expressions import RawSQL
+            filas = (base.annotate(sim=RawSQL("similarity(lower(clasificacion_linea.descripcion), %s)", (texto,), output_field=FloatField()))
+                     .filter(sim__gte=UMBRAL_PARECIDO).order_by("-sim", "-propuesta_id").values_list("sim", *campos)[:50])
+            return [(float(x[0]), *x[1:]) for x in filas]
+        except Exception:                                 # una función ausente en el esquema no tumba la ficha: difflib
+            pass
+    import difflib
+    out = []
+    for d, cuenta, ref, emisor in base.order_by("-propuesta_id").values_list(*campos)[:MAX_CANDIDATOS]:
+        m = difflib.SequenceMatcher(None, texto, _norma(d))
+        if m.real_quick_ratio() >= UMBRAL_PARECIDO and m.quick_ratio() >= UMBRAL_PARECIDO:
+            r = m.ratio()
+            if r >= UMBRAL_PARECIDO:
+                out.append((r, d, cuenta, ref, emisor))
+    return sorted(out, key=lambda x: -x[0])
+
+
+def sugerencias(doc, linea, proponibles=None):
+    """F15.8 · Para un concepto por clasificar (N6): las cuentas que este RFC ya usó en lo validado y las de conceptos
+    parecidos que una persona validó. Sólo se muestran con su porqué; nunca se aplican: la persona elige (y su elección es
+    una corrección como cualquier otra). Determinista: no necesita la IA. Sólo cuentas proponibles (RQ-20)."""
+    proponibles = cuentas_proponibles() if proponibles is None else proponibles
+    por = {}
+    usos = {}
+    for ref, cuenta in (ClasificacionLinea.objects.filter(propuesta__in=validadas_en_pie(), propuesta__documento__rol="recibido",
+                                                          propuesta__documento__emisor_rfc=doc.emisor_rfc, cuenta__isnull=False)
+                        .exclude(propuesta__documento_id=doc.id).order_by("propuesta__documento__fecha_economica", "propuesta_id")
+                        .values_list("propuesta__documento__referencia", "cuenta_id")):
+        usos.setdefault(cuenta, [])
+        if ref not in usos[cuenta]:
+            usos[cuenta].append(ref)
+    total = len({r for refs in usos.values() for r in refs})
+    for cuenta, refs in sorted(usos.items(), key=lambda x: (-len(x[1]), x[0])):
+        if cuenta in proponibles:
+            por[cuenta] = dict(cuenta=cuenta, nombre=proponibles[cuenta].nombre, origen="rfc", peso=(2, len(refs)),
+                               razones=[f"Este proveedor la usó en {len(refs)} de {total} factura{'s' if total != 1 else ''} validada"
+                                        f"{'s' if total != 1 else ''} ({', '.join(refs[-3:])})."])
+    for sim, d, cuenta, ref, emisor in _parecidos(linea.descripcion, doc.id):
+        if cuenta not in proponibles:
+            continue
+        razon = f"Concepto parecido ({int(sim * 100)} %): «{d[:60]}» de {emisor or 'otro proveedor'} ({ref})."
+        if cuenta in por:
+            if len(por[cuenta]["razones"]) < 2 and por[cuenta]["origen"] == "rfc":
+                por[cuenta]["razones"].append(razon)
+            continue
+        por[cuenta] = dict(cuenta=cuenta, nombre=proponibles[cuenta].nombre, origen="parecido", peso=(1, sim), razones=[razon])
+    return sorted(por.values(), key=lambda x: x["peso"], reverse=True)[:MAX_SUGERENCIAS]
+
+
 def lineas_guardadas(prop):
     """Las líneas de clasificación tal como quedaron escritas con la propuesta, en la forma que usa la pantalla."""
     out = []

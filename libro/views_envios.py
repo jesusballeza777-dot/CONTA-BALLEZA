@@ -71,6 +71,12 @@ def hoja_diot(request, rfc, periodo):
     e["hoy"].pop("contenido", None)
     e["hoy"].pop("diot", None)
     d.pop("texto", None)
+    # F15.9 · MA-13 · la sugerencia de tipo de tercero y de operación de cada proveedor sin capturar (un clic la guarda).
+    from .models import Tercero
+    terceros_ = {t.id: t for t in Tercero.objects.filter(pk__in={f.get("tercero_id") for f in d["faltantes"] if f.get("tercero_id")})}
+    for f in d["faltantes"]:
+        t = terceros_.get(f.get("tercero_id"))
+        f["sugerencia"] = diot.sugerencia(t) if t is not None and not f.get("pide_pais") and not f.get("opciones") else None
     return render(request, "libro/envios_diot.html", _base(
         request, d=d, e=e, tipos_tercero=[(k, v) for k, v in diot.TIPOS_TERCERO.items() if k != "15"],
         tipos_operacion=[(k, v) for k, v in diot.TIPOS_OPERACION.items() if k != "87"], nombres_tercero=diot.TIPOS_TERCERO,
@@ -96,7 +102,9 @@ def descargar(request, rfc, periodo, envio_id):
 @require_POST
 def accion(request, rfc, periodo):
     P, que = request.POST, request.POST.get("accion", "")
-    destino = redirect("libro:envios_diot" if P.get("destino") == "diot" else "libro:envios", rfc=rfc, periodo=periodo)
+    destino = redirect({"diot": "libro:envios_diot", "terceros": "libro:terceros"}.get(P.get("destino"), "libro:envios"), rfc=rfc, periodo=periodo)
+    if P.get("destino") == "terceros":
+        destino["Location"] += "?rol=proveedor"
     try:
         if que == "generar":
             clase = P.get("clase", "")

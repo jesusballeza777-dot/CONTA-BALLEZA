@@ -89,6 +89,14 @@ demo-f14:
 	$(PY) manage.py migrate --verbosity 0
 	DESPACHO_HOY=2027-02-05 DESPACHO_IA_PROVEEDOR=simulado $(PY) manage.py demo_f14
 
+demo-f15:
+	$(PY) manage.py migrate --verbosity 0
+	DESPACHO_HOY=2027-02-05 DESPACHO_IA_PROVEEDOR=simulado $(PY) manage.py demo_f15
+
+demo-f16:
+	$(PY) manage.py migrate --verbosity 0
+	DESPACHO_HOY=2027-02-05 $(PY) manage.py demo_f16
+
 worker:
 	DESPACHO_COLA=procrastinate $(PY) manage.py procrastinate worker
 

@@ -158,13 +158,16 @@ class ProveedorSimulado:
     # ── AG-12 · asistente de mapeo ────────────────────────────────────────────────────────────────────────────────────
     def _mapeo(self, entrada):
         d = entrada.get("datos") or {}
+        if d.get("modo") == "regla_banco":
+            return self._regla_banco(d)
         filas = d.get("muestra") or []
         tipo = d.get("tipo")
         claves = {"cartera": (("uuid", ("uuid", "folio fiscal")), ("saldo", ("saldo", "insoluto", "por cobrar", "por pagar")),
                               ("folio", ("folio", "factura")), ("rfc", ("rfc",)), ("total", ("total",))),
                   "almacen": (("concepto", ("concepto", "descripcion")), ("importe", ("importe", "monto", "valor"))),
                   "vales": (("folio", ("folio",)), ("fecha", ("fecha",)), ("concepto", ("concepto",)), ("total", ("total", "importe")),
-                            ("iva", ("iva",)), ("comprobante", ("comprobante",))),
+                            ("iva", ("iva",)), ("comprobante", ("comprobante",)), ("cuenta", ("cuenta",)), ("rfc", ("rfc",)),
+                            ("uuid", ("uuid", "folio fiscal"))),
                   "banco": (("fecha", ("fecha",)), ("cargo", ("cargo", "retiro", "salida")), ("abono", ("abono", "deposito", "entrada")),
                             ("concepto", ("concepto", "descripcion", "movimiento")), ("referencia", ("referencia",)), ("saldo", ("saldo",)))}.get(tipo, ())
         for i, f in enumerate(filas):
@@ -187,6 +190,32 @@ class ProveedorSimulado:
                 return dict(abstencion=None, fila_encabezado=i, columnas={k: f[v] if v < len(f) else f"col{v}" for k, v in columnas.items()},
                             marca_total="total", razon="Encabezados reconocidos en la muestra.")
         return dict(abstencion="No encuentro el encabezado en la muestra.", fila_encabezado=None, columnas={}, marca_total="", razon="")
+
+    # ── AG-12 en modo «regla_banco»: patrón común y cuenta por el histórico o por el nombre ───────────────────────────────
+    def _regla_banco(self, d):
+        palabras = [[p for p in _norm(c).upper().split() if not any(x.isdigit() for x in p)] for c in d.get("conceptos") or []]
+        comun = []
+        for grupo in zip(*palabras) if palabras else ():
+            if len(set(grupo)) != 1:
+                break
+            comun.append(grupo[0])
+        patron = " ".join(comun)
+        if len(patron) < 4:
+            return dict(abstencion="Los conceptos no comparten un inicio común.", patron="", naturaleza="otro", cuenta="", razon="")
+        cuentas = d.get("cuentas") or []
+        elegida = next((c["codigo"] for c in cuentas if any(h and (h.startswith(patron) or patron.startswith(h)) for h in c.get("historico") or [])), None)
+        if elegida is None:
+            buscar = ("iva", "acredit") if patron.startswith("IVA") else ("comision",)
+            elegida = next((c["codigo"] for c in cuentas if all(b in _norm(c["nombre"]) for b in buscar)), None)
+        if elegida is None:
+            return dict(abstencion="No reconozco la cuenta de este concepto.", patron="", naturaleza="otro", cuenta="", razon="")
+        if self.modo == "inventa":
+            elegida = "999-99-999"
+        if self.modo == "cifra":
+            patron = patron.split()[0][:3]
+        naturaleza = "comision" if d.get("sentido") == "cargo" and ("COMISION" in patron or patron.startswith("IVA")) else "otro"
+        return dict(abstencion=None, patron=patron, naturaleza=naturaleza, cuenta=elegida,
+                    razon=f"Concepto repetido {d.get('veces')} veces; la cuenta sale del histórico o del nombre.")
 
     # ── AG-01 · cuenta por concepto ───────────────────────────────────────────────────────────────────────────────────
     def _cuenta(self, entrada):
@@ -229,6 +258,9 @@ class ProveedorSimulado:
         elif agente == "AG-03":
             texto = (f"{d.get('folio')} de {d.get('cliente')} tiene cobros por {_fm(hechos.get('cobrado', '0'))} de un total de "
                      f"{_fm(hechos.get('total', '0'))} sin CFDI de pagos, y el plazo para emitirlo ya venció.")
+        elif agente == "AG-08" and "control" in d:
+            texto = (f"Seguimiento de «{d['control']}» en {d.get('periodo')}: {d.get('resultado')} Se revisó contra "
+                     f"{(d.get('evidencia') or 'el libro').lower()} y queda documentado para el cierre; se vuelve a revisar el mes siguiente.")
         elif agente == "AG-08":
             texto = f"En {d.get('periodo')} el resultado del mes fue de {_fm(hechos.get('resultado', '0'))}."
             if "resultado_mes_anterior" in hechos:

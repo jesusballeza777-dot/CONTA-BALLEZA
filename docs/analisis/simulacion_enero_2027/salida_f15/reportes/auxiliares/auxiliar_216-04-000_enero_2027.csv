@@ -1,0 +1,16 @@
+﻿# RFC: RCN1905153K7
+"# Razón social: Refacciones del Centro Norte, S.A. de C.V."
+# Periodo: 2027-01
+# Cuenta: 216-04-000 ISR retenido por pagar
+# Rango: 2027-01-01 a 2027-01-31
+# Moneda: importes en MXN
+# Filtros: cuenta=216-04-000
+# Generado: 2026-12-13 21:47 por aux_rcn
+fecha,poliza,concepto,cuenta,sucursal,documento,moneda,importe_original,debe,haber,saldo
+,,Saldo inicial,,,,,,,,0.00
+2027-01-07,D-12,C-135 PROFESIONISTA 03 REGIOMONTANO (PPD),216-04-000,,,MXN,,0.00,2690.70,-2690.70
+2027-01-12,E-16,Pago MB-0035 de C-045 PROFESIONISTA 38 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),216-04-000,,,MXN,,0.00,1962.23,-4652.93
+2027-01-19,D-125,C-105 PROFESIONISTA 49 REGIOMONTANO (PPD),216-04-000,,,MXN,,0.00,1459.37,-6112.30
+2027-01-25,D-130,C-075 PROFESIONISTA 10 REGIOMONTANO (PPD),216-04-000,,,MXN,,0.00,1756.48,-7868.78
+2027-01-25,E-64,Pago MB-0084 de C-015 PROFESIONISTA 02 REGIOMONTANO · PUE del mismo día: provisión y pago en una sola póliza (DEC-38),216-04-000,,,MXN,,0.00,2131.22,-10000.00
+,,Movimientos y saldo final,,,,,,0.00,10000.00,-10000.00

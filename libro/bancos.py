@@ -393,6 +393,7 @@ class ResultadoCorte:
     reconocidos: int = 0
     hallazgos: list = field(default_factory=list)          # BK-DIF y avisos
     lectura: Lectura | None = None
+    reglas: list = field(default_factory=list)             # F15.2 · lo que las reglas aprobadas y los traspasos identificaron
 
 
 def _huella_renglon(cb, r):
@@ -614,7 +615,10 @@ def _importar_corte(cb, nombre, contenido, clase, saldo_ini, saldo_fin, fecha_in
     for r, _ in plan:
         r["mov_id"] = r["movimiento"].mov_id
     lectura.movimientos = [r for r, _ in plan]
-    return ResultadoCorte(corte, True, nuevos, len(renglones) - nuevos, hallazgos, lectura)
+    # F15.2 · MA-06 · lo que cumple una regla aprobada (o es la otra pierna de un traspaso) nace con su propuesta.
+    from . import reglas_banco
+    aplicadas = reglas_banco.al_importar(corte)
+    return ResultadoCorte(corte, True, nuevos, len(renglones) - nuevos, hallazgos, lectura, aplicadas)
 
 
 def _diferencias_del_definitivo(corte, movimientos):
@@ -728,7 +732,7 @@ def _funcion(clave):
 
 def _contenido_layout(lay):
     return (lay.naturaleza, lay.tercero_id, lay.clave or "",
-            sorted((x.documento_id or 0, x.cuenta_id or "", x.importe, x.concepto) for x in lay.aplicaciones.all()),
+            sorted((x.documento_id or 0, x.cuenta_id or "", str(x.uuid_cfdi or ""), x.importe, x.concepto) for x in lay.aplicaciones.all()),
             lay.tipo_cambio, lay.tc_fuente)
 
 
@@ -763,12 +767,17 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
             raise ErrorBanco("LAY-LIGADO", f"{h.clave} es el reflejo en el banco de la partida en tránsito {ligada.clave}: su identificación "
                                            f"se corrige en la partida (layout de {ligada.clave}), no en el renglón.")
     publicado = en_libros(h)
-    apls, tercero = [], None
+    apls, tercero, cfdis = [], None, []
     for i, (doc, importe) in enumerate(aplicaciones, start=1):
+        if isinstance(doc, DocumentoFiscal):
+            # F15.1 · DEC-38: el CFDI PUE del mismo día aún sin provisión se nombra por su UUID (propuesta combinada).
+            cfdis.append((doc, _importe_layout(importe, f"el renglón {i}")))
+            continue
         d = doc if isinstance(doc, DocumentoCartera) else DocumentoCartera.objects.filter(pk=doc).first()
         if d is None:
             raise ErrorBanco("LAY-DOCUMENTO", f"El documento del renglón {i} no existe en esta empresa.")
         apls.append((d, _importe_layout(importe, f"el renglón {i}")))
+
     desg = []
     for i, renglon in enumerate(desglose, start=1):
         cuenta, importe, concepto = (list(renglon) + [""])[:3]
@@ -779,9 +788,20 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
             raise ErrorBanco("LAY-CUENTA", "El desglose no puede ir a la misma cuenta bancaria del movimiento.")
         desg.append((cta.codigo, _importe_layout(importe, f"el desglose {i}"), " ".join(str(concepto or "").split())))
     clave = " ".join(str(clave or "").split()) or None
+    if cfdis:
+        from . import pue_combinada
+        doc_f, importe_f = cfdis[0]
+        if publicado:
+            raise ErrorBanco("LAY-PUE", f"{h.clave} ya está contabilizado: su layout se corrige con una rectificación, no con una propuesta "
+                                        f"combinada. Valida primero la provisión de {doc_f.referencia}.")
+        motivo = pue_combinada.por_que_no(doc_f, h, importe_f, naturaleza, len(cfdis) + len(apls) + len(desg))
+        if motivo:
+            raise ErrorBanco("LAY-PUE", motivo)
 
     # ── Reglas por naturaleza
-    if naturaleza in ("cobro", "pago"):
+    if naturaleza in ("cobro", "pago") and cfdis:
+        tercero = cfdis[0][0].tercero
+    elif naturaleza in ("cobro", "pago"):
         tipo = "CXC" if naturaleza == "cobro" else "CXP"
         if not apls:
             raise ErrorBanco("LAY-DATOS", f"Un {naturaleza} se aplica al menos a un documento. Si no se sabe a cuál, pide la aclaración.")
@@ -790,7 +810,7 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
         if len({d.tercero_id for d, _ in apls}) != 1:
             raise ErrorBanco("LAY-TERCERO", "Las facturas de un mismo movimiento son de un solo tercero.")
         tercero = apls[0][0].tercero
-    elif apls:
+    elif apls or cfdis:
         raise ErrorBanco("LAY-DATOS", f"«{NATURALEZAS[naturaleza]}» no se aplica a facturas: usa cobro o pago.")
     if naturaleza == "traspaso":
         otra = CuentaBancaria.objects.filter(cuenta_id=desg[0][0]).first() if len(desg) == 1 else None
@@ -826,7 +846,7 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
         raise ErrorBanco(e.codigo, e.mensaje)
     en_otra_moneda = tc is not None and h.cuenta_bancaria.moneda == actual().empresa.moneda_registro
     if naturaleza != "anticipo" and not en_otra_moneda:
-        total = sum((i for _, i in apls), CERO) + sum((i for _, i, _ in desg), CERO)
+        total = sum((i for _, i in apls), CERO) + sum((i for _, i, _ in desg), CERO) + sum((i for _, i in cfdis), CERO)
         if total != h.importe:
             raise ErrorBanco("LAY-SUMA", f"Las aplicaciones suman {fm(total)} y el movimiento {h.clave} es de {fm(h.importe)} "
                                          f"(diferencia {fm(abs(total - h.importe))}).")
@@ -840,8 +860,13 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
 
     # ── Versión nueva (si cambió algo)
     vigente = layout_vigente(h.clave)
+    # F15.1 · el renglón por UUID de una combinada ya publicada nombra al documento que esa póliza dio de alta: es el mismo.
+    por_uuid = {str(x.uuid_cfdi) for x in vigente.aplicaciones.all() if x.uuid_cfdi} if vigente is not None else set()
+    def _renglon(d, i):
+        return (0, "", str(d.uuid_cfdi), i, "") if d.uuid_cfdi and str(d.uuid_cfdi) in por_uuid else (d.id, "", "", i, "")
     nuevo_contenido = (naturaleza, tercero.id if tercero else None, clave or "",
-                       sorted([(d.id, "", i, "") for d, i in apls] + [(0, c, i, con) for c, i, con in desg]), tc, tc_fuente)
+                       sorted([_renglon(d, i) for d, i in apls] + [(0, c, "", i, con) for c, i, con in desg]
+                              + [(0, "", str(d.uuid), i, "") for d, i in cfdis]), tc, tc_fuente)
     if vigente is not None and _contenido_layout(vigente) == nuevo_contenido:
         if h.mov is not None and AclaracionBancaria.objects.filter(movimiento=h.mov, estado="abierta").exists():
             # La aclaración se respondió «queda como estaba»: se cierra y el movimiento recupera su propuesta.
@@ -875,13 +900,24 @@ def identificar(movimiento, naturaleza, *, aplicaciones=(), desglose=(), clave=N
     for cuenta, importe, concepto in desg:
         n += 1
         filas.append(LayoutAplicacion(layout_version=lay, linea=n, cuenta_id=cuenta, importe=importe, concepto=concepto))
+    for d, importe in cfdis:
+        n += 1
+        filas.append(LayoutAplicacion(layout_version=lay, linea=n, uuid_cfdi=d.uuid, importe=importe, saldo_anterior=d.total,
+                                      saldo_posterior=d.total - importe))
     LayoutAplicacion.objects.bulk_create(filas)
     LayoutVersion.objects.filter(pk=lay.pk).update(estado="confirmado")
     lay.estado = "confirmado"
     registrar("LAYOUT_CONFIRMADO", {"mov": h.clave, "version": version, "naturaleza": naturaleza, "origen": origen, "evidencia": evidencia,
-                                    "aplicaciones": [[d.folio, str(i)] for d, i in apls], "desglose": [[c, str(i)] for c, i, _ in desg],
+                                    "aplicaciones": [[d.folio, str(i)] for d, i in apls] + [[d.referencia, str(i), str(d.uuid)] for d, i in cfdis],
+                                    "desglose": [[c, str(i)] for c, i, _ in desg],
                                     "clave": clave, "ya_contabilizado": publicado})
     _cerrar_aclaracion(h, f"Identificado con el layout v{version}: {evidencia}")
+    # F15.3 · una comisión con el CFDI del banco ligado que cambia de layout suelta la liga; una comisión nueva busca su CFDI.
+    from . import ligas_cfdi
+    if vigente is not None:
+        ligas_cfdi.soltar_movimiento(h.clave, version)
+    if naturaleza == "comision" and h.cuenta_bancaria.rfc_cfdi and h.mov is not None:
+        ligas_cfdi.ligar_comisiones(h.fecha.strftime("%Y-%m"), h.cuenta_bancaria)
     res = ResultadoLayout(lay, True)
     if publicado:
         res.rectificacion = _solicitar_rectificacion(h, vigente, lay)
@@ -960,7 +996,7 @@ def _lineas_de(h, lay, referencia_banco=None):
     """Líneas que dice el layout, sin la línea del banco: aplicaciones a documentos (con su IVA, DEC-41) y desglose por cuenta."""
     filas = list(lay.aplicaciones.select_related("documento").order_by("linea"))
     apls = [(x.documento, x.importe) for x in filas if x.documento_id is not None]
-    desg = [(x.cuenta_id, x.importe, x.concepto) for x in filas if x.documento_id is None]
+    desg = [(x.cuenta_id, x.importe, x.concepto) for x in filas if x.documento_id is None and x.cuenta_id]
     contra = "haber" if h.es_abono else "debe"
     lineas, aplicaciones = [], []
     if apls:
@@ -1079,32 +1115,69 @@ def _preparar(h, lay):
             preparacion.detener(v, f"El layout v{lay.version} identifica {h.clave} como anticipo de cliente.")
         doc = DocumentoFiscal.objects.filter(uuid=lay.clave).first()
         return preparacion.preparar(doc) if doc is not None else None
-    evento_tipo, origen, contenido, pendiente = _contenido(h, lay)
+    from . import pue_combinada
+    extra = None
+    if pue_combinada.renglon(lay) is not None:
+        evento_tipo, origen, contenido, pendiente, extra = pue_combinada.contenido(h, lay)
+    else:
+        evento_tipo, origen, contenido, pendiente = _contenido(h, lay)
+    doc = extra["doc"] if extra else None
     clave_i = clave_idempotente(ctx.rfc, evento_tipo, origen, 1)
     candado(f"idem|{clave_i}")
     huella = huella_propuesta(contenido)
     regla = f"Layout v{lay.version} · {NATURALEZAS[lay.naturaleza].lower()} · {lay.origen}"
+    if doc is not None:
+        regla += f" · PUE combinada (DEC-38) · {extra['regla']}"
+    liberados = []
     for v in Propuesta.objects.select_for_update().filter(evento_origen__in=[h.clave, origen], evento_tipo__in=EVENTOS_BANCO, estado__in=VIVAS):
         if (v.evento_tipo, v.evento_origen, v.hash, v.pendiente) == (evento_tipo, origen, huella, pendiente):
             return v
-        preparacion.detener(v, f"El layout de {h.clave} cambió a la versión {lay.version}.")
+        if preparacion.detener(v, f"El layout de {h.clave} cambió a la versión {lay.version}.") and v.documento_id and (
+                doc is None or v.documento_id != doc.id):
+            liberados.append(v.documento)             # F15.1 · el CFDI que salió de la combinada recupera su provisión
     validada = Propuesta.objects.filter(evento_tipo=evento_tipo, evento_origen=origen, estado="validada").first()
     if validada is not None:
         return validada
     ultima = Propuesta.objects.filter(evento_tipo=evento_tipo, evento_origen=origen).order_by("-version").first()
-    nueva = Propuesta.objects.create(documento=None, evento_tipo=evento_tipo, evento_origen=origen, version=(ultima.version if ultima else 0) + 1,
+    orden = ("N1", 0, 0, Decimal("0"), h.importe)
+    if doc is not None:
+        orden = (clasificacion.orden_de(doc.total, extra["clas"]) if extra["clas"] is not None
+                 else preparacion._orden_de_venta(extra["regla"], doc.total))
+    nueva = Propuesta.objects.create(documento=doc, evento_tipo=evento_tipo, evento_origen=origen, version=(ultima.version if ultima else 0) + 1,
                                      clave_idem=clave_i, hash=huella, contenido=contenido, regla_version=regla, referencia=origen,
                                      fecha=date.fromisoformat(contenido["fecha"]), total=h.importe, pendiente=pendiente,
-                                     preparada_por=ctx.nombre_usuario, nivel="N1", exposicion=h.importe)
+                                     preparada_por=ctx.nombre_usuario, nivel=orden[0], evidencia_k=orden[1], evidencia_n=orden[2],
+                                     confianza=orden[3], exposicion=orden[4])
+    if doc is not None:
+        if extra["clas"] is not None:
+            clasificacion.guardar_lineas(nueva, extra["clas"])
+        for v in Propuesta.objects.filter(evento_tipo="PROVISION", evento_origen=str(doc.uuid), estado__in=VIVAS):
+            preparacion.detener(v, f"{doc.referencia} se paga el mismo día ({h.clave}): va en la propuesta combinada (DEC-38).")
     estado = clasificacion.estado_por_aclaracion(nueva)
     if estado != "preparada":                        # una aclaración pedida o respondida en la bandeja sobrevive a la versión nueva
         Propuesta.objects.filter(pk=nueva.pk).update(estado=estado)
         nueva.estado = estado
     registrar("PROPUESTA_LISTA", {"propuesta": nueva.id, "documento": origen, "version": nueva.version, "huella": huella, "regla": regla,
-                                  "pendiente": pendiente, "nivel": "N1", "movimiento": h.clave})
+                                  "pendiente": pendiente, "nivel": nueva.nivel, "movimiento": h.clave,
+                                  **({"combinada": str(doc.uuid)} if doc is not None else {})})
     from . import senales
     senales.al_nacer(nueva)                          # F14.6 · AG-09 si carga gastos sin CFDI (con IA)
+    for d in liberados:
+        preparacion.preparar(d)
     return nueva
+
+
+def preparar_movimiento(h, lay):
+    """La propuesta del movimiento con su layout vigente (la usa `preparacion` cuando el CFDI va en una combinada, F15.1)."""
+    return _preparar(h, lay)
+
+
+def documentos_del_layout(lay):
+    """[(documento_id, importe)] de los renglones que van a documentos. El renglón por UUID (F15.1 · DEC-38) es el documento
+    de cartera que su póliza combinada dio de alta; mientras no exista, su id es None."""
+    filas = [x for x in lay.aplicaciones.all() if x.documento_id is not None or x.uuid_cfdi is not None]
+    por_uuid = {str(d.uuid_cfdi): d.id for d in DocumentoCartera.objects.filter(uuid_cfdi__in=[x.uuid_cfdi for x in filas if x.uuid_cfdi])}
+    return [(x.documento_id if x.documento_id else por_uuid.get(str(x.uuid_cfdi)), x.importe) for x in filas]
 
 
 # ══════════════════════════════════════════════════════════════════ F04.4 · Rectificación (DEC-31 · RQ-30 · A36)
@@ -1483,6 +1556,31 @@ def _similitud(nombre, descripcion):
     return Decimal(str(round(mejor, 4)))
 
 
+@dataclass
+class _PorProvisionar:
+    """Un CFDI vigente con su provisión viva aún sin validar, con la forma de un documento de cartera para la plantilla."""
+    folio: str
+    uuid_cfdi: object
+    tercero: object
+    tercero_id: int
+    insoluto: Decimal
+    fecha: date
+    por_provisionar: bool = True
+
+
+def _cfdi_por_provisionar(tipo, h):
+    from .models import DocumentoFiscal, Propuesta
+    rol = "emitido" if tipo == "CXC" else "recibido"
+    moneda = getattr(h.mov, "moneda", None) or "MXN"
+    ya = DocumentoCartera.objects.filter(uuid_cfdi__isnull=False).values("uuid_cfdi")
+    vivas = Propuesta.objects.filter(evento_tipo="PROVISION", estado__in=VIVAS).values("documento_id")
+    docs = (DocumentoFiscal.objects.filter(rol=rol, tipo="I", estado_sat="vigente", moneda=moneda, fecha_economica__lte=h.fecha,
+                                           tercero__isnull=False, id__in=vivas)
+            .exclude(uuid__in=ya).select_related("tercero").order_by("fecha_emision", "id"))
+    return [_PorProvisionar(folio=d.referencia or d.folio, uuid_cfdi=d.uuid, tercero=d.tercero, tercero_id=d.tercero_id, insoluto=d.total,
+                            fecha=d.fecha_economica) for d in docs]
+
+
 def puntaje_candidatos(h, fecha=None):
     """AG-02 determinista (sin modelo) · A qué factura podría aplicarse el movimiento, con marca, puntaje y motivo en palabras.
 
@@ -1508,11 +1606,22 @@ def puntaje_candidatos(h, fecha=None):
         # La misma escala que la pista de AG-02 en pantalla (F08): 60 por el saldo, 30 por estar nombrado, 10 por cercanía.
         puntos = (60 if exacto else 0) + (30 if senal else 0) + (10 if abs((h.fecha - d.fecha).days) <= 45 else 0)
         filas.append(dict(doc=d, exacto=exacto, rfc=rfc, similitud=sim, folio=folio, senal=senal, puntos=puntos))
+    # Rutina D+1 (F15.1): el CFDI del día ya registrado pero con su provisión aún por validar todavía no está en la cartera. Es un
+    # candidato igual de legítimo (el layout lo liga por UUID); se rotula «aún sin provisión». Sólo informa: decide el cliente.
+    for d in _cfdi_por_provisionar(tipo, h):
+        rfc = d.tercero.rfc.lower() in f"{desc} {ref}"
+        sim = _similitud(d.tercero.nombre, h.descripcion)
+        folio = bool(d.folio) and _normal(d.folio) in palabras
+        exacto = d.insoluto == h.importe
+        senal = rfc or sim >= umbral or folio
+        puntos = (60 if exacto else 0) + (30 if senal else 0) + (10 if abs((h.fecha - d.fecha).days) <= 45 else 0)
+        filas.append(dict(doc=d, exacto=exacto, rfc=rfc, similitud=sim, folio=folio, senal=senal, puntos=puntos))
 
     def por_que(f):
         r = (["saldo igual al importe"] if f["exacto"] else []) + (["RFC en el SPEI"] if f["rfc"] else [])
         r += ([f"nombre en el SPEI ({f['similitud'] * 100:.0f} %)"] if f["similitud"] >= umbral and not f["rfc"] else [])
-        return r + (["folio en la referencia"] if f["folio"] else [])
+        r += (["folio en la referencia"] if f["folio"] else [])
+        return r + (["CFDI aún sin provisión"] if getattr(f["doc"], "por_provisionar", False) else [])
 
     def unico(cands, motivo):
         return dict(marca="unico", candidatos=[dict(doc=f["doc"], importe=f["doc"].insoluto) for f in cands],
@@ -1721,6 +1830,16 @@ def _layout_de_archivo(mov_id, filas, naturaleza, fuente):
             return dict(mov_id=mov_id, estado="aclaracion", mensaje=f"{acl.clave}: folio vacío; se pide aclaración (vence {acl.vence:%d/%m}).",
                         aclaracion=acl)
         docs = list(q[:2])
+        if not docs:
+            # F15.1 · DEC-38: el CFDI aún no está en la cartera porque su provisión no se ha validado. Si es un PUE del mismo día
+            # por el total, el movimiento nace con la propuesta combinada (identificar() vuelve a comprobarlo: LAY-PUE).
+            cfdi = _cfdi_sin_provision(tipo, uuid, folio, rfc)
+            if cfdi is not None:
+                apls.append((cfdi, importe))
+                evidencias.append(_texto(f.get("evidencia")))
+                origenes.add(_normal(f.get("origen")) or "cliente")
+                autores.add(_texto(f.get("autor")))
+                continue
         if len(docs) != 1:
             raise ErrorBanco("LAY-DOCUMENTO", f"{mov_id}: «{uuid or folio}» {'no existe en la cartera' if not docs else 'no es único: indica el UUID'}.")
         posterior = _texto(f.get("saldo_posterior"))
@@ -1737,8 +1856,24 @@ def _layout_de_archivo(mov_id, filas, naturaleza, fuente):
     r = identificar(h, naturaleza, aplicaciones=apls, evidencia=evidencia, origen=origen, fuente=fuente,
                     preparo=", ".join(sorted(a for a in autores if a))[:80] or None)
     estado = "sin_cambio" if not r.nuevo else ("rectificacion" if r.rectificacion is not None else "confirmado")
+    nombres = ", ".join(d.folio if isinstance(d, DocumentoCartera) else f"{d.referencia} (PUE del mismo día: propuesta combinada)" for d, _ in apls)
     return dict(mov_id=mov_id, estado=estado, layout=r.layout, propuesta=r.propuesta, rectificacion=r.rectificacion,
-                mensaje=r.aviso or f"Layout v{r.layout.version} confirmado: {', '.join(d.folio for d, _ in apls)}.")
+                mensaje=r.aviso or f"Layout v{r.layout.version} confirmado: {nombres}.")
+
+
+def _cfdi_sin_provision(tipo, uuid, folio, rfc):
+    """El CFDI vigente que el renglón nombra y que todavía no es documento de cartera (F15.1), o None."""
+    q = DocumentoFiscal.objects.filter(tipo="I", rol="emitido" if tipo == "CXC" else "recibido", estado_sat="vigente")
+    if uuid:
+        if not re.fullmatch(r"[0-9a-f-]{36}", uuid):
+            return None
+        q = q.filter(uuid=uuid)
+    elif folio and rfc:
+        q = q.filter(referencia=folio).filter(Q(receptor_rfc=rfc) if tipo == "CXC" else Q(emisor_rfc=rfc))
+    else:
+        return None
+    docs = list(q.select_related("tercero")[:2])
+    return docs[0] if len(docs) == 1 else None
 
 
 # ══════════════════════════════════════════════════════════════════ F04.5 · Partidas en tránsito y conciliación (M27 · B-24)
@@ -2024,7 +2159,7 @@ def verificar_layout(periodo=None):
         if lay is None:
             diferencias.append(f"{mov_id}: aplicado en {apls[0].poliza.folio} sin layout confirmado")
             continue
-        suyos = sorted((x.documento_id, x.importe) for x in lay.aplicaciones.all() if x.documento_id is not None)
+        suyos = sorted(documentos_del_layout(lay), key=lambda x: (x[0] or 0, x[1]))
         if sorted((a.documento_id, a.importe) for a in apls) != suyos or any(a.layout_version != lay.version for a in apls):
             dice = ", ".join(f"{x.documento.folio} {fm(x.importe)}" for x in lay.aplicaciones.select_related("documento") if x.documento_id)
             diferencias.append(f"{mov_id}: {apls[0].poliza.folio} aplicó a {', '.join(f'{a.documento.folio} {fm(a.importe)}' for a in apls)} "

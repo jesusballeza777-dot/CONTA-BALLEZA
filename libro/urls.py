@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import (views, views_bancos as b, views_cartera as c, views_consultas as q, views_documentos as d, views_dolares as fx,
-               views_activos as af, views_agentes as ag, views_cierre as ci, views_envios as en, views_estados as ef, views_fiscal as fi, views_nucleo as n, views_paralelo as pa,
+               views_activos as af, views_agentes as ag, views_cierre as ci, views_costo as co, views_envios as en, views_estados as ef, views_fiscal as fi, views_nucleo as n, views_paralelo as pa,
                views_reportes as rp, views_sucursales as s, views_buzon as bz, views_muestreo as mu, views_parametros as pm)
 
 app_name = "libro"
@@ -65,11 +65,16 @@ urlpatterns = [
     path("<str:periodo>/bancos/", b.inicio, name="bancos"),
     path("<str:periodo>/bancos/alta/", b.cuenta_alta, name="banco_alta"),
     path("<str:periodo>/bancos/mapeos/", b.mapeos, name="banco_mapeos"),
+    path("<str:periodo>/bancos/reglas/", b.reglas, name="banco_reglas"),
+    path("<str:periodo>/bancos/ligas/", b.ligas, name="banco_ligas"),
     path("<str:periodo>/bancos/prestamo/", b.prestamo_alta, name="prestamo_alta"),
     path("<str:periodo>/bancos/caja/", b.caja_chica, name="caja"),
     path("<str:periodo>/bancos/caja/abrir/", b.caja_abrir, name="caja_abrir"),
     path("<str:periodo>/bancos/caja/<int:fondo_id>/vale/", b.caja_vale, name="caja_vale"),
     path("<str:periodo>/bancos/caja/<int:fondo_id>/consumo/", b.caja_consumo, name="caja_consumo"),
+    path("<str:periodo>/bancos/caja/plantilla-vales.xlsx", b.caja_plantilla_vales, name="caja_plantilla_vales"),
+    path("<str:periodo>/bancos/caja/<int:fondo_id>/relacion/", b.caja_relacion, name="caja_relacion"),
+    path("<str:periodo>/bancos/caja/<int:fondo_id>/ticket/", b.caja_vale_ticket, name="caja_vale_ticket"),
     path("<str:periodo>/bancos/caja/<int:fondo_id>/arqueo/", b.caja_arqueo, name="caja_arqueo"),
     path("<str:periodo>/bancos/movimiento/<int:mov_pk>/", b.movimiento, name="banco_movimiento"),
     path("<str:periodo>/bancos/movimiento/<int:mov_pk>/identificar/", b.identificar, name="banco_identificar"),
@@ -121,7 +126,14 @@ urlpatterns = [
     path("<str:periodo>/activos/<int:activo_id>/", af.ficha, name="activo"),
     # F07 · M13 cierre (B-27), vista madre (B-17), informe D+1 y expediente con el paquete del dueño (B-28)
     path("<str:periodo>/cierre/", ci.inicio, name="cierre"),
+    # F15.6 · costo de ventas desde el reporte de almacén
+    path("<str:periodo>/costo/", co.inicio, name="costo"),
+    path("<str:periodo>/costo/reporte/", co.reporte, name="costo_reporte"),
+    path("<str:periodo>/costo/preparar/", co.preparar, name="costo_preparar"),
     path("<str:periodo>/cierre/accion/", ci.accion, name="cierre_accion"),
+    # F15.7 · expediente de papeles de trabajo (ZIP en la cola, con manifiesto de huellas)
+    path("<str:periodo>/cierre/papeles/", ci.papeles, name="papeles"),
+    path("<str:periodo>/cierre/papeles/<int:expediente_id>/", ci.papeles_descargar, name="papeles_descargar"),
     path("<str:periodo>/madre/", ci.madre, name="madre"),
     path("<str:periodo>/madre/accion/", ci.madre_accion, name="madre_accion"),
     path("<str:periodo>/expediente/", ci.expediente_inicio, name="expediente"),
@@ -140,6 +152,7 @@ urlpatterns = [
     path("<str:periodo>/fiscal/", fi.inicio, name="fiscal"),
     path("<str:periodo>/fiscal/accion/", fi.accion, name="fiscal_accion"),
     path("<str:periodo>/fiscal/<str:clase>/", fi.papel, name="fiscal_papel"),
+    path("<str:periodo>/fiscal/<str:clase>/hoja/", fi.hoja, name="fiscal_hoja"),
     # F10 · M14 archivos para el SAT: catálogo y balanza XML, DIOT, pólizas y auxiliares a requerimiento, descarga y acuse
     # F12 · M17 paralelo con CONTPAQi (apertura, comparación mensual, transición) y M33 nómina externa (sólo totales)
     path("<str:periodo>/paralelo/", pa.inicio, name="paralelo"),

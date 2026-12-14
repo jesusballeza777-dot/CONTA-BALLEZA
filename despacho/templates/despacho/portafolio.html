@@ -1,6 +1,7 @@
 {% extends "despacho/base.html" %}{% block titulo %}Empresas{% endblock %}{% block contenido %}
 <div class="kick">Portafolio</div><h1>Tus empresas</h1>
-{% if es_socio %}<p><a class="btn p" href="{% url 'nueva_empresa' %}">Nueva empresa</a></p>{% endif %}
+{% if not externo %}<p><a class="btn p" id="ir_mi_dia" href="{% url 'mi_dia' %}">Mi día · lo pendiente en todas tus empresas</a>{% if es_socio %} <a class="btn" href="{% url 'nueva_empresa' %}">Nueva empresa</a>{% endif %}</p>
+{% elif es_socio %}<p><a class="btn p" href="{% url 'nueva_empresa' %}">Nueva empresa</a></p>{% endif %}
 <div class="tabla-scroll empresas"><table><thead><tr><th scope="col">Empresa</th><th scope="col">RFC</th><th scope="col">Estado</th><th scope="col">Tu función</th><th scope="col"></th></tr></thead>
 {% for f in filas %}<tr><td>{{ f.empresa.razon_social }}</td><td class="mono">{{ f.empresa.rfc }}</td>
 <td>{% if f.empresa.estado == "activa" %}<span class="st ok">✓ Activa</span>{% else %}<span class="st rev">! {{ f.empresa.get_estado_display }}</span>{% endif %}</td>

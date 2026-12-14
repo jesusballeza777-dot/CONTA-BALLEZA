@@ -10,6 +10,11 @@
   empresa con el nombre y la huella de cada adjunto, sin guardar su contenido.
 - El asunto y el cuerpo se guardan como dato (`insumo.asunto`, `insumo.datos["cuerpo"]`) y nunca se interpretan.
 - Sólo con la capacidad `buzon_correo` encendida (la enciende el socio). Sin dependencias nuevas: `imaplib` y `email`.
+- Auditoría F13–F16: un mensaje que falla al procesarse no detiene la lectura de los demás (queda `CORREO_ERROR` en la
+  bitácora del despacho y la marca `$DespachoError` en el servidor, sin borrarse ni marcarse como visto); lo cancelado por
+  falta de responsable no ocupa el turno de los demás (se buscan hasta diez veces el límite); con
+  `DESPACHO_BUZON_EXIGE_DMARC` encendido (apagado por omisión, decisión D-15) un mensaje sin `dmarc=pass` en
+  `Authentication-Results` cuenta como suplantado.
 """
 import email
 import hashlib
@@ -31,6 +36,7 @@ from . import buzon
 SUBDIRECCION = re.compile(r"^[^+@\s]+\+([A-Za-zÑñ&0-9]{12,13})@([^@\s]+)$")
 MAX_MENSAJES = 200
 MAX_CUERPO = 2000
+MARCA_ERROR = "$DespachoError"
 
 
 def _direcciones(msg):
@@ -51,10 +57,14 @@ def rfc_destino(msg):
 
 
 def suplantado(msg):
-    """El servidor de correo del despacho dejó constancia de que el remitente no es quien dice (SPF, DKIM o DMARC en «fail»)."""
-    for h in msg.get_all("Authentication-Results", []):
-        if re.search(r"\b(dmarc|spf|dkim)=(fail|softfail|permerror)\b", str(h), re.I):
+    """El servidor de correo del despacho dejó constancia de que el remitente no es quien dice (SPF, DKIM o DMARC en «fail»).
+    Con `DESPACHO_BUZON_EXIGE_DMARC` encendido, la falta de un `dmarc=pass` también cuenta como suplantación."""
+    resultados = [str(h) for h in msg.get_all("Authentication-Results", [])]
+    for h in resultados:
+        if re.search(r"\b(dmarc|spf|dkim)=(fail|softfail|permerror)\b", h, re.I):
             return True
+    if getattr(settings, "DESPACHO_BUZON_EXIGE_DMARC", False):
+        return not any(re.search(r"\bdmarc=pass\b", h, re.I) for h in resultados)
     return False
 
 
@@ -64,7 +74,7 @@ def _cuerpo(msg):
         texto = parte.get_content() if parte is not None else ""
     except (LookupError, UnicodeDecodeError):
         texto = ""
-    return " ".join(str(texto).split())[:MAX_CUERPO]
+    return buzon._texto(texto, MAX_CUERPO)
 
 
 def adjuntos(msg):
@@ -75,7 +85,7 @@ def adjuntos(msg):
             continue
         contenido = parte.get_payload(decode=True) or b""
         nombre = parte.get_filename() or f"adjunto_{n}"
-        out.append((str(nombre), contenido))
+        out.append((buzon._nombre(str(nombre)), contenido))
         if len(out) >= buzon.MAX_ADJUNTOS:
             break
     return out
@@ -84,8 +94,8 @@ def adjuntos(msg):
 def procesar_mensaje(crudo: bytes):
     """Un mensaje completo (RFC 5322). Devuelve dict(estado, rfc, insumos, codigo, motivo). No lanza por el contenido."""
     msg = email.message_from_bytes(crudo, policy=policy.default)
-    remitente = parseaddr(str(msg.get("From", "")))[1].strip().lower()
-    asunto = " ".join(str(msg.get("Subject", "")).split())[:300]
+    remitente = buzon._texto(parseaddr(str(msg.get("From", "")))[1].strip().lower(), 200)
+    asunto = buzon._texto(msg.get("Subject", ""), 300)
     huella = hashlib.sha256(crudo).hexdigest()
     rfc = rfc_destino(msg)
     empresa = Empresa.objects.filter(rfc=rfc, estado="activa").first() if rfc else None
@@ -143,21 +153,41 @@ def conectar():
 
 def leer(limite=MAX_MENSAJES, conexion=None):
     """Lee los mensajes no vistos. Un mensaje se marca como visto sólo después de quedar registrado (o rechazado con código);
-    si la tarea se canceló por falta de responsable, se queda sin leer. Devuelve la lista de resultados."""
+    si la tarea se canceló por falta de responsable, se queda sin leer y no cuenta contra el límite (se revisan hasta diez veces
+    el límite para que lo cancelado no tape a los demás). Un mensaje que falla al procesarse queda `CORREO_ERROR` y con la marca
+    `$DespachoError`, sin leer: no detiene a los demás. Devuelve la lista de resultados."""
     capacidades.exigir("buzon_correo")
     imap = conexion or conectar()
     resultados = []
     try:
-        typ, data = imap.uid("search", None, "UNSEEN")
-        uids = (data[0] or b"").split()[:limite] if typ == "OK" else []
+        typ, data = imap.uid("search", None, "UNSEEN", "UNKEYWORD", MARCA_ERROR)
+        uids = (data[0] or b"").split()[:limite * 10] if typ == "OK" else []
+        leidos = 0
         for uid in uids:
+            if leidos >= limite:
+                break
             typ, partes = imap.uid("fetch", uid, "(BODY.PEEK[])")
             crudo = next((p[1] for p in partes or [] if isinstance(p, tuple) and len(p) > 1), None) if typ == "OK" else None
             if crudo is None:
                 continue
-            r = procesar_mensaje(crudo)
+            try:
+                r = procesar_mensaje(crudo)
+            except Exception as e:                       # un mensaje malformado no detiene la lectura de los demás
+                registrar_despacho("CORREO_ERROR", {"uid": buzon._texto(uid.decode("ascii", "replace") if isinstance(uid, bytes)
+                                                                        else uid, 40),
+                                                    "huella": hashlib.sha256(crudo).hexdigest(),
+                                                    "error": buzon._texto(type(e).__name__, 80)})
+                r = dict(estado="error", rfc=None, insumos=[], codigo="BUZ-ERROR",
+                         motivo="El mensaje no se pudo procesar; queda sin leer con la marca $DespachoError.")
+                try:
+                    imap.uid("store", uid, "+FLAGS", f"({MARCA_ERROR})")
+                except Exception:
+                    pass
+                resultados.append(r)
+                continue
             resultados.append(r)
             if r["estado"] != "cancelada":
+                leidos += 1
                 imap.uid("store", uid, "+FLAGS", r"(\Seen)")
     finally:
         if conexion is None:

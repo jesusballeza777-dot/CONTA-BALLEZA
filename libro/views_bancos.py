@@ -33,6 +33,8 @@ DESGLOSES = 4
 
 
 def _cuenta(cb_id):
+    if not str(cb_id or "").isdigit():                 # un identificador que no es número es «no existe» (era un 500)
+        raise Http404("La cuenta bancaria no existe en esta empresa.")
     cb = CuentaBancaria.objects.filter(pk=cb_id).select_related("cuenta").first()
     if cb is None:
         raise Http404("La cuenta bancaria no existe en esta empresa.")
@@ -204,10 +206,12 @@ def cuenta(request, rfc, periodo, cb_id):
     partidas = PartidaTransito.objects.filter(cuenta_bancaria=cb, movimiento__isnull=True)
     por_pagar = (DocumentoCartera.objects.filter(tipo="CXP", insoluto__gt=0).select_related("tercero").order_by("fecha", "id")[:200]
                  if cb.tipo == "banco" else [])
+    from . import ligas_cfdi
+    sin_ligar = ligas_cfdi.bancos_sin_ligar(cb) if cb.tipo == "banco" and cb.rfc_cfdi else []
     return render(request, "libro/banco_cuenta.html", _base(
         request, cb=cb, filas=filas, conteo=_conteo(todas), total=len(todas), estado=estado, cortes=cortes, partidas=partidas,
         c=bancos.conciliar(cb, periodo), por_pagar=por_pagar, ini=ini, fin=fin, mapeo=bancos.mapeo_vigente(cb.mapeo_clave),
-        **_permisos(ctx.rol), **MENU))
+        cfdi_sin_ligar=sin_ligar, puede_aparte=puede(ctx.rol, "aprobar_regla"), **_permisos(ctx.rol), **MENU))
 
 
 @requiere("importar_banco")
@@ -594,7 +598,12 @@ def caja_chica(request, rfc, periodo):
         fondos.append(dict(fondo=f, saldo=consultas.saldo(f.cuenta_id, hasta=fin), vales=list(ValeCaja.objects.filter(fondo=f).order_by("-fecha", "-id")[:50]),
                            por_consumir=[v for v in pendientes if v.consumo is None], sin_reponer=sum((v.total for v in pendientes), bancos.CERO),
                            consumidos=sum((v.total for v in pendientes if v.consumo is not None), bancos.CERO), arqueos=list(f.arqueos.all()[:5])))
-    return render(request, "libro/caja.html", _base(request, fondos=fondos, hoy=reloj.hoy(), fin=fin, **_permisos(request.contexto.rol), **MENU))
+    from .models import Insumo, LecturaDocumento
+    relaciones = list(Insumo.objects.filter(tipo="relacion_vales").select_related("fuente").order_by("-id")[:8])
+    tickets = [l for l in LecturaDocumento.objects.filter(tipo="ticket", estado__in=("aceptada", "corregida")).order_by("-id")[:30]
+               if not ValeCaja.objects.filter(lectura_id=l.id).exists()]
+    return render(request, "libro/caja.html", _base(request, fondos=fondos, hoy=reloj.hoy(), fin=fin, relaciones=relaciones, tickets=tickets,
+                                                    **_permisos(request.contexto.rol), **MENU))
 
 
 def _fondo(fondo_id):
@@ -627,11 +636,60 @@ def caja_vale(request, rfc, periodo, fondo_id):
     else:
         try:
             v = caja.capturar_vale(f, P.get("folio"), fecha, P.get("concepto"), P.get("cuenta_gasto"), P.get("total"), P.get("iva") or "0",
-                                   P.get("comprobante", ""))
+                                   P.get("comprobante", ""), uuid=P.get("uuid") or None, rfc_emisor=P.get("rfc_emisor") or None)
+            liga = getattr(v, "liga", None)
             messages.success(request, f"Vale {v.folio} por {bancos.fm(v.total)} capturado."
-                                      + (f" No deducible: {v.motivo} (DEC-34)." if v.no_deducible else ""))
+                                      + (f" No deducible: {v.motivo} (DEC-34)." if v.no_deducible else "")
+                                      + (f" Ligado a {liga.documento_fiscal.referencia} ({v.liga_motivo})." if liga is not None else
+                                         (f" Sin CFDI ligado: {v.liga_motivo}." if getattr(v, "liga_motivo", "") else "")))
         except ErrorBanco as e:
             _error(request, e)
+    return redirect("libro:caja", rfc=rfc, periodo=periodo)
+
+
+@requiere("ver")
+def caja_plantilla_vales(request, rfc, periodo):
+    """F15.4 · La plantilla Excel de la relación de vales (la llena el cliente o el custodio)."""
+    r = HttpResponse(caja.plantilla_vales(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    r["Content-Disposition"] = 'attachment; filename="Plantilla_relacion_de_vales.xlsx"'
+    return r
+
+
+@requiere("operar_caja")
+@require_POST
+def caja_relacion(request, rfc, periodo, fondo_id):
+    """F15.4 · MA-21 · La relación de vales entra por el buzón (se guarda el original) y se importa al fondo: un vale por renglón."""
+    from . import buzon
+    f = _fondo(fondo_id)
+    archivo = request.FILES.get("archivo")
+    if archivo is None:
+        messages.error(request, "CAJ-RELACION · Elige el archivo de la relación de vales (Excel o CSV).")
+    elif archivo.size > buzon.MAX_BYTES:
+        messages.error(request, "BUZ-TAMANO · " + buzon.CODIGOS["BUZ-TAMANO"])
+    else:
+        try:
+            i = buzon.recibir(archivo.name, archivo.read(), canal="carga", datos={"fondo": f.clave}, periodo=periodo)
+            messages.success(request, f"Relación {i.fuente.nombre} recibida en el buzón (insumo {i.id}): cada vale pasa por las reglas de "
+                                      "DEC-34; si la suma no cuadra con el total, no se importa ninguno. Su resultado queda abajo.")
+        except buzon.ErrorBuzon as e:
+            messages.error(request, f"{e.codigo} · {e.mensaje}")
+    return redirect("libro:caja", rfc=rfc, periodo=periodo)
+
+
+@requiere("operar_caja")
+@require_POST
+def caja_vale_ticket(request, rfc, periodo, fondo_id):
+    """F15.4 · Vale desde la foto o el PDF de un ticket: la lectura de AG-11 que una persona confirmó en el buzón."""
+    f = _fondo(fondo_id)
+    P = request.POST
+    try:
+        v = caja.vale_de_lectura(int(P.get("lectura") or 0), f, P.get("folio"), P.get("cuenta_gasto"))
+        messages.success(request, f"Vale {v.folio} por {bancos.fm(v.total)} desde la lectura {v.lectura_id}."
+                                  + (f" No deducible: {v.motivo} (DEC-34)." if v.no_deducible else ""))
+    except ErrorBanco as e:
+        _error(request, e)
+    except ValueError:
+        messages.error(request, "CAJ-LECTURA · Indica el número de la lectura confirmada.")
     return redirect("libro:caja", rfc=rfc, periodo=periodo)
 
 
@@ -687,4 +745,98 @@ def prestamo_alta(request, rfc, periodo):
                                       "Su depósito se identifica en Bancos con naturaleza «préstamo».")
         except ErrorBanco as e:
             _error(request, e)
+    return redirect("libro:bancos", rfc=rfc, periodo=periodo)
+
+
+# ══════════════════════════════════════════════════════════════════ F15.2 · MA-06 · Reglas de identificación bancaria
+@requiere("ver")
+def reglas(request, rfc, periodo):
+    """Reglas por concepto del banco: proponer (auxiliar o contador; AG-12 sugiere con la IA encendida), aprobar, suspender o
+    descartar (contador). Aprobar aplica la regla a lo que está sin layout; cada propuesta se valida una por una."""
+    from . import reglas_banco as rb
+    from .models import ReglaBanco
+    rol = request.contexto.rol
+    if request.method == "POST":
+        P, accion = request.POST, request.POST.get("accion")
+        try:
+            if accion == "proponer":
+                fondo = FondoCaja.objects.filter(pk=P.get("fondo") or 0).first() if str(P.get("fondo", "")).isdigit() else None
+                cb = P.get("cuenta_bancaria") if str(P.get("cuenta_bancaria", "")).isdigit() else None
+                r = rb.proponer(P.get("patron"), P.get("sentido"), P.get("naturaleza"), cuenta=P.get("cuenta") or None, fondo=fondo,
+                                cuenta_bancaria=int(cb) if cb else None, evidencia=P.get("evidencia"), clave=P.get("clave") or None)
+                messages.success(request, f"{r.clave} v{r.version} queda en borrador: la aprueba el contador.")
+            elif accion == "sugerir":
+                nuevas = rb.sugerir(periodo)
+                messages.success(request, f"AG-12 dejó {len(nuevas)} borrador(es)." if nuevas else
+                                 "AG-12 no dejó borradores (IA apagada, sin conceptos repetidos o propuestas descartadas por el verificador).")
+            elif accion in ("aprobar", "suspender", "descartar"):
+                regla = ReglaBanco.objects.filter(pk=P.get("regla") or 0).first() if str(P.get("regla", "")).isdigit() else None
+                if regla is None:
+                    raise Http404("La regla no existe en esta empresa.")
+                if accion == "aprobar":
+                    regla, hechos = rb.aprobar(regla)
+                    n = sum(1 for h in hechos if h.resultado in ("propuesta", "traspaso"))
+                    messages.success(request, f"{regla.clave} v{regla.version} aprobada · {n} movimiento(s) con propuesta nueva.")
+                elif accion == "suspender":
+                    vivos = rb.suspender(regla, P.get("motivo"))
+                    messages.success(request, f"{regla.clave} suspendida." + (f" Revisa sus propuestas por validar: {', '.join(vivos[:10])}." if vivos else ""))
+                else:
+                    rb.descartar(regla, P.get("motivo"))
+                    messages.success(request, f"{regla.clave} v{regla.version} descartada.")
+            elif accion == "aplicar":
+                hechos = rb.aplicar()
+                n = sum(1 for h in hechos if h.resultado in ("propuesta", "traspaso"))
+                messages.success(request, f"{n} movimiento(s) con propuesta nueva." if hechos else "Nada nuevo que identificar.")
+            else:
+                raise rb.ErrorRegla("RB-DATOS", "Acción desconocida.")
+            return redirect("libro:banco_reglas", rfc=rfc, periodo=periodo)
+        except rb.ErrorRegla as e:
+            if e.codigo == "RB-PERMISO":
+                registrar("PERMISO_DENEGADO", {"permiso": "reglas_banco", "ruta": request.path, "accion": str(accion)[:20]})
+                return render(request, "despacho/sin_permiso.html", {"permiso": "esa acción sobre reglas bancarias"}, status=403)
+            messages.error(request, f"{e.codigo} · {e.mensaje}")
+    todas = list(ReglaBanco.objects.select_related("cuenta", "fondo", "cuenta_bancaria").order_by("clave", "-version"))
+    usos = {r.id: len(rb.identificados_por(r)) for r in todas if r.estado in ("aprobada", "suspendida", "reemplazada")}
+    for r in todas:
+        r.usos = usos.get(r.id, 0)
+        r.nombre_naturaleza = rb.NATURALEZAS.get(r.naturaleza, r.naturaleza)
+    repetidos = [dict(familia=k[0], sentido=k[1], veces=len(v), ejemplo=v[0].descripcion) for k, v in rb.repetidos(periodo).items()]
+    return render(request, "libro/banco_reglas.html", _base(
+        request, reglas=todas, repetidos=repetidos, naturalezas=rb.NATURALEZAS, sentidos=rb.SENTIDOS,
+        cuentas_bancarias=CuentaBancaria.objects.filter(tipo="banco").order_by("cuenta_id"), fondos=FondoCaja.objects.order_by("clave"),
+        puede_aprobar=puede(rol, "aprobar_regla"), ia_encendida=agentes.ia.encendida(), **_permisos(rol), **MENU))
+
+
+@requiere("ver")
+@require_POST
+def ligas(request, rfc, periodo):
+    """F15.3 · Anotar el RFC con que el banco emite su CFDI (contador) y ligar los comprobantes del mes (auxiliar o contador)."""
+    from . import ligas_cfdi
+    P = request.POST
+    try:
+        if P.get("accion") == "rfc_banco":
+            cb = _cuenta(P.get("cuenta_bancaria"))
+            rfc_b = ligas_cfdi.definir_rfc_banco(cb, P.get("rfc"))
+            messages.success(request, f"{cb.alias}: CFDI de comisiones con RFC {rfc_b or '— (sin RFC)'}.")
+        elif P.get("accion") == "aparte":
+            ident = str(P.get("documento") or "")
+            if not ident.isdigit():
+                raise Http404
+            ligas_cfdi.provisionar_aparte(int(ident), P.get("motivo", ""))
+            messages.success(request, "Decidido: ese CFDI se provisiona aparte. Su propuesta ya no espera la liga; la valida una persona.")
+        else:
+            r = ligas_cfdi.ligar(periodo)
+            ligados = [x for x in r if x["estado"] == "ligado"]
+            messages.success(request, f"{len(ligados)} comprobante(s) ligado(s)." if ligados else "Nada nuevo que ligar.")
+            for x in r:
+                if x["estado"] != "ligado":
+                    messages.warning(request, x["texto"])
+    except ligas_cfdi.ErrorLiga as e:
+        if e.codigo == "LIG-PERMISO":
+            registrar("PERMISO_DENEGADO", {"permiso": "ligas_cfdi", "ruta": request.path})
+            return render(request, "despacho/sin_permiso.html", {"permiso": "ligar comprobantes"}, status=403)
+        messages.error(request, f"{e.codigo} · {e.mensaje}")
+    destino = P.get("volver")
+    if destino and str(destino).isdigit():
+        return redirect("libro:banco_cuenta", rfc=rfc, periodo=periodo, cb_id=int(destino))
     return redirect("libro:bancos", rfc=rfc, periodo=periodo)

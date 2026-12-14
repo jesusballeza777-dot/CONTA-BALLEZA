@@ -7,6 +7,17 @@
 <div><b id="en_transito">{% if c.cheques %}−{{ c.cheques|dinero }}{% endif %}{% if c.depositos %} +{{ c.depositos|dinero }}{% endif %}{% if not c.cheques and not c.depositos %}0.00{% endif %}</b><span>En tránsito ({{ c.transito|length }})</span></div>
 <div><b id="saldo_libros">{{ c.libros|dinero }}</b><span>Saldo en libros al {{ c.al|date:"d/m/Y" }}</span></div>
 <div><b id="diferencia">{% if c.diferencia == None %}—{% else %}{{ c.diferencia|dinero }}{% endif %}</b><span>{% if c.cuadra and c.completo %}Conciliado ✓{% elif c.cuadra %}Conciliado al {{ c.fecha_banco|date:"d/m" }} · falta el estado al {{ c.al|date:"d/m" }}{% else %}{% include "libro/_conciliacion_estado.html" with c=c %}{% endif %}</span></div></div>
+{% if cb.tipo == "banco" %}<form method="post" action="{% url 'libro:banco_ligas' empresa.rfc ctx.periodo %}" class="small" id="f_ligas">{% csrf_token %}
+<input type="hidden" name="cuenta_bancaria" value="{{ cb.id }}"><input type="hidden" name="volver" value="{{ cb.id }}">
+CFDI de comisiones del banco: {% if cb.rfc_cfdi %}RFC <span class="mono">{{ cb.rfc_cfdi }}</span>{% else %}<i>sin RFC anotado: no se liga solo</i>{% endif %}
+{% if puede_mantener %}<input name="rfc" maxlength="13" size="13" placeholder="RFC del banco" aria-label="RFC del banco"><button class="sec" name="accion" value="rfc_banco">Anotar RFC</button>{% endif %}
+{% if puede_identificar %}<button class="sec" name="accion" value="ligar" id="b_ligar">Ligar comprobantes del mes</button>{% endif %}</form>{% endif %}
+{% if cfdi_sin_ligar %}<div class="tarjeta small" id="cfdi_banco_sin_ligar"><b>CFDI del banco sin ligar</b> <span class="st rev">detienen su provisión</span>
+<p class="dim">Si ampara las comisiones que ya entraron por el estado de cuenta, provisionarlo las duplicaría. Se liga al cuadrar al centavo con sus comisiones; si ampara otra cosa, el contador decide «provisionar aparte» con su motivo.</p>
+{% for d in cfdi_sin_ligar %}<form method="post" action="{% url 'libro:banco_ligas' empresa.rfc ctx.periodo %}" id="aparte_{{ d.id }}">{% csrf_token %}
+<input type="hidden" name="volver" value="{{ cb.id }}"><input type="hidden" name="documento" value="{{ d.id }}">
+<span class="mono">{{ d.referencia }}</span> · {{ d.fecha_emision|date:"d/m/Y" }} · total {{ d.total|dinero }}
+{% if puede_aparte %}<input name="motivo" size="40" maxlength="300" placeholder="Qué ampara si no son las comisiones" aria-label="Motivo para provisionar aparte"><button class="sec" name="accion" value="aparte">Provisionar aparte</button>{% endif %}</form>{% endfor %}</div>{% endif %}
 <p class="small" id="resumen_conciliacion">{% url 'libro:banco_conciliacion' empresa.rfc ctx.periodo cb.id as ir_c %}{% include "libro/_conciliacion_resumen.html" with c=c ir=ir_c %}</p>
 <div class="cols" style="grid-template-columns:1fr 1fr"><div>
 <h2>Estados importados</h2>

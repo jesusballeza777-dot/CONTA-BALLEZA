@@ -189,9 +189,12 @@ def verificar_acuse(caso, s):
     if f > reloj.hoy():
         raise Descartada("la fecha del acuse es posterior a hoy")
     importe = _dec(s.get("importe"), "el importe")
+    from .declaracion import rfc_de_texto
+    # El RFC no se le pregunta al modelo: el servidor lo lee del texto del PDF (sin texto, queda vacío y el cotejo no coincide).
     return dict(tipo="acuse_sat", datos=dict(folio=folio, fecha=f.isoformat(), ejercicio=_limpio(s.get("ejercicio"), 10),
                                              periodo=_limpio(s.get("periodo"), 20), impuesto=_limpio(s.get("impuesto"), 60),
-                                             tipo_declaracion=_limpio(s.get("tipo_declaracion"), 40), importe=str(importe)))
+                                             tipo_declaracion=_limpio(s.get("tipo_declaracion"), 40), importe=str(importe),
+                                             rfc=rfc_de_texto((getattr(caso, "datos", None) or {}).get("texto", ""))))
 
 
 def _verificar_renglones(s, campo_importe, campo_total, tipo, extra):
@@ -378,9 +381,9 @@ def decidir(lectura_id, accion, huella_vista, datos=None, motivo=""):
     derivado cita la lectura y el original); lo demás queda confirmado para quien lo usa (vales, acuses, almacén)."""
     ctx = actual()
     if not puede(ctx.rol, "usar_buzon"):
-        from .buzon import registrar_negacion
-        registrar_negacion("usar_buzon")
-        raise ErrorLectura("LEC-PERMISO", "Tu función consulta: la lectura la confirma el auxiliar o el contador.")
+        from despacho.bitacora import negacion
+        raise negacion(ErrorLectura("LEC-PERMISO", "Tu función consulta: la lectura la confirma el auxiliar o el contador."),
+                       {"permiso": "usar_buzon"})
     lectura = LecturaDocumento.objects.select_related("insumo", "insumo__fuente").get(pk=lectura_id)
     if lectura.estado != "propuesta":
         raise ErrorLectura("LEC-DECIDIDA", f"La lectura {lectura.id} ya está {lectura.estado}.")
@@ -399,6 +402,8 @@ def decidir(lectura_id, accion, huella_vista, datos=None, motivo=""):
             confirmados = POR_TIPO[lectura.tipo](caso, dict(datos or {}))["datos"]
         except Descartada as d:
             raise ErrorLectura("LEC-CUADRE", f"La corrección no cuadra: {d}.")
+        if lectura.tipo == "acuse_sat":
+            confirmados["rfc"] = (lectura.datos or {}).get("rfc", "")     # lo leyó el servidor del PDF: una corrección no lo cambia
         estado = "corregida"
     else:
         raise ErrorLectura("LEC-ACCION", "Acepta, corrige o descarta la lectura.")

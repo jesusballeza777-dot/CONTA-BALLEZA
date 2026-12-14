@@ -16,6 +16,7 @@ Una propuesta es un dict (se arma con `propuesta()` y `linea()`):
 import calendar
 import hashlib
 import json
+from types import SimpleNamespace
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -188,7 +189,7 @@ def canonica(p):
         "aplicaciones": [_con_opcionales({
             "documento_id": a.get("documento_id"), "importe": _canon_importe(a.get("importe")),
             "tercero_id": a.get("tercero_id"), "mov_id": _canon_texto(a.get("mov_id")),
-        }, a, ("iva", "importe_original"), ("clase", "uuid_cfdi")) for a in (p.get("aplicaciones") or [])],
+        }, a, ("iva", "importe_original"), ("clase", "uuid_cfdi", "alta")) for a in (p.get("aplicaciones") or [])],
     }
     # F04 · rectificación con póliza (DEC-31): entra a la huella sólo si viene, para no cambiar las huellas ya publicadas.
     if p.get("rectificacion_id") is not None:
@@ -569,7 +570,8 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
     # ── C10 · aplicaciones al mismo tercero, insoluto ≥ 0 y partida bloqueada durante la operación ───────
     altas = _validar_altas(p.get("altas") or [], lineas, cuentas)
     rect, devoluciones = _validar_rectificacion(p, rol)
-    aplicaciones = _validar_aplicaciones(p.get("aplicaciones") or [], lineas, devoluciones, fecha, p.get("revierte_a") is not None)
+    aplicaciones = _validar_aplicaciones(p.get("aplicaciones") or [], lineas, devoluciones, fecha, p.get("revierte_a") is not None, altas)
+    combinada = _validar_pue_combinada(altas, aplicaciones, lineas, rect, p.get("revierte_a") is not None)
     valuaciones = _validar_valuaciones(p.get("valuaciones") or [], tipo, fecha, per, lineas, p.get("revierte_a") is not None)
     _exigir_sin_valuacion_posterior(lineas, fecha)
     depreciaciones = _validar_depreciaciones(p.get("depreciaciones") or [], tipo, fecha, per, lineas, rol, p.get("revierte_a") is not None)
@@ -611,6 +613,14 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
         raise Rechazo("C12", "Falta la evidencia mínima de la póliza.", "Indica el soporte (XML, contrato, estado de cuenta, acta…).")
     if tipo in RESERVADOS and not puede(rol, "contabilizar_reservada"):
         raise Rechazo("C12", f"La póliza de {NOMBRES_TIPO[tipo].lower()} está reservada al contador.", "Pide al contador que la valide.")
+    if ev["tipo"] == "COSTO_VENTAS" and not puede(rol, "contabilizar_reservada"):
+        # F15.6 · el costo del periodo sale del reporte de almacén del cliente y de su cotejo contra el libro: lo decide el contador.
+        raise Rechazo("C12", "La póliza de costo de ventas (reporte de almacén) la valida el contador.", "Pide al contador que la valide.")
+    if combinada:
+        from . import pue_combinada
+        if not pue_combinada.puede_validar(rol, fecha):
+            raise Rechazo("C12", "La propuesta combinada PUE (provisión y liquidación en una póliza) la valida el contador (DEC-38).",
+                          "Pide al contador que la valide; él decide en «Parámetros» si la valida el auxiliar (pue_combinada.valida).")
     if tipo == "valuacion" and not valuaciones and p.get("revierte_a") is None:
         # DEC-37 · la valuación lleva su partida, sus unidades y el tipo de cierre registrado: no se captura a mano.
         raise Rechazo("C10", "Una póliza de valuación valúa una partida en moneda extranjera con su tipo de cierre: no se captura a mano.",
@@ -642,13 +652,19 @@ def _publicar(p, ctx, rol, clave, huella_vista, periodo_trabajo):
                         l["tc_fuente"], l["sucursal"], l["concepto"], l["tercero_id"], l["documento"]] for l in lineas])
         c.execute("INSERT INTO evento_economico (tipo, origen, version, referencia, poliza_id) VALUES (%s, %s, %s, %s, %s)",
                   [ev["tipo"], ev["origen"], ev["version"], ev["referencia"], poliza_id])
+        nacidos = {}
         for a in altas:
             c.execute("INSERT INTO documento_cartera (tipo, folio, uuid_cfdi, tercero_id, cuenta, moneda, total, insoluto, fecha, poliza_id, "
                       "iva, iva_pendiente, vence, metodo, total_original, insoluto_original) "
-                      "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                      "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
                       [a["tipo"], a["folio"], a["uuid_cfdi"], a["tercero_id"], a["cuenta"], a["moneda"], a["total"], a["insoluto"],
                        a["fecha"] or fecha, poliza_id, a["iva"], a["iva_pendiente"], a["vence"], a["metodo"], a["total_original"],
                        a["total_original"]])
+            nacidos[a["folio"]] = c.fetchone()[0]
+        # F15.1 · DEC-38: la aplicación de la propuesta combinada liquida el documento que esta misma póliza acaba de dar de alta.
+        for a in aplicaciones:
+            if a.get("alta") is not None:
+                a["documento_id"] = nacidos[a["alta"]]
         # F04 · rectificación con póliza: primero se devuelve lo que la aplicación anterior había tomado (DEC-31).
         for r in devoluciones:
             _escribir_aplicacion(c, r["documento_id"], poliza_id, -r["importe"], -r["iva"], fecha, "rectificacion", revierte_a=r["aplicacion_id"],
@@ -869,28 +885,45 @@ def _exigir_sin_valuacion_posterior(lineas, fecha):
                           "Pide al contador revertir esa valuación; después de validar el movimiento se valúa de nuevo.")
 
 
-def _validar_aplicaciones(crudas, lineas, devoluciones=(), fecha=None, es_contrapartida=False):
-    """Cobros y pagos aplicados a documentos: mismo tercero, insoluto ≥ 0, partida bloqueada (V-27)."""
+def _validar_aplicaciones(crudas, lineas, devoluciones=(), fecha=None, es_contrapartida=False, altas=()):
+    """Cobros y pagos aplicados a documentos: mismo tercero, insoluto ≥ 0, partida bloqueada (V-27).
+
+    F15.1 · DEC-38: una aplicación con «alta» liquida el documento que esta misma póliza da de alta (propuesta combinada PUE):
+    se valida contra lo que la póliza declara de ese documento, con las mismas reglas que un documento que ya existe."""
     aplicaciones, pedido = [], {}
+    nacen = {x["folio"]: x for x in altas}
     for a in crudas:
         importe = _importe(a.get("importe"), "el importe aplicado", codigo="C10")
         clase = str(a.get("clase") or "").strip() or None
+        alta = str(a.get("alta") or "").strip() or None
         # Sólo el IVA de un cheque que el banco ya reflejó se aplica sin importe (DEC-25): el documento se liquidó al entregarlo.
-        if (importe <= 0 and clase != "iva_cheque") or (importe != 0 and clase == "iva_cheque") or a.get("documento_id") is None:
+        if (importe <= 0 and clase != "iva_cheque") or (importe != 0 and clase == "iva_cheque") or (a.get("documento_id") is None and alta is None):
             raise Rechazo("C10", "Aplicación mal definida: falta el documento o el importe.", "Regenera la propuesta.")
+        if alta is not None and (a.get("documento_id") is not None or alta not in nacen or es_contrapartida):
+            raise Rechazo("C10", f"La aplicación nombra el documento {alta}, que esta póliza no da de alta.", "Regenera la propuesta.")
         iva = None if a.get("iva") in (None, "") else _importe(a.get("iva"), "el IVA de la aplicación", codigo="C10")
         original = (None if a.get("importe_original") in (None, "")
                     else _importe(a.get("importe_original"), "el importe original de la aplicación", codigo="C10"))
-        aplicaciones.append(dict(documento_id=int(a["documento_id"]), importe=importe, tercero_id=a.get("tercero_id"), original=original,
+        aplicaciones.append(dict(documento_id=int(a["documento_id"]) if alta is None else f"alta:{alta}", importe=importe,
+                                 tercero_id=a.get("tercero_id"), original=original,
                                  mov_id=(str(a["mov_id"]).strip() or None) if a.get("mov_id") is not None else None,
-                                 clase=clase, iva=iva, uuid_cfdi=a.get("uuid_cfdi") or None))
+                                 clase=clase, iva=iva, uuid_cfdi=a.get("uuid_cfdi") or None, alta=alta))
     # Bloqueo en orden estable: dos operadores sobre las mismas partidas nunca se traban entre sí.
     documentos = {}
-    for doc_id in sorted({a["documento_id"] for a in aplicaciones} | {r["documento_id"] for r in devoluciones}):
+    for doc_id in sorted({a["documento_id"] for a in aplicaciones if a["alta"] is None} | {r["documento_id"] for r in devoluciones}):
         d = DocumentoCartera.objects.select_for_update().filter(pk=doc_id).first()
         if d is None:
             raise Rechazo("C10", f"El documento {doc_id} no existe en la cartera de esta empresa.", "Regenera la propuesta.")
         documentos[doc_id] = d
+    for a in aplicaciones:
+        if a["alta"] is not None and a["documento_id"] not in documentos:
+            x = nacen[a["alta"]]
+            documentos[a["documento_id"]] = SimpleNamespace(
+                id=a["documento_id"], tipo=x["tipo"], folio=x["folio"], tercero_id=x["tercero_id"], cuenta_id=x["cuenta"], moneda=x["moneda"],
+                total=x["total"], insoluto=x["insoluto"], iva=x["iva"], iva_pendiente=x["iva_pendiente"], iva_en_transito=CERO,
+                total_original=x["total_original"], insoluto_original=x["total_original"], metodo=x["metodo"], uuid_cfdi=x["uuid_cfdi"])
+        if a["alta"] is not None:
+            a["uuid_alta"] = str(nacen[a["alta"]]["uuid_cfdi"] or "").lower()
     # F04 · rectificación con póliza: lo que la aplicación anterior tomó vuelve al documento antes de aplicar lo nuevo.
     devuelto = {}
     for r in devoluciones:
@@ -1024,7 +1057,8 @@ def _validar_iva_de_aplicaciones(aplicaciones, documentos, lineas, iva_devuelto=
                               "Regenera la propuesta.")
         saldo[d.id] -= base
         pendiente[d.id] -= a["iva"]
-        if d.tipo in IVA_PENDIENTE:
+        if d.tipo in IVA_PENDIENTE and a.get("alta") is None:
+            # F15.1 · el IVA de la combinada no pasa por la cuenta de IVA pendiente: lo comprueba _validar_pue_combinada (DEC-38).
             por_tipo[d.tipo] = por_tipo.get(d.tipo, CERO) + a["iva"]
     # El IVA que sale del submayor sale también del mayor: misma cifra en la cuenta de IVA pendiente.
     if iva_devuelto and len(por_tipo) <= 1:
@@ -1085,6 +1119,7 @@ def _cartera_de_la_contrapartida(original):
         efectos.append(dict(documento_id=d.id, folio=d.folio, importe=-a.importe, iva=-a.iva_trasladado, clase="reversion", revierte_a=a.id,
                             transito=-a.iva_transito, original=-a.importe_original if a.importe_original is not None else None))
         d.insoluto += a.importe
+        d.iva_pendiente += a.iva_trasladado            # F15.1 · la combinada da de alta y liquida el mismo documento
         if a.importe_original is not None:
             d.insoluto_original += a.importe_original
     for d in altas:
@@ -1398,6 +1433,48 @@ def _activos_de_la_contrapartida(original):
     return deps, bajas
 
 
+def _validar_pue_combinada(altas, aplicaciones, lineas, rect=None, es_contrapartida=False):
+    """F15.1 · DEC-38 · La propuesta combinada da de alta UN documento PUE en pesos y lo liquida completo con UN movimiento del
+    banco; el IVA va directo a «cobrado» o «pagado» (la cuenta de IVA pendiente no se mueve). Devuelve si es combinada."""
+    combinadas = [a for a in aplicaciones if a.get("alta") is not None]
+    if not combinadas:
+        return False
+    a = combinadas[0]
+    alta = next((x for x in altas if x["folio"] == a["alta"]), None)
+    if (len(combinadas) != 1 or len(aplicaciones) != 1 or len(altas) != 1 or alta is None or rect is not None or es_contrapartida
+            or alta["tipo"] not in IVA_PENDIENTE):
+        raise Rechazo("C10", "Una propuesta combinada da de alta un solo documento y lo liquida con un solo movimiento (DEC-38).",
+                      "Regenera la propuesta desde el layout del movimiento.")
+    folio = alta["folio"]
+    from .models import DocumentoFiscal
+    if alta["uuid_cfdi"] and DocumentoFiscal.objects.filter(uuid=alta["uuid_cfdi"], estado_sat="cancelado").exists():
+        raise Rechazo("C10", f"{folio} está cancelado en el SAT: la propuesta combinada no se publica.",
+                      "Confirma otra versión del layout del movimiento.")
+    if alta["metodo"] != "PUE" or alta["total_original"] is not None:
+        raise Rechazo("C10", f"{folio} no es un PUE en pesos: provisión y liquidación van por separado (DEC-38).", "Regenera la propuesta.")
+    if not a["mov_id"] or a["clase"] not in ("cobro", "pago") or a["importe"] != alta["total"] or alta["insoluto"] != alta["total"]:
+        raise Rechazo("C10", f"La propuesta combinada liquida {folio} completo ({fm(alta['total'])}) con su movimiento del banco: "
+                             f"aplica {fm(a['importe'])}.", "Regenera la propuesta; un pago parcial va por provisión y liquidación separadas.")
+    pendiente_f, _ = IVA_PENDIENTE[alta["tipo"]]
+    real_f = "iva.trasladado.cobrado" if alta["tipo"] == "CXC" else "iva.acreditable.pagado"
+    lado = "haber" if alta["tipo"] == "CXC" else "debe"
+    cuentas_f = {f.funcion: f.cuenta_id for f in CuentaFuncion.objects.filter(funcion__in=(pendiente_f, real_f))}
+    if a["iva"] != alta["iva_pendiente"]:
+        raise Rechazo("C10", f"IVA de la aplicación a {folio}: corresponde {fm(alta['iva_pendiente'])}, no {fm(a['iva'])} (DEC-41).",
+                      "Regenera la propuesta.")
+    if alta["iva_pendiente"]:
+        if len(cuentas_f) != 2:
+            raise Rechazo("C10", "Faltan las cuentas de función del IVA pendiente y del cobrado o pagado: las define el contador.",
+                          "Pide al contador que las defina en Cuentas.")
+        en_pendiente = sum((l["debe"] + l["haber"] for l in lineas if l["cuenta"] == cuentas_f[pendiente_f]), CERO)
+        en_real = sum((l[lado] for l in lineas if l["cuenta"] == cuentas_f[real_f]), CERO)
+        if en_pendiente or en_real != alta["iva_pendiente"]:
+            raise Rechazo("C10", f"En la propuesta combinada el IVA de {folio} ({fm(alta['iva_pendiente'])}) va directo a {cuentas_f[real_f]} "
+                                 f"y no pasa por {cuentas_f[pendiente_f]} (DEC-38): la póliza mueve {fm(en_real)} y {fm(en_pendiente)}.",
+                          "Regenera la propuesta.")
+    return True
+
+
 # ── C11 ─────────────────────────────────────────────────────────────────────────────────────────────────
 def _validar_contra_layout(aplicaciones, lineas=(), rect=None, es_contrapartida=False):
     """RQ-29 · la aplicación es idéntica al layout confirmado vigente; DEC-32 · el hecho bancario lo gobierna el original."""
@@ -1410,11 +1487,14 @@ def _validar_contra_layout(aplicaciones, lineas=(), rect=None, es_contrapartida=
         lay = LayoutVersion.objects.filter(mov_id=mov_id, estado="confirmado").order_by("-version").first()
         if lay is None:
             raise Rechazo("C11", f"El movimiento {mov_id} no tiene layout confirmado.", "Confirma el layout antes de validar.")
-        renglones = [(x.documento_id, x.importe, x.documento.folio) for x in lay.aplicaciones.select_related("documento")
-                     if x.documento_id is not None]
+        # F15.1 · el renglón que nombra un CFDI por su UUID corresponde al documento que la póliza combinada da de alta.
+        renglones = [(x.documento_id if x.documento_id is not None else f"uuid:{x.uuid_cfdi}", x.importe,
+                      x.documento.folio if x.documento_id is not None else str(x.uuid_cfdi))
+                     for x in lay.aplicaciones.select_related("documento") if x.documento_id is not None or x.uuid_cfdi is not None]
+        clave_doc = lambda a: f"uuid:{a['uuid_alta']}" if a.get("alta") is not None else a["documento_id"]
         # F04FX · el layout dice cuántas unidades de cada factura cubre el movimiento (la moneda del documento).
-        if sorted((d, i) for d, i, _ in renglones) != sorted((a["documento_id"], a["importe"] if a.get("original") is None else a["original"])
-                                                              for a in apls):
+        if sorted((str(d), i) for d, i, _ in renglones) != sorted((str(clave_doc(a)), a["importe"] if a.get("original") is None else a["original"])
+                                                                  for a in apls):
             dice = " · ".join(f"{folio} por {fm(importe)}" for _, importe, folio in renglones) or "no se aplica a documentos"
             raise Rechazo("C11", f"No coincide con el layout v{lay.version}: {dice}.",
                           "Corrige la propuesta o solicita una nueva versión del layout.")

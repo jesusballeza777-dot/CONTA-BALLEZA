@@ -1,0 +1,22 @@
+﻿# RFC: RCN1905153K7
+"# Razón social: Refacciones del Centro Norte, S.A. de C.V."
+# Periodo: 2027-01
+# Filtros: nivel=1
+# Generado: 2026-12-13 21:47 por aux_rcn
+cuenta,nombre,saldo_inicial,debe,haber,saldo_final
+101,Caja,0.00,8544.00,3544.00,5000.00
+102,Bancos,1500000.00,1838245.51,1495852.25,1842393.26
+105,Clientes,0.00,3680000.00,1635245.51,2044754.49
+115,Inventarios,1600000.00,1182794.74,2176000.00,606794.74
+118,IVA acreditable pagado,0.00,179864.11,0.00,179864.11
+119,IVA pendiente de pago,0.00,213274.74,45803.07,167471.67
+201,Proveedores,0.00,1285975.41,2492619.27,-1206643.86
+205,Acreedores diversos,0.00,0.00,3000.00,-3000.00
+208,IVA trasladado cobrado,0.00,0.00,206125.68,-206125.68
+209,IVA trasladado no cobrado,0.00,41202.08,315076.40,-273874.32
+216,Impuestos retenidos,0.00,0.00,22666.67,-22666.67
+301,Capital social,-3100000.00,0.00,0.00,-3100000.00
+401,Ingresos,0.00,0.00,3200000.00,-3200000.00
+501,Costo de ventas,0.00,2176000.00,0.00,2176000.00
+601,Gastos generales,0.00,990032.26,0.00,990032.26
+TOTALES,deudor = acreedor,3100000.00 = 3100000.00,11595932.85,11595932.85,8012310.53 = 8012310.53

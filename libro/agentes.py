@@ -41,8 +41,8 @@ from . import bancos, cartera, clasificacion, consultas, parametros, soporte
 from . import cierre as cierre_
 from .contabilidad import nombre_periodo
 from .models import (AclaracionBancaria, ActivoBaja, AgenteEstado, Cierre, ClasificacionLinea, Cuenta, CuentaBancaria, Depreciacion,
-                     DocumentoCartera, DocumentoFiscal, Evaluacion, Hallazgo, IAConsulta, MovimientoBancario, Poliza, PolizaLinea,
-                     PropuestaIA, Valuacion)
+                     DocumentoCartera, DocumentoFiscal, Evaluacion, Hallazgo, IAConsulta, MovimientoBancario, Periodo, Poliza,
+                     PolizaLinea, PropuestaIA, Valuacion)
 
 CENT, CERO = Decimal("0.01"), Decimal("0.00")
 ESTADOS = {"observacion": "Observación", "activa": "Sugerencia activa", "suspendido": "Suspendido"}
@@ -217,7 +217,8 @@ class Caso:
 
 
 _EXISTE = {"poliza": Poliza, "documento": DocumentoFiscal, "cartera": DocumentoCartera, "movimiento": MovimientoBancario,
-           "cuenta": Cuenta, "cierre": Cierre, "aclaracion": AclaracionBancaria, "concepto": ClasificacionLinea}
+           "cuenta": Cuenta, "cierre": Cierre, "aclaracion": AclaracionBancaria, "concepto": ClasificacionLinea,
+           "periodo": Periodo}                     # F15.11 · un seguimiento del cierre cita su periodo (el control no se guarda)
 
 
 def existe(tipo, ident):
@@ -1220,6 +1221,21 @@ def anotar_nota(propuesta_id, editada, paquete_version):
     PropuestaIA.objects.filter(pk=p.pk).update(decision="aceptada", decision_motivo=motivo, decidida_por=ctx.nombre_usuario,
                                                decidida_en=timezone.now())
     registrar("IA_DECISION", {"propuesta": p.id, "agente": "AG-08", "clave": p.clave, "decision": "aceptada", "motivo": motivo})
+    return p
+
+
+@transaccion_empresa
+def anotar_seguimiento(propuesta_id, editada, control):
+    """F15.11 · El contador documentó un seguimiento del cierre con el texto que redactó AG-08: esa aprobación es la decisión
+    humana de la propuesta. No hace nada si ya estaba decidida."""
+    p = PropuestaIA.objects.select_for_update().filter(pk=propuesta_id, agente="AG-08", decision__isnull=True).first()
+    if p is None:
+        return None
+    ctx = actual()
+    motivo = f"Seguimiento «{control}» documentado" + (" con cambios del contador." if editada else " tal como se propuso.")
+    PropuestaIA.objects.filter(pk=p.pk).update(decision="aceptada", decision_motivo=motivo[:300], decidida_por=ctx.nombre_usuario,
+                                               decidida_en=timezone.now())
+    registrar("IA_DECISION", {"propuesta": p.id, "agente": "AG-08", "clave": p.clave, "decision": "aceptada", "motivo": motivo[:300]})
     return p
 
 

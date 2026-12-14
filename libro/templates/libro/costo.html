@@ -1,0 +1,31 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Costo de ventas{% endblock %}{% block m_cie %}on{% endblock %}{% block contenido %}
+<div class="kick">F15.6 · Costo de ventas · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>Costo de ventas de {{ periodo_nombre }}</h1>
+<p class="small">El sistema no lleva inventario perpetuo: el costo del periodo sale del <b>reporte de almacén</b> del cliente (inventario inicial + entradas − inventario final = costo de lo vendido). El reporte debe cuadrar por sí mismo; su cotejo contra el libro se muestra y no ajusta nada. La póliza la valida <b>el contador</b> en «Por validar» y la publica el diario como cualquier otra.</p>
+
+{% if r.cuentas.costo is None or r.cuentas.inventario is None %}<div class="box warn" id="faltan_funciones">Falta definir {% if r.cuentas.costo is None %}la cuenta de <span class="mono">costo.ventas</span>{% endif %}{% if r.cuentas.costo is None and r.cuentas.inventario is None %} y {% endif %}{% if r.cuentas.inventario is None %}la de <span class="mono">inventario.mercancia</span>{% endif %}. Las define el contador en <a href="{% url 'libro:cuentas' empresa.rfc ctx.periodo %}#funciones">Cuentas · cuentas de función</a>; mientras falten, la propuesta queda con su pendiente.</div>{% endif %}
+
+{% if r.poliza %}<div class="box ok" id="costo_publicado">El costo de {{ periodo_nombre }} ya está en el diario: <a href="{% url 'libro:poliza' empresa.rfc ctx.periodo r.poliza.id %}">{{ r.poliza.folio }}</a> (validó {{ r.poliza.validado_por }} el {{ r.poliza.validado_en|date:"d/m/Y H:i" }}). Un reporte corregido se registra después de la contrapartida de esa póliza.</div>
+{% elif puede_subir %}<form method="post" enctype="multipart/form-data" action="{% url 'libro:costo_reporte' empresa.rfc ctx.periodo %}" class="box" id="form_reporte">{% csrf_token %}
+<b>Subir el reporte de almacén de {{ periodo_nombre }}</b><br>
+<label>Reporte (Excel o CSV: concepto, importe) <input type="file" name="archivo" required accept=".csv,.xlsx"></label> <button class="p">Subir al buzón</button>
+<div class="small" style="margin-top:4px">Se lee con los nombres de columna conocidos o con un mapeo de almacén que aprobó el contador. Los importes deben venir escritos: una fórmula que nadie calculó no se toma como cifra.</div></form>{% endif %}
+
+{% if r.viva %}<div class="box" id="propuesta_viva"><b>Propuesta v{{ r.viva.version }}</b> · {{ r.viva.referencia }} · <b class="mono">{{ r.viva.total|dinero }}</b> · preparó {{ r.viva.preparada_por }}
+{% if r.viva.pendiente %}<div class="st blq" id="pendiente">{{ r.viva.pendiente }}</div>{% endif %}
+<div class="small">{{ r.viva.regla_version }}</div>
+{% if r.cotejo and not r.cotejo.sin_cuenta %}<div class="tabla-scroll"><table id="cotejo" style="margin-top:6px;max-width:720px"><thead><tr><th>Concepto</th><th class="r">Reporte</th><th class="r">Libro (cuenta {{ r.cotejo.cuenta }})</th><th class="r">Diferencia</th></tr></thead><tbody>
+{% for x in r.cotejo.renglones %}<tr id="cotejo_{{ x.clave }}"><td>{{ x.concepto }}</td><td class="r mono">{{ x.reporte|dinero }}</td><td class="r mono">{{ x.libro|dinero }}</td><td class="r mono">{% if x.diferencia %}<b>{{ x.diferencia|dinero }}</b>{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="small" id="cotejo_estado">{% if r.cotejo.ok %}El reporte cuadra con el libro.{% else %}Hay diferencias contra el libro: el contador decide antes de validar (compras sin registrar, inventario inicial distinto, merma).{% endif %} El libro final es el inicial más las entradas del libro menos el costo del reporte. El inventario final del libro es lo que quedaría al validar.</div>{% endif %}
+<p style="margin-top:6px"><a class="btn" href="{% url 'libro:bandeja' empresa.rfc ctx.periodo %}?p={{ r.viva.id }}" id="ir_bandeja">Abrir en «Por validar»</a>{% if not puede_validar %} <span class="small">La valida el contador.</span>{% endif %}
+{% if puede_subir %}<form method="post" action="{% url 'libro:costo_preparar' empresa.rfc ctx.periodo %}" class="inline" id="form_preparar">{% csrf_token %}<button>Preparar de nuevo con el libro de hoy</button></form>{% endif %}</p></div>{% endif %}
+
+{% if reportes %}<h2>Reportes recibidos</h2><div class="tabla-scroll"><table id="reportes"><thead><tr><th>Archivo</th><th>Recibido</th><th>Estado</th><th>Resultado</th></tr></thead><tbody>
+{% for i in reportes %}<tr><td>{{ i.fuente.nombre }} <span class="mono small" title="{{ i.fuente.huella }}">{{ i.fuente.huella|slice:":10" }}…</span></td><td>{{ i.recibido_por }} · {{ i.recibido_en|date:"d/m/Y H:i" }}</td><td>{{ i.get_estado_display|default:i.estado }}</td><td class="small">{% if i.codigo %}<span class="mono">{{ i.codigo }}</span> · {% endif %}{{ i.motivo }}{% if i.resultado.costo %} costo {{ i.resultado.costo }} · propuesta v{{ i.resultado.version }}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+
+{% if r.propuestas %}<h2>Propuestas del periodo</h2><div class="tabla-scroll"><table id="propuestas"><thead><tr><th>Versión</th><th class="r">Costo</th><th>Estado</th><th>Motivo</th></tr></thead><tbody>
+{% for p in r.propuestas %}<tr><td>v{{ p.version }} · {{ p.evento_origen }}</td><td class="r mono">{{ p.total|dinero }}</td><td>{{ p.estado }}</td><td class="small">{{ p.motivo }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% endblock %}

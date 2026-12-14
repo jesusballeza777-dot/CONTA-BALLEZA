@@ -65,6 +65,12 @@ def de_poliza(p, lineas=None):
     for d in p.documentos.all():
         if d.uuid_cfdi and d.uuid_cfdi not in uuids:
             uuids.append(d.uuid_cfdi)
+    if evento is not None:
+        # F15.3 · el CFDI del banco ligado a la comisión, o los CFDI ligados a los vales del consumo de caja.
+        from . import ligas_cfdi
+        for doc in ligas_cfdi.de_poliza(evento):
+            if doc.uuid not in uuids:
+                uuids.append(doc.uuid)
     for doc in DocumentoFiscal.objects.filter(uuid__in=uuids).select_related("fuente").order_by("fecha_emision", "id"):
         if doc.fuente_id in fuentes:
             continue

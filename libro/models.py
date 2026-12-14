@@ -380,6 +380,7 @@ class LayoutAplicacion(models.Model):
     concepto = models.TextField(default="")
     saldo_anterior = models.DecimalField(max_digits=18, decimal_places=2, null=True)
     saldo_posterior = models.DecimalField(max_digits=18, decimal_places=2, null=True)
+    uuid_cfdi = models.UUIDField(null=True)       # F15.1 · DEC-38: CFDI PUE del mismo día aún sin provisión (propuesta combinada)
 
     class Meta:
         managed = False
@@ -935,6 +936,7 @@ class CuentaBancaria(models.Model):
     moneda = models.CharField(max_length=3, default="MXN")
     mapeo_clave = models.TextField(default="contrato")
     estado = models.TextField(default="activa")
+    rfc_cfdi = models.TextField(null=True)              # F15.3 · RFC con que el banco emite el CFDI mensual de sus comisiones
     creada_por = models.TextField()
     creada_en = models.DateTimeField(auto_now_add=True)
 
@@ -1147,6 +1149,9 @@ class ValeCaja(models.Model):
     capturado_en = models.DateTimeField(auto_now_add=True)
     consumo = models.TextField(null=True)
     reposicion = models.TextField(null=True)
+    uuid_cfdi = models.UUIDField(null=True)             # F15.3 · lo que la persona anotó del CFDI del vale (se coteja con los recibidos)
+    rfc_emisor = models.TextField(default="")
+    lectura = models.ForeignKey("LecturaDocumento", null=True, on_delete=models.PROTECT, related_name="+")   # F15.4 · ticket leído por AG-11
 
     class Meta:
         managed = False
@@ -2161,6 +2166,8 @@ class BorradorMensaje(models.Model):
     motivo = models.TextField(default="")
     creado_por = models.TextField()
     creado_en = models.DateTimeField()
+    aprobado_por = models.TextField(null=True)               # F15.11 · un seguimiento (o una nota) no se envía: lo aprueba el contador
+    aprobado_en = models.DateTimeField(null=True)
 
     class Meta:
         managed = False
@@ -2237,3 +2244,88 @@ class MuestraPoliza(models.Model):
         managed = False
         db_table = "muestra_poliza"
         ordering = ["muestra_id", "id"]
+
+
+class ReglaBanco(models.Model):
+    """F15.2 · MA-06. Qué es un movimiento del banco por su concepto. Borrador → aprobada vN → suspendida / reemplazada / descartada."""
+    clave = models.TextField()
+    version = models.IntegerField(default=1)
+    patron = models.TextField()
+    sentido = models.TextField()                   # cargo | abono
+    naturaleza = models.TextField()                # comision | otro | fondeo | reposicion
+    cuenta = models.ForeignKey(Cuenta, on_delete=models.DO_NOTHING, db_column="cuenta", null=True, related_name="+")
+    fondo = models.ForeignKey(FondoCaja, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    cuenta_bancaria = models.ForeignKey(CuentaBancaria, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    estado = models.TextField(default="borrador")
+    evidencia = models.TextField()
+    origen = models.TextField(default="despacho")
+    propuesta_ia = models.ForeignKey(PropuestaIA, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    propuesta_por = models.TextField()
+    propuesta_en = models.DateTimeField(auto_now_add=True)
+    aprobada_por = models.TextField(null=True)
+    aprobada_en = models.DateTimeField(null=True)
+    cerrada_por = models.TextField(null=True)
+    cerrada_en = models.DateTimeField(null=True)
+    motivo = models.TextField(default="")
+
+    class Meta:
+        managed = False
+        db_table = "regla_banco"
+        ordering = ["clave", "-version"]
+
+
+class ComprobanteLigado(models.Model):
+    """F15.3 · MA-07. Un CFDI recibido que ampara gastos ya registrados por otra vía (comisión del banco o vale de caja)."""
+    documento_fiscal = models.ForeignKey(DocumentoFiscal, on_delete=models.DO_NOTHING, related_name="+")
+    origen = models.TextField()                    # comision | vale
+    mov_id = models.TextField(null=True)
+    vale = models.ForeignKey(ValeCaja, on_delete=models.DO_NOTHING, null=True, related_name="+")
+    periodo = models.CharField(max_length=7)
+    importe = models.DecimalField(max_digits=18, decimal_places=2)
+    iva = models.DecimalField(max_digits=18, decimal_places=2)
+    criterio = models.TextField()
+    estado = models.TextField(default="vigente")
+    ligado_por = models.TextField()
+    ligado_en = models.DateTimeField(auto_now_add=True)
+    deshecha_por = models.TextField(null=True)
+    deshecha_en = models.DateTimeField(null=True)
+    motivo = models.TextField(default="")
+
+    class Meta:
+        managed = False
+        db_table = "comprobante_ligado"
+        ordering = ["periodo", "id"]
+
+
+class CfdiBancoAparte(models.Model):
+    """Auditoría F13–F16 · C2. El contador decidió que un CFDI del banco que no se ligó a sus comisiones se provisiona aparte."""
+    documento_fiscal = models.OneToOneField(DocumentoFiscal, on_delete=models.DO_NOTHING, related_name="+")
+    motivo = models.TextField()
+    decidido_por = models.TextField()
+    decidido_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "cfdi_banco_aparte"
+
+
+class ExpedientePapeles(models.Model):
+    """F15.7 · MA-17. El ZIP de papeles de trabajo de un periodo: se pide, la cola lo genera y queda con su manifiesto y huella."""
+    periodo = models.CharField(max_length=7)
+    version = models.IntegerField()
+    huella_libro = models.CharField(max_length=64)
+    estado = models.TextField(default="en_cola")   # en_cola | listo | error
+    solicitado_por = models.TextField()
+    solicitado_en = models.DateTimeField(auto_now_add=True)
+    generado_en = models.DateTimeField(null=True)
+    nombre = models.TextField(default="")
+    ruta = models.TextField(default="")
+    huella = models.TextField(default="")
+    tamano = models.BigIntegerField(null=True)
+    manifiesto = models.JSONField(default=dict)
+    error = models.TextField(default="")
+
+    class Meta:
+        managed = False
+        db_table = "expediente_papeles"
+        ordering = ["periodo", "-version"]

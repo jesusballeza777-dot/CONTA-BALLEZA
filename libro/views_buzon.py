@@ -76,7 +76,7 @@ def subir(request, rfc, periodo):
 @require_POST
 def completar(request, rfc, periodo, insumo_id):
     P = request.POST
-    datos = {k: P.get(k) for k in ("cuenta", "clase", "tipo_cartera", "corte", "desde", "hasta", "tercero") if P.get(k)}
+    datos = {k: P.get(k) for k in ("cuenta", "clase", "tipo_cartera", "corte", "desde", "hasta", "tercero", "fondo") if P.get(k)}
     if P.getlist("sentidos"):
         datos["sentidos"] = P.getlist("sentidos")
     try:
@@ -154,6 +154,8 @@ def lectura_decidir(request, rfc, periodo, insumo_id, lectura_id):
             for k, v in P.items():
                 if k.startswith("lista_"):
                     datos[k[6:]] = json.loads(v or "[]")
+                    if not isinstance(datos[k[6:]], list) or not all(isinstance(x, dict) for x in datos[k[6:]]):
+                        raise ValueError(k)                # una lista de renglones, no otra cosa (era un 500)
         except ValueError:
             messages.error(request, "LEC-CUADRE · Una lista corregida no es JSON válido.")
             return redirect("libro:buzon_lectura", rfc=rfc, periodo=periodo, insumo_id=insumo_id)
@@ -186,7 +188,8 @@ def borrador_accion(request, rfc, periodo):
             n = borradores.preparar_pendientes()
             messages.success(request, f"{n} borrador(es) nuevo(s). Nada se envió: cada mensaje lo revisa y lo envía una persona.")
         else:
-            b = BorradorMensaje.objects.filter(pk=int(P.get("borrador") or 0)).first()
+            ident = str(P.get("borrador") or "")
+            b = BorradorMensaje.objects.filter(pk=int(ident)).first() if ident.isdigit() else None
             if b is None:
                 raise Http404
             if que == "editar":

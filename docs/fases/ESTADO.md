@@ -27,6 +27,9 @@
 | Mejoras M01–M08 de la simulación | ✅ Terminadas (13/12/2026) · **experimento «Volver a pendientes» pendiente de la prueba con personas** | `make test`: 728 pruebas en verde (701 anteriores + 27 de `test_mejoras`) · las diecisiete demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51 (817 de 817) · ciclo de diciembre repetido: 19 movimientos, 31 pólizas, 93 renglones, Debe = Haber = 181,397.04, resultado v1 11,650.00 y v2 9,650.00, proveedores 7,080.00 · informe en `docs/entrega/Informe_mejoras_M01-M08.md` |
 | F13 · Cimientos de automatización e IA | ✅ Terminada (14/12/2026) · **D-01, D-02, D-03, D-14 y D-15 pendientes: lo que dependen de ellas queda apagado o en «pendiente»** | `make test`: 775 pruebas en verde (728 anteriores + 47 de `test_f13`; 4 de `test_agentes` ajustadas por F13.4 y F13.8) · `make demo-f13`: 31 de 31 comprobaciones (el paso 3 cambió con F14.2: el estado crudo ya no se rechaza, se procesa) · las diecisiete demostraciones anteriores sin cambio de cifras (33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51) |
 | F14 · Las siete P1 (Ola 1) | ✅ Terminada (14/12/2026) · **pregunta 9 y decisión 10 pendientes; ficha ágil y muestreo con supuestos sólo en la simulación y la demo** | `make test`: 819 pruebas en verde (775 anteriores + 44 de `test_f14`; `test_reportes` y `test_agentes` ajustadas por F14.1 y F14.6) · `make demo-f14`: 27 de 27 · `make demo-f13`: 31/31 · `make demo-f11`: 58/58 (el paquete trae ahora las cédulas) · `make demo-f07`: 65/65 · simulación de enero: 28 de 28 con IA simulada y 27 de 27 con IA apagada, cifras idénticas a la línea base · auxiliar 362.35 → 275.66 min estables (−86.7) · contador 46.27 → 65.55 (+19.3, la muestra V-18) |
+| F15 · Menos decisiones, comprobantes ligados y papeles sin teclear (Ola 2) | ✅ Terminada (14/12/2026) · **D-08 pendiente (el IVA de comisiones sin CFDI se presenta como se publicó, con su aviso COM-IVA); la meta de −189 min/mes no se alcanza en total** | 41 pruebas nuevas en `test_f15` · `make demo-f15`: 20 de 20 · simulación de enero: 39 de 39 con IA simulada, 38 de 38 con IA apagada y 38 de 38 en orden semanal; saldos, cartera, aplicaciones y papel de IVA idénticos con y sin combinación (301 decisiones contra 390) · auxiliar 275.66 → 216.87 min estables (base 362.35, −40 %) · contador 65.55 → 92.98 (valida las 89 combinadas, DEC-38) |
+| F16 · Lo que necesita decisión previa (Ola 3) | ✅ Cerrada como «apagado y probado» (14/12/2026) · **D-09 a D-13 pendientes: F16.1–F16.5 no se construyeron** | 15 pruebas nuevas en `test_f16` (capacidades apagadas, rutas inexistentes, canales negados, revisión estática DEC-03) · `make demo-f16`: 12 de 12 · simulación: lo no decidido sigue apagado y la e.firma no se guarda (0 archivos) |
+| Auditoría F13–F16 | ✅ Aprobada con correcciones (14/12/2026) · **no está lista para producción: quedan decisiones D-01–D-15 pendientes y los hallazgos documentados abajo** | `make test`: 912 pruebas en verde (875 de F00–F16 + 37 de regresión en `test_auditoria_5`) · las 21 demostraciones en verde, sin cambio de cifras en las aceptadas: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51 · 31/31 · 27/27 · 20/20 · 12/12 · tres simulaciones del mes sin ✗ y con la foto contable idéntica, byte a byte, a la de antes de las correcciones · SQL `0035_cfdi_banco_aparte.sql` |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -1936,3 +1939,141 @@ confirmación del cliente no puede aplicarse y la tesorería sigue mandando su l
   paso 3 y `demo_f11` paso 6 y 8 ajustados por F14.2, F14.1 y F13.8.
 - **Fuera y qué lo destraba:** aplicar la confirmación del cliente (D-04, pregunta 9); absorber o no diferencias de redondeo (D-07);
   la ficha ágil y el muestreo en producción (D-05, D-06: la simulación y la demo usan supuestos rotulados «Decisión de demostración»).
+
+## F15 · Menos decisiones legítimas, comprobantes ligados y papeles sin teclear (14/12/2026)
+- **F15.1 · MA-03 · DEC-38** `libro/pue_combinada.py` (SQL `0029`): el cobro o pago de un CFDI PUE ligado el mismo día por su total
+  sale en una sola propuesta que da de alta y liquida (sin pasar por 209/119). La valida quien diga el parámetro
+  `pue_combinada.valida` (por omisión el contador; C12 en `contabilizar()`). Quedan fuera la moneda extranjera, el PPD, el pago
+  parcial, varios documentos, la partida en tránsito y otro día (`por_que_no` y otra vez C10). Otra versión del layout devuelve la
+  provisión al CFDI.
+- **F15.2 · MA-06** `libro/reglas_banco.py` (SQL `0030`): reglas por concepto del banco (comisión, IVA de comisión, fondeo y
+  reposición de caja, traspasos entre cuentas propias con dos piernas). Las propone el auxiliar o AG-12 y las aprueba el contador;
+  una regla en borrador o suspendida no propone nada.
+- **F15.3 · MA-07** `libro/ligas_cfdi.py` (SQL `0031`): el CFDI del banco se liga a sus comisiones si cuadra al centavo (total e
+  IVA) y el vale a su CFDI por UUID o por RFC (único CFDI de ese RFC y total en el mes). Ligar no provisiona otra vez. D-08 (IVA de
+  comisiones sin CFDI) es un parámetro firmado por el fiscalista; mientras está pendiente se presenta como se publicó, con el aviso
+  COM-IVA en el papel.
+- **F15.4 · MA-21** Vales de caja chica desde Excel (relación del custodio, todo o nada, idempotente por folio, mapeo aprobado si el
+  encabezado es del cliente) y desde la foto del ticket leída por AG-11 y confirmada por una persona (SQL `0032`).
+- **F15.5 · MA-15** `libro/declaracion.py`: hoja de captura del papel revisado (pantalla, Excel y PDF) y lectura del acuse por
+  reglas. Sólo se registra si coincide con la hoja.
+- **F15.6 · MA-16** `libro/costo.py`, `views_costo.py`: costo de ventas desde el reporte de almacén con su cotejo contra el libro;
+  lo valida el contador.
+- **F15.7 · MA-17** `libro/papeles.py` (SQL `0033`): ZIP de papeles de trabajo por la cola, con manifiesto de huellas; la
+  descarga se verifica.
+- **F15.8 · MA-19** N5 de `clasificacion.py`: cuenta sugerida por el historial del RFC y por conceptos parecidos, sin IA (pg_trgm
+  o difflib).
+- **F15.9 · MA-13** `diot.sugerencia`: tipo de tercero y de operación con su porqué; lo guarda una persona.
+- **F15.10 · MA-22** `libro/mi_dia.py` y `/despacho/mi-dia/`: lo pendiente y vencido de una persona, una empresa a la vez dentro de
+  su contexto.
+- **F15.11 · MA-23** `borradores.seguimientos` (SQL `0034`): borrador de cada seguimiento de la lista de cierre (AG-08 si está
+  activo y su texto pasa el verificador). Lo aprueba el contador al documentar y nunca se envía.
+
+### F15 · Resultados de aceptación (simulación de enero, `docs/analisis/simulacion_enero_2027/salida_f15/`)
+| Criterio | Resultado |
+|---|---|
+| F15.1 · 89 PUE del mismo día | 89 propuestas combinadas; **301 decisiones = 301 pólizas** contra 390 en orden semanal (−89). Saldos por cuenta, cartera, aplicaciones y papel de IVA **idénticos** con y sin combinación (`foto_f15.json`). |
+| Cifras de enero | Debe = Haber = **9,419,932.85** (sin la combinada, la provisión y la liquidación pasaban por 209/119: F14 daba 9,718,517.65 con los mismos saldos finales) |
+| F15.2 · 11 movimientos | 10 de 10 con propuesta (comisiones, IVA, traspaso con dos piernas, fondeo, reposición); NB-0002 sin referencia sigue en aclaración |
+| F15.3 · comisiones con CFDI | 6 movimientos ligados, IVA 183.84, 0 provisiones vivas de esos CFDI |
+| F15.4 · vales | 8 vales por el buzón, IVA 216.00; V-02, V-03, V-06 y V-07 no deducibles (sin CFDI o combustible en efectivo, DEC-34) |
+| F15.5 · acuses | IVA 27,861.57 · ISR 192,000.00 · retenciones 22,666.67, leídos por reglas y registrados porque coinciden con la hoja |
+| F15.6 · costo | 2,176,000.00 (68 % de 3,200,000.00), igual a la captura manual; EST-COSTO deja de bloquear |
+| F15.7 · papeles | ZIP de 401 archivos con manifiesto verificado |
+| F15.9 · DIOT | 28 de 28 proveedores con elección clara salen con la sugerencia que eligió la persona; 3 con empate 1–1 los decide el fiscalista |
+| Minutos estables | auxiliar 362.35 (base) → 275.66 (F14) → **216.87** (−145.5, −40 %) · contador 46.27 → 65.55 → **92.98** · fiscalista 79.53 → **74.22** · total 492.21 → **388.13 (−104.1, −21 %)** |
+
+**Por qué no se alcanzan los −189 min (±30 %) del total:** el auxiliar baja 145.5 min, pero el contador sube 27.4 sobre F14 porque
+DEC-38 le pasa por omisión las 89 combinadas (en orden semanal el contador queda en 50.95). Si el contador decide que las valide el
+auxiliar (`pue_combinada.valida`), esa carga vuelve al auxiliar. MA-02 sigue detenida por la pregunta 9 (D-04), y MA-10, MA-11 y
+MA-12 son de F16 y esperan decisión.
+
+- **Pruebas nuevas:** 41 en `libro/tests/test_f15.py`. **Cambiadas:** `test_f13` 218 (el XML ajeno ya no se guarda: corrección S2
+  de la auditoría, ver abajo); `demo_f13` paso 3 (el layout ahora deja propuestas combinadas; se comprueba además que no publica
+  ninguna póliza).
+- **Fuera y qué lo destraba:** IVA de comisiones sin CFDI (D-08: en espera, provisional o no acreditable, la firma el fiscalista);
+  aplicar la confirmación del cliente del layout (D-04).
+
+## F16 · Lo que necesita decisión previa (14/12/2026)
+Las cinco entregas dependen de decisiones que siguen «pendiente» en `docs/analisis/decisiones_automatizacion.md`: D-09 (juego de
+parámetros fiscales por perfil, MA-14), D-10 (descarga del SAT con la e.firma bajo control del cliente, MA-10), D-11 (agregador
+bancario, MA-11), D-12 (portal del cliente, MA-12) y D-13 (alta de terceros por lote, MA-18). Como manda la ficha, **no se
+construyeron**: su capacidad nace apagada, hay una prueba de que está apagada y aquí queda la nota.
+- `descarga_sat_agente`, `banco_agregador` y `portal_cliente` nacen apagadas en `despacho/capacidades.py`; sus rutas no existen
+  (404 para todos), sus canales del buzón se niegan con CAP-APAGADA y no hay tareas suyas en la cola ni rol `cliente`.
+- **DEC-03:** `originales.material_de_efirma` reconoce llave, certificado o PKCS#12 por extensión, PEM, DER o dentro de un ZIP
+  (también anidado, renombrado o con bytes antes del ZIP; un 7z o rar no se puede revisar y no entra), y `guardar_original` lo niega
+  con ORI-EFIRMA antes de escribir. El buzón lo niega con BUZ-EFIRMA y la pantalla lo dice (nunca un 500). La revisión estática
+  confirma que no hay modelo, campo, columna, ajuste, formulario ni archivo para la e.firma o la contraseña del SAT.
+- **Pruebas nuevas:** 15 en `libro/tests/test_f16.py`. `make demo-f16`: 12 de 12.
+- **Qué destraba cada entrega:** D-09 (fiscalista), D-10 (socio, con su evaluación de seguridad), D-11 (socio, cuando el banco del
+  piloto esté definido), D-12 (socio y contador, con la evidencia mínima de la pregunta 9), D-13 (contador).
+
+## Auditoría F13–F16 · Qué se revisó y qué se corrigió (14/12/2026)
+Cuatro revisiones independientes de sólo lectura (fiscal, contable, seguridad, y robustez con concurrencia e idempotencia). Cada
+hallazgo se comprobó contra el código antes de tocarlo. Cada corrección lleva su prueba de regresión en
+`libro/tests/test_auditoria_5.py` (37 pruebas), y el mes completo se volvió a simular tres veces: rutina D+1 con IA simulada, D+1
+con IA apagada y orden semanal. El informe completo está en `docs/entrega/Informe_auditoria_F13-F16.md`.
+
+**Corregido**
+| Área | Id | Hallazgo | Corrección |
+|---|---|---|---|
+| Fiscal | F2 | «Ticket», «Nota», «Remisión», «sin fact.» o «Pendiente» contaban como comprobante y daban IVA acreditable | Lista ampliada en `caja._sin_comprobante`; la plantilla de vales explica que un ticket, una nota o una remisión no son CFDI |
+| Fiscal | F3 | Se podía registrar el acuse de otro RFC, uno sin RFC o una complementaria por la cantidad de la hoja | El cotejo exige el RFC de la empresa y aparta la complementaria (`declaracion.cotejar`) |
+| Fiscal | F4 | «iva» dentro de «definitiva» o «privada» clasificaba el acuse como IVA | `clase_de` por palabra completa |
+| Fiscal | F5 | A la hoja le faltaban el IVA retenido (art. 5-D) y el saldo a favor anterior (art. 6); el valor de los actos se deducía del cobro | Esos renglones salen «sin cifra» y se capturan con soporte; el valor de los actos es Σ base del papel y, si un renglón no trae base, sale «sin cifra» y dice cuál; un 0.00 = 0.00 con saldo a favor no se da por bueno |
+| Fiscal | F6 | La complementaria se cotejaba contra la cantidad completa | Se aparta y se registra con el acuse manual y su soporte |
+| Fiscal | F7b | Con D-08 en «no acreditable» la DIOT no cuadraba y no se generaba | `diot._partidas` descuenta las comisiones no acreditadas |
+| Fiscal | F9 | La liga del vale no cotejaba el IVA; la subcuenta de combustible no se detectaba; la e.firma dentro de un ZIP anidado pasaba | IVA del vale = IVA del CFDI; `caja._desciende`; detector con profundidad |
+| Contable | C1 | Un vale con sólo RFC capturado antes que su CFDI nunca se ligaba y el CFDI se provisionaba otra vez (gasto doble y CxP sin pagar) | El vale no deducible también se liga cuando llega su CFDI |
+| Contable | C2 | El CFDI del banco que no cuadra con sus comisiones caía a provisión normal (gasto e IVA dobles) | Nace detenido (C12, `ligas_cfdi.pendiente_banco`); sólo el contador lo provisiona aparte con motivo (`provisionar_aparte`, tabla `cfdi_banco_aparte`, SQL `0035`); anotar después el RFC del banco detiene lo ya preparado |
+| Contable | C3 | Un vale con otro IVA amparaba el CFDI; un UUID amparaba dos vales | Coteja el IVA; un UUID, un vale (CAJ-DATOS) |
+| Contable | C6 | `_provision_publicada` ignoraba un CFDI ya en libros por la combinada o la apertura | También mira su documento de cartera |
+| Seguridad | S1 | Un NUL en el asunto o en el nombre del adjunto tumbaba la lectura del correo de todas las empresas | Limpieza de controles; un mensaje que falla queda con `$DespachoError` y `CORREO_ERROR` y no detiene a los demás |
+| Seguridad | S2 | El buzón guardaba como original de A un XML o un ZIP de CFDI de B (DEC-19) | Se rechaza antes de guardar (BUZ-AJENO, sin original). El ZIP mixto sigue: se guarda y sólo sus CFDI propios entran |
+| Seguridad | S3 | Los tipos autorizados del remitente no se aplicaban | El buzón los exige (BUZ-REMITENTE) |
+| Seguridad | S4 | La suplantación sólo se detectaba con un «fail» explícito | Con `DESPACHO_BUZON_EXIGE_DMARC` se exige `dmarc=pass` (apagado por omisión mientras D-15 esté pendiente) |
+| Seguridad | S5 | Excel y ZIP sin tope de descompresión; la carpeta leía todo el archivo antes de medirlo | `originales.zip_razonable` en buzón y mapeos; la carpeta mide con `fstat` y lee hasta el tope |
+| Seguridad | S6 | La carpeta seguía enlaces simbólicos | `O_NOFOLLOW` y sólo archivos regulares |
+| Seguridad | S7 | ZIP anidado, miembro renombrado o bytes antes del ZIP pasaban el detector de e.firma; el rechazo se perdía con el rollback | Detector ampliado; el rechazo se registra después del rollback |
+| Seguridad | S8 | El auxiliar podía editar, descartar o enviar un borrador «seguimiento» | Sólo el contador lo edita o descarta y nunca se envía (BOR-PERMISO, BOR-ESTADO) |
+| Robustez | R1 | Un error inesperado dejaba el insumo «recibido» y atoraba para siempre la pasada de cada 10 minutos | Queda «en espera» con BUZ-ERROR y su motivo; la pasada sigue con los demás |
+| Robustez | R2 | Los borradores enviados o descartados renacían con la misma clave (varios recordatorios al tercero) | Lo enviado o aprobado no renace; lo descartado tampoco, salvo el seguimiento interno que el contador vuelve a pedir |
+| Robustez | R3 | Ligar CFDI comprobaba fuera del candado | Se comprueba otra vez dentro del candado del CFDI y de cada vale o movimiento |
+| Robustez | R4 | Un lote interrumpido quedaba rechazado para siempre | Vuelve a «clasificado» y se retoma; al tercer intento lo revisa una persona |
+| Robustez | R5 | El ZIP de papeles no se escribía de forma atómica | Temporal, `fsync` y `os.replace`; un corte no deja un ZIP truncado |
+| Robustez | R7 | Los correos «cancelados» ocupaban la ventana de lectura | Ventana ampliada; lo cancelado no consume el turno de los demás |
+| Robustez | R8 | «Sin datos» en el papel marcaba los seguimientos de REP como «recibido» | Sin las cuentas de función nada pasa a «recibido» |
+| Robustez | R9 | Las negaciones de permiso dentro de un servicio se perdían con el rollback | `despacho.bitacora.negacion()` las registra después del rollback en los servicios de F13–F15 |
+| Robustez | R10 | «Vencidos» de Mi día con el día UTC; una empresa sin migrar tumbaba la página | Día local; la empresa sin migrar sale con su aviso «sin datos» |
+| Robustez | R12 | Aprobar dos veces el mismo mapeo creaba otra versión; la misma regla nacía dos veces | Idempotentes (RB-DUPLICADA) |
+| Robustez | R15 y menores | Errores 500 por un archivo que falta o un id no numérico; `pypdf>=5` permitía versiones con fallas conocidas | Mensaje o 404; `pypdf>=6.1.3` |
+
+**Documentado, no corregido, con lo que lo destraba**
+| Id | Hallazgo | Por qué no se cambió | Lo destraba |
+|---|---|---|---|
+| F1 | Con D-08 sin firmar, el IVA de comisiones sin CFDI se presenta como se publicó (acreditable) | Bloquearlo cambiaría cifras ya aceptadas de F09/F10. El papel lo dice (COM-IVA, «sin comprobante») | Firma de D-08 (fiscalista) |
+| F2 | «CFDI» o «Factura A-12» sin UUID todavía cuentan como comprobante | Exigir UUID (lista blanca) cambia la captura de caja chica | Contador y fiscalista |
+| F5 | Los cuadres de la hoja repiten la fórmula del papel | Son de consistencia, no de origen; el juez es el papel revisado y su huella | — |
+| F6 | El acuse manual no se coteja; quien corrige una lectura de AG-11 puede teclear la cifra de la hoja | Es la vía humana para lo que las reglas no leen; queda con usuario, hora y original | Revisión del contador |
+| F7a | La DIOT lleva un renglón por tercero (un tipo de operación) | Confirmar en el instructivo 2025 si un RFC va en varios renglones | Fiscalista |
+| F8 | D-08 «en espera» se calcula igual que «no acreditable» y la liga exige el mismo mes calendario (bancos que timbran por corte) | Depende de cómo se firme D-08 | D-08 |
+| C4 | El IVA de los vales va a la fecha del consumo, no a la del pago (art. 5 fr. III LIVA); viene de antes de F15 | Cambia el papel de IVA aceptado | Fiscalista |
+| C5 | La combinada no se puede revertir con contrapartida: un CFDI cancelado después no tiene salida | Requiere diseñar la rectificación de una póliza con banco y alta fundidas | Contador (A16 · DEC-31) |
+| C7 | La detección de traspasos puede confundir un pago y un cobro del mismo importe en días seguidos | Cada póliza la valida una persona y se corrige con otra versión del layout | — |
+| C8 | El costo propuesto no comprueba que el inventario no quede negativo | El cotejo lo muestra; lo valida el contador (C12) | Contador |
+| S2 | El ZIP mixto (propios y ajenos) se guarda completo | `test_f13` 205, la demo F13 y la simulación dependen de recibir el lote del SAT tal cual | Socio (DEC-19) |
+| R6 | Si `_continuar` falla tras aceptar una lectura de AG-11, el insumo queda en espera sin reintento | Poco frecuente; se ve en el buzón | — |
+| R11 | El muestreo V-18 corre el lunes 07:00 y deja fuera lo validado de viernes a domingo después de esa hora | Depende del diseño del muestreo | D-05/D-06 |
+| R13 | Un trabajador que muere deja su trabajo «corriendo» y bloquea el gemelo | Sólo con `DESPACHO_COLA=procrastinate`; por omisión todo corre en el acto | Operación (vigilar la cola) |
+| R14 | `reglas_banco.aplicar` usa `transaction.atomic` y registra fuera; `al_importar` se traga errores | Repetir no duplica; queda en la bitácora | — |
+| — | El CSV que deriva AG-11 no escapa fórmulas (`celda_csv`) | Ese CSV lo importa `bancos` tal cual; escaparlo cambia lo importado | — |
+
+**Pruebas cambiadas por la auditoría y por qué:** `test_f13` 218 (S2: el XML ajeno ya no se guarda, como ya hacía
+`ingesta._aislar`); en `test_f15`, que es nueva en esta entrega: la hoja (F5: el valor de los actos sale «sin cifra» cuando un
+renglón no trae base), «Mi día» (fijar la hora de recepción en la fecha operativa: antes dependía del reloj de la máquina) y la
+plantilla (deshacer con una excepción fuera del contexto: `set_rollback` dentro del contexto cerraba la conexión de la prueba).
+Ninguna cifra de aceptación cambió.
+
+**Evidencia:** `make test` 912 en verde · las 21 demostraciones en verde (F00–F12 sin cambio de cifras; F13 31/31, F14 27/27, F15 20/20, F16 12/12) · simulación: 39/39 (D+1, IA simulada), 38/38 (D+1, IA
+apagada), 38/38 (semanal); la foto contable de enero salió idéntica byte a byte a la de antes de las correcciones.

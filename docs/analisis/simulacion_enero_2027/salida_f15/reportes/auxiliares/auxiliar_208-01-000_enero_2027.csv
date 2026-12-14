@@ -1,0 +1,54 @@
+﻿# RFC: RCN1905153K7
+"# Razón social: Refacciones del Centro Norte, S.A. de C.V."
+# Periodo: 2027-01
+# Cuenta: 208-01-000 IVA trasladado cobrado
+# Rango: 2027-01-01 a 2027-01-31
+# Moneda: importes en MXN
+# Filtros: cuenta=208-01-000
+# Generado: 2026-12-13 21:47 por aux_rcn
+fecha,poliza,concepto,cuenta,sucursal,documento,moneda,importe_original,debe,haber,saldo
+,,Saldo inicial,,,,,,,,0.00
+2027-01-02,I-04,Cobro MB-0004 de V-011 CLIENTE 05 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,4378.95,-4378.95
+2027-01-04,I-07,Cobro MB-0008 de V-047 CLIENTE 08 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,2716.32,-7095.27
+2027-01-05,I-01,Cobro MB-0012 de V-072 CLIENTE 07 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,12860.10,-19955.37
+2027-01-05,I-03,Cobro MB-0013 de V-097 CLIENTE 33 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,9114.46,-29069.83
+2027-01-05,I-08,Cobro MB-0014 de V-098 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,1532.97,-30602.80
+2027-01-06,I-05,Cobro MB-0019 de V-035 CLIENTE 05 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,3739.31,-34342.11
+2027-01-08,I-10,Cobro MB-0026 de V-051 CLIENTE 36 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,6922.09,-41264.20
+2027-01-08,I-11,Cobro MB-0024 de V-012 CLIENTE 07 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,4972.88,-46237.08
+2027-01-08,I-12,Cobro MB-0027 de V-056 CLIENTE 35 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,4475.84,-50712.92
+2027-01-08,I-15,Cobro MB-0028 de V-060 CLIENTE 08 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,2700.97,-53413.89
+2027-01-09,I-13,Cobro MB-0032 de V-083 CLIENTE 04 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,3552.50,-56966.39
+2027-01-09,I-14,Cobro MB-0031 de V-013 CLIENTE 06 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,3199.46,-60165.85
+2027-01-14,I-16,Cobro MB-0041 de V-028 CLIENTE 30 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,2990.58,-63156.43
+2027-01-16,I-22,Cobro MB-0046 de V-092 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,7908.45,-71064.88
+2027-01-17,I-25,Cobro MB-0047 de V-074 CLIENTE 06 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,3580.61,-74645.49
+2027-01-18,I-26,Cobro MB-0050 de V-039 CLIENTE 13 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,2513.45,-77158.94
+2027-01-19,I-17,Cobro MB-0055 aplicado a V-055,208-01-000,,,MXN,,0.00,4532.23,-81691.17
+2027-01-19,I-20,Cobro MB-0057 de V-091 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,11818.83,-93510.00
+2027-01-19,I-21,Cobro MB-0056 de V-079 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,10419.13,-103929.13
+2027-01-19,I-23,Cobro MB-0054 de V-041 CLIENTE 18 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,6022.61,-109951.74
+2027-01-20,I-24,Cobro MB-0067 de V-018 CLIENTE 07 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,3619.66,-113571.40
+2027-01-21,I-27,Cobro MB-0072 de V-063 CLIENTE 19 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,1064.57,-114635.97
+2027-01-22,I-34,Cobro MB-0201 aplicado a V-061,208-01-000,,,MXN,,0.00,1600.00,-116235.97
+2027-01-22,I-40,Cobro MB-0075 de V-044 CLIENTE 09 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,14503.33,-130739.30
+2027-01-22,I-43,Cobro MB-0074 de V-036 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,5160.34,-135899.64
+2027-01-23,I-46,Cobro MB-0080 de V-002 CLIENTE 04 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,4074.21,-139973.85
+2027-01-25,I-35,Cobro MB-0300 aplicado a V-073,208-01-000,,,MXN,,0.00,1600.00,-141573.85
+2027-01-25,I-41,Cobro MB-0087 de V-001 CLIENTE 07 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,7317.70,-148891.55
+2027-01-26,I-37,Cobro MB-0230 aplicado a V-080,208-01-000,,,MXN,,0.00,1103.45,-149995.00
+2027-01-26,I-49,Cobro MB-0091 de V-026 CLIENTE 04 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,1684.20,-151679.20
+2027-01-27,I-30,Cobro MB-0093 aplicado a V-003,208-01-000,,,MXN,,0.00,3979.53,-155658.73
+2027-01-27,I-32,Cobro MB-0094 aplicado a V-016,208-01-000,,,MXN,,0.00,3147.97,-158806.70
+2027-01-27,I-36,Cobro MB-0095 aplicado a V-017,208-01-000,,,MXN,,0.00,1310.08,-160116.78
+2027-01-27,I-38,Cobro MB-0301 aplicado a V-090,208-01-000,,,MXN,,0.00,800.00,-160916.78
+2027-01-27,I-42,Cobro MB-0098 de V-058 CLIENTE 01 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,5772.99,-166689.77
+2027-01-27,I-44,Cobro MB-0097 de V-046 CLIENTE 36 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,4986.82,-171676.59
+2027-01-27,I-47,Cobro MB-0096 de V-042 CLIENTE 02 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,3312.57,-174989.16
+2027-01-27,I-48,Cobro MB-0100 de V-087 CLIENTE 08 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,3234.94,-178224.10
+2027-01-28,I-45,Cobro MB-0105 de V-082 CLIENTE 02 DEL NORTE · PUE del mismo día: provisión y cobro en una sola póliza (DEC-38),208-01-000,,,MXN,,0.00,4772.76,-182996.86
+2027-01-29,I-31,Cobro MB-0106 aplicado a V-031,208-01-000,,,MXN,,0.00,3750.70,-186747.56
+2027-01-30,I-29,Cobro MB-0111 aplicado a V-093,208-01-000,,,MXN,,0.00,8604.14,-195351.70
+2027-01-30,I-33,Cobro MB-0110 aplicado a V-027,208-01-000,,,MXN,,0.00,1929.69,-197281.39
+2027-01-31,I-28,Cobro MB-0114 aplicado a V-004,208-01-000,,,MXN,,0.00,8844.29,-206125.68
+,,Movimientos y saldo final,,,,,,0.00,206125.68,-206125.68

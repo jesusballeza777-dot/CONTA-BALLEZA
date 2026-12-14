@@ -493,8 +493,10 @@ def lista(periodo):
 
 # ══════════════════════════════════════════════════════════════════════════════ Documentar un seguimiento
 @transaccion_empresa
-def documentar(periodo, clave, nota, evidencia=""):
-    """El contador documenta un seguimiento, o da el sustento de una fuente ausente. Queda quién, cuándo y sobre qué resultado."""
+def documentar(periodo, clave, nota, evidencia="", borrador=None):
+    """El contador documenta un seguimiento, o da el sustento de una fuente ausente. Queda quién, cuándo y sobre qué resultado.
+    F15.11 · `borrador`: el borrador «seguimiento» del que partió la nota; queda aprobado con el texto final en la misma
+    transacción (si su verificador de cifras lo rechaza, no se documenta nada)."""
     _exigir("documentar_cierre", "Los seguimientos del cierre los documenta el contador.")
     nota, evidencia = _texto(nota), _texto(evidencia)
     L = lista(periodo)
@@ -511,6 +513,12 @@ def documentar(periodo, clave, nota, evidencia=""):
         raise ErrorCierre("CIE-DOC", "Una fuente ausente sólo deja de bloquear con sustento: indica la evidencia (oficio, correo del cliente, acuse).")
     if c.documentacion is not None and (c.documentacion.nota, c.documentacion.evidencia) == (nota, evidencia):
         return c.documentacion                              # misma nota sobre el mismo resultado: 0 efectos
+    if borrador:
+        from . import borradores
+        try:
+            borradores.aprobar_seguimiento(borrador, periodo, c, nota)
+        except borradores.ErrorBorrador as e:
+            raise ErrorCierre(e.codigo, e.mensaje)
     d = PendienteCierre.objects.create(periodo=periodo, clave=clave, categoria=c.categoria, control=c.control, resultado=c.resultado,
                                        huella=c.huella, nota=nota, evidencia=evidencia, documentado_por=actual().nombre_usuario,
                                        documentado_en=timezone.now())

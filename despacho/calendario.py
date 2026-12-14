@@ -88,5 +88,14 @@ def habil_anterior(fecha):
     return d
 
 
+def habil_siguiente(fecha):
+    """D+1 hábil: el primer día hábil posterior a `fecha`."""
+    d = fecha + timedelta(days=1)
+    tabla = feriados(fecha, fecha + timedelta(days=40))
+    while not es_habil(d, tabla):
+        d += timedelta(days=1)
+    return d
+
+
 def anio_cargado(anio):
     return DiaInhabil.objects.filter(fecha__year=anio).exists()

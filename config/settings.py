@@ -122,6 +122,8 @@ DESPACHO_BUZON_IMAP_USUARIO = os.environ.get("DESPACHO_BUZON_IMAP_USUARIO", "")
 DESPACHO_BUZON_IMAP_CLAVE = os.environ.get("DESPACHO_BUZON_IMAP_CLAVE", "")
 DESPACHO_BUZON_IMAP_CARPETA = os.environ.get("DESPACHO_BUZON_IMAP_CARPETA", "INBOX")
 DESPACHO_BUZON_DIRECCION = os.environ.get("DESPACHO_BUZON_DIRECCION", "insumos@despacho.invalid")
+# Exigir `dmarc=pass` del servidor de correo del despacho para aceptar un remitente (D-15: apagado mientras no se decida).
+DESPACHO_BUZON_EXIGE_DMARC = os.environ.get("DESPACHO_BUZON_EXIGE_DMARC", "") in ("1", "si", "true")
 
 # F13.7 · Correo saliente del despacho (sólo el botón «Enviar» de una persona, con la capacidad «correo_saliente»).
 EMAIL_BACKEND = os.environ.get("DESPACHO_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")

@@ -6,8 +6,11 @@ guardar (más de 50 MB) pasa a `rechazados/AAAA-MM-DD/` y su rechazo queda en la
 Sólo archivos regulares del primer nivel de cada subcarpeta; los enlaces simbólicos y los ocultos no se siguen ni se leen.
 Sólo con la capacidad `buzon_carpeta` encendida.
 """
+import hashlib
+import os
 import re
 import shutil
+import stat
 from pathlib import Path
 
 from despacho import capacidades, reloj
@@ -29,6 +32,22 @@ def _destino(carpeta, sub, fecha, nombre):
         n += 1
         final = d / f"{Path(nombre).stem}_{n}{Path(nombre).suffix}"
     return final
+
+
+def _leer_seguro(p, canal="carpeta"):
+    """Los bytes de un archivo regular sin seguir enlaces (O_NOFOLLOW) y midiendo antes de leer: un archivo de más de 50 MB no
+    se carga en memoria; su huella se calcula por partes y queda su rechazo BUZ-TAMANO (auditoría F13–F16)."""
+    fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    with os.fdopen(fd, "rb") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise buzon.ErrorBuzon("BUZ-CARPETA", f"{p.name} no es un archivo regular.")
+        if info.st_size > buzon.MAX_BYTES:
+            h = hashlib.sha256()
+            for bloque in iter(lambda: f.read(1 << 20), b""):
+                h.update(bloque)
+            buzon.rechazo_tamano(p.name, h.hexdigest(), info.st_size, canal)
+        return f.read(buzon.MAX_BYTES + 1)
 
 
 def archivos_de(carpeta):
@@ -67,7 +86,10 @@ def leer(raiz, fecha=None):
             for p in pendientes:
                 ctx.verificar()                           # el permiso, antes de cada escritura
                 try:
-                    i = buzon.recibir(p.name, p.read_bytes(), canal="carpeta")
+                    i = buzon.recibir(p.name, _leer_seguro(p), canal="carpeta")
+                except OSError:                           # se volvió enlace, desapareció o no se puede leer: se queda donde está
+                    hechos["rechazados"] += 1
+                    continue
                 except buzon.ErrorBuzon:
                     shutil.move(str(p), _destino(carpeta, "rechazados", fecha, p.name))
                     hechos["rechazados"] += 1

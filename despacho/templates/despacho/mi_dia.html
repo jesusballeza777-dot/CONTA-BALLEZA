@@ -1,0 +1,13 @@
+{% extends "despacho/base.html" %}{% block titulo %}Mi día{% endblock %}{% block contenido %}
+<div class="kick">F15 · MA-22 · Mi día</div><h1>Mi día</h1>
+<p>Lo que te toca atender hoy ({{ hoy|date:"d/m/Y" }}) en cada empresa donde tienes una función vigente. Cada empresa se calcula en su propio espacio; cada tarea se abre en la ruta de su empresa. «Vencido» es lo de antes del {{ limite|date:"d/m/Y" }} (día hábil anterior), salvo lo que indica su propia regla.</p>
+<p id="mi_dia_total"><b>{{ pendientes }}</b> pendiente{{ pendientes|pluralize }} · {% if vencidos %}<span class="st blq">{{ vencidos }} vencido{{ vencidos|pluralize }}</span>{% else %}<span class="st ok">nada vencido</span>{% endif %} · {{ filas|length }} empresa{{ filas|length|pluralize }}</p>
+{% for f in filas %}<section class="tarjeta" id="empresa_{{ f.empresa.rfc }}"><h2>{{ f.empresa.razon_social }} <span class="mono small">{{ f.empresa.rfc }}</span> <span class="small dim">· {{ f.rol }}</span></h2>
+<p id="total_{{ f.empresa.rfc }}">{{ f.pendientes }} pendiente{{ f.pendientes|pluralize }}{% if f.vencidos %} · <span class="st blq">{{ f.vencidos }} vencido{{ f.vencidos|pluralize }}</span>{% endif %}</p>
+{% if f.aviso %}<p class="small" id="aviso_{{ f.empresa.rfc }}"><span class="st rev">sin datos</span> {{ f.aviso }}</p>
+{% elif f.tareas %}<div class="tabla-scroll"><table><thead><tr><th scope="col">Tarea</th><th scope="col" class="num">Pendientes</th><th scope="col" class="num">Vencidos</th><th scope="col"></th></tr></thead>
+{% for t in f.tareas %}<tr id="tarea_{{ f.empresa.rfc }}_{{ t.clave }}"><td>{{ t.titulo }}<br><span class="small dim">{{ t.detalle }}</span></td><td class="num">{{ t.pendientes }}</td><td class="num">{% if t.vencidos %}<span class="st blq">{{ t.vencidos }}</span>{% else %}0{% endif %}</td>
+<td><a class="btn" id="ir_{{ f.empresa.rfc }}_{{ t.clave }}" href="{{ t.url }}">Abrir</a></td></tr>{% endfor %}</table></div>
+{% else %}<p class="small"><span class="st ok">✓ Sin pendientes</span></p>{% endif %}</section>
+{% empty %}<p>No tienes empresas asignadas.</p>{% endfor %}
+<p><a href="{% url 'portafolio' %}">Volver a tus empresas</a></p>{% endblock %}

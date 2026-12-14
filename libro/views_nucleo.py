@@ -199,11 +199,18 @@ def terceros(request, rfc, periodo):
     roles = {}
     for r in TerceroRol.objects.filter(tercero_id__in=ids):
         roles.setdefault(r.tercero_id, []).append(r)
+    from . import diot
     for t in lista:
         t.sus_roles = roles.get(t.id, [])
         t.generico = svc_terceros.es_generico(t.rfc)
+        # F15.9 · MA-13 · DIOT: lo capturado o, para un proveedor sin capturar, la sugerencia que se guarda con un clic.
+        t.es_proveedor = any(r.rol == "proveedor" for r in t.sus_roles)
+        t.diot = (dict(tipo_tercero=t.diot_tipo_tercero, tipo_operacion=t.diot_tipo_operacion) if t.diot_tipo_operacion
+                  else diot.sugerencia(t) if t.es_proveedor else None)
     return render(request, "libro/terceros.html", _base(request, q=q, rol=rol, terceros=lista, roles=svc_terceros.ROLES,
-                                                         puede_editar=puede(ctx.rol, "editar_terceros")))
+                                                         puede_editar=puede(ctx.rol, "editar_terceros"),
+                                                         puede_clasificar=puede(ctx.rol, "clasificar_tercero_diot"),
+                                                         nombres_tercero=diot.TIPOS_TERCERO, nombres_operacion=diot.TIPOS_OPERACION))
 
 
 @requiere("ver")

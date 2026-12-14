@@ -704,31 +704,10 @@ def _poner_orden(prop, orden):
         prop.nivel, prop.evidencia_k, prop.evidencia_n, prop.confianza, prop.exposicion = nivel, k, n, conf, expo
 
 
-@transaccion_empresa
-def preparar(doc):
-    """Prepara o actualiza la propuesta del documento. Idempotente: sin cambios no hace nada.
-
-    Devuelve la propuesta viva (o la validada), o None si el documento no genera propuesta en esta fase.
-    Si cambió el origen o la regla, la propuesta anterior queda obsoleta y nace la versión siguiente (F03.5).
-    """
-    ctx = actual()
-    tipo_evento = evento_de(doc)
-    if tipo_evento is None:
-        if doc.tipo == "I":
-            # F12 · M17: el comprobante resultó ser una partida de apertura; si tenía un borrador vivo, se detiene.
-            for v in Propuesta.objects.filter(evento_tipo="PROVISION", evento_origen=str(doc.uuid), estado__in=VIVAS):
-                detener(v, f"Partida de apertura: {doc.referencia} ya existe en la cartera. No se provisiona de nuevo (M17).")
-        return None
-    clave = clave_idempotente(ctx.rfc, tipo_evento, doc.uuid, 1)
-    # El mismo candado que usa contabilizar(): preparar y validar el mismo evento nunca se cruzan.
-    candado(f"idem|{clave}")
-    viva = Propuesta.objects.select_for_update().filter(evento_tipo=tipo_evento, evento_origen=str(doc.uuid)).exclude(estado="obsoleta").first()
-    if viva is not None and viva.estado == "validada":
-        return viva
-    if getattr(doc, "estado_sat", "vigente") == "cancelado":
-        if viva is not None:
-            detener(viva, f"CFDI cancelado en el SAT ({doc.referencia}).")
-        return None
+def contenido_de(doc, tipo_evento=None):
+    """Lo que la propuesta del documento diría hoy, sin escribir nada: (contenido, pendiente, regla, clasificación, fecha).
+    La usa `preparar()` y la propuesta combinada PUE (F15.1 · DEC-38), que parte de esta misma provisión."""
+    tipo_evento = tipo_evento or evento_de(doc)
     if tipo_evento != "PROVISION":
         contenido, pendiente, regla = {"NOTA_CREDITO": _nota_de_credito, "ANTICIPO": _anticipo_de_cliente,
                                        "APLICACION_ANTICIPO": _aplicacion_de_anticipo}[tipo_evento](doc)
@@ -752,6 +731,59 @@ def preparar(doc):
         contenido = dict(contenido, fecha=tardio.fecha.isoformat(),
                          afecta_periodo=dict(periodo=tardio.periodo, motivo=tardio.motivo, reapertura_id=tardio.reapertura_id))
         regla += " · registrado en periodo posterior"
+    return contenido, pendiente, regla, clas, fecha_propuesta
+
+
+@transaccion_empresa
+def preparar(doc):
+    """Prepara o actualiza la propuesta del documento. Idempotente: sin cambios no hace nada.
+
+    Devuelve la propuesta viva (o la validada), o None si el documento no genera propuesta en esta fase.
+    Si cambió el origen o la regla, la propuesta anterior queda obsoleta y nace la versión siguiente (F03.5).
+    """
+    ctx = actual()
+    tipo_evento = evento_de(doc)
+    if tipo_evento is None:
+        if doc.tipo == "I":
+            # F12 · M17: el comprobante resultó ser una partida de apertura; si tenía un borrador vivo, se detiene.
+            for v in Propuesta.objects.filter(evento_tipo="PROVISION", evento_origen=str(doc.uuid), estado__in=VIVAS):
+                detener(v, f"Partida de apertura: {doc.referencia} ya existe en la cartera. No se provisiona de nuevo (M17).")
+        return None
+    clave = clave_idempotente(ctx.rfc, tipo_evento, doc.uuid, 1)
+    # El mismo candado que usa contabilizar(): preparar y validar el mismo evento nunca se cruzan.
+    candado(f"idem|{clave}")
+    viva = Propuesta.objects.select_for_update().filter(evento_tipo=tipo_evento, evento_origen=str(doc.uuid)).exclude(estado="obsoleta").first()
+    if viva is not None and viva.estado == "validada":
+        return viva
+    # F15.1 · DEC-38: el CFDI PUE pagado el mismo día vive en la propuesta combinada de su movimiento (alta + liquidación).
+    from . import pue_combinada
+    combinada = pue_combinada.validada_de(doc) if tipo_evento == "PROVISION" else None
+    if combinada is not None:
+        return combinada
+    if getattr(doc, "estado_sat", "vigente") == "cancelado":
+        if viva is not None:
+            detener(viva, f"CFDI cancelado en el SAT ({doc.referencia}).")
+        pue_combinada.al_cancelarse(doc)
+        return None
+    if tipo_evento == "PROVISION" and doc.rol == "recibido":
+        # F15.3 · MA-07 · el CFDI que ampara comisiones del banco o un vale de caja ya está en libros por esa vía.
+        from . import ligas_cfdi
+        if ligas_cfdi.al_llegar(doc):
+            if viva is not None:
+                detener(viva, f"{doc.referencia} ampara gastos ya registrados (comisiones del banco o vale de caja): no se provisiona (F15.3).")
+            return None
+        aviso_banco = ligas_cfdi.pendiente_banco(doc)          # C2 · sin ligar, el CFDI del banco no se valida a ciegas
+    else:
+        aviso_banco = ""
+    enlace = pue_combinada.layout_de(doc) if tipo_evento == "PROVISION" else None
+    if enlace is not None:
+        if viva is not None:
+            detener(viva, f"{doc.referencia} se paga el mismo día ({enlace[0].clave}): va en la propuesta combinada (DEC-38).")
+        from . import bancos
+        return bancos.preparar_movimiento(*enlace)
+    contenido, pendiente, regla, clas, fecha_propuesta = contenido_de(doc, tipo_evento)
+    if aviso_banco:
+        pendiente = f"{pendiente} · {aviso_banco}" if pendiente else aviso_banco
     orden = _orden_de_venta(regla, doc.total) if clas is None else clasificacion.orden_de(doc.total, clas)
     huella = huella_propuesta(contenido)
     if viva is not None and viva.hash == huella and viva.pendiente == pendiente and viva.regla_version == regla:

@@ -116,6 +116,9 @@ def caso_ag09(prop):
     """Una propuesta sin CFDI (banco o caja) que carga gastos o costos: lo dice antes de validar, como AG-09 después."""
     if prop.documento_id is not None:
         return []
+    from . import ligas_cfdi
+    if ligas_cfdi.cubre_propuesta(prop):                       # F15.3 · ya trae su CFDI ligado (banco o vale)
+        return []
     lineas = prop.contenido.get("lineas") or []
     cuentas = {c.codigo: c for c in Cuenta.objects.filter(codigo__in=[l.get("cuenta") for l in lineas if l.get("cuenta")])}
     gasto, nombres = CERO, set()

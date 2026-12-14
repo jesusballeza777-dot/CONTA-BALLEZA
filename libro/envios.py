@@ -18,7 +18,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from despacho import reloj
-from despacho.bitacora import registrar, transaccion_empresa
+from despacho.bitacora import registrar, transaccion_empresa, negacion
 from despacho.contexto import actual
 from despacho.permisos import puede
 
@@ -49,8 +49,7 @@ def _texto(v, n=400):
 
 def _exigir(permiso, mensaje):
     if not puede(actual().rol, permiso):
-        registrar("PERMISO_DENEGADO", {"permiso": permiso})
-        raise ErrorEnvio("ENV-PERMISO", mensaje)
+        raise negacion(ErrorEnvio("ENV-PERMISO", mensaje), {"permiso": permiso})
 
 
 def _periodo(periodo):
@@ -267,8 +266,8 @@ def _generar(clase, periodo, solicitud, motivo):
 def descargar(envio_id):
     """El archivo tal como se generó, si su huella sigue siendo la suya. La descarga queda en la bitácora."""
     if not puede(actual().rol, "descargar_envio"):
-        registrar("PERMISO_DENEGADO", {"permiso": "descargar_envio", "envio": envio_id})
-        raise ErrorEnvio("ENV-PERMISO", "Los archivos para el SAT los descarga el contador, el fiscalista o el socio.")
+        raise negacion(ErrorEnvio("ENV-PERMISO", "Los archivos para el SAT los descarga el contador, el fiscalista o el socio."),
+                       {"permiso": "descargar_envio", "envio": envio_id})
     e = EnvioSat.objects.filter(pk=envio_id).first()
     if e is None:
         raise ErrorEnvio("ENV-ARCHIVO", "Ese archivo no existe en esta empresa.")

@@ -62,7 +62,11 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           # F13 · buzón, lecturas, mapeos de archivos y borradores (faltaban: el respaldo del RFC no los llevaba)
           "insumo", "remitente_autorizado", "lectura_documento", "mapeo_archivo", "borrador_mensaje",
           # F14 · seguimiento de REP
-          "seguimiento_rep", "senal_propuesta", "muestra", "muestra_poliza"]
+          "seguimiento_rep", "senal_propuesta", "muestra", "muestra_poliza",
+          # F15 · reglas de identificación bancaria
+          "regla_banco", "comprobante_ligado", "expediente_papeles",
+          # Auditoría F13–F16 · C2: CFDI del banco que el contador decidió provisionar aparte
+          "cfdi_banco_aparte"]
 
 
 class RespaldoInvalido(Exception):

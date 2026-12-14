@@ -10,6 +10,7 @@ Ninguna valida, aprueba, firma, cierra, envía ni aplica un cobro: preparan, cua
 - `cartera_semanal` (F14.4, lunes 08:00): la comparación de la última relación del cliente y su borrador de diferencias.
 - `seguimiento_rep` (F14.5, días hábiles 1 a 5, 09:00): los seguimientos de REP por tercero y su borrador de recordatorio.
 - `muestreo_semanal` (F14.6, lunes 07:00): la muestra del contador de lo validado la semana anterior.
+- `expediente_papeles` (F15.7, a solicitud): el ZIP de papeles de trabajo del periodo con su manifiesto de huellas.
 """
 from collections import Counter
 
@@ -199,3 +200,13 @@ def programar_muestreo(fecha):
         t = encolar("muestreo_semanal", empresa.rfc, contador, clave_idem=f"{anterior:%G-W%V}", fecha=anterior.isoformat())
         out[empresa.rfc] = t.estado if t else "encolada"
     return out
+
+
+# ═══════════════════════════════════════════════════════════════════════ F15.7 · Expediente de papeles de trabajo
+@tarea_empresa("expediente_papeles", cola="general", reintentos=0)
+def tarea_expediente_papeles(ctx, periodo=None, expediente=None):
+    """El ZIP de papeles de trabajo que pidió una persona (con su usuario): queda «listo» con su huella o «error» con su motivo."""
+    from . import papeles
+    ctx.verificar()
+    e = papeles.generar(int(expediente))
+    return {"expediente": e.id, "estado": e.estado, "huella": (e.huella or "")[:12], "error": e.error[:120]} if e else {}

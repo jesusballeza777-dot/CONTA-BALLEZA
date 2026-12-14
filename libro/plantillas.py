@@ -158,6 +158,24 @@ FUNCIONES = [
     ("deposito.por_identificar", "205-99-000"),
 ]
 
+# ── F15.9 · MA-13 · Criterios del despacho para SUGERIR el tipo de operación de la DIOT de un proveedor, por la naturaleza de
+#    la cuenta a la que va la mayor parte de lo que se le compra (cuentas de esta plantilla). Sólo sugieren: el tipo lo guarda
+#    el contador o el fiscalista, una vez por tercero. Una cuenta que no está aquí se sugiere por ClaveProdServ y uso del CFDI.
+FUENTE_CRITERIOS_DIOT = "Criterios del despacho v1 para la DIOT (plantilla sintética; los confirma el fiscalista por tercero)"
+CRITERIOS_DIOT = {
+    "115-01-000": "02",    # inventario: enajenación de bienes
+    "601-04-000": "02",    # refacciones
+    "601-05-000": "02",    # materiales
+    "601-06-000": "02",    # combustibles
+    "601-07-000": "02",    # papelería
+    "601-10-000": "03",    # honorarios: servicios profesionales
+    "601-02-000": "06",    # renta: uso o goce temporal de bienes
+}
+# Prefijos de ClaveProdServ para cuentas fuera de la plantilla (8013: arrendamiento de inmuebles). Los segmentos 10 a 69 del
+# catálogo c_ClaveProdServ son bienes; del 70 en adelante, servicios.
+CLAVES_DIOT = (("8013", "06"),)
+SEGMENTO_SERVICIOS = 70
+
 # ── Criterios del despacho (F03 · M20): a qué cuenta suele ir un concepto según su ClaveProdServ o el uso del CFDI.
 #    Son la PROPUESTA del despacho: el contador los carga, los aprueba para cada empresa y los cambia en la tabla
 #    `regla_clasificacion`, nunca aquí. Las claves son ejemplos sintéticos: se cotejan contra el catálogo

@@ -236,14 +236,24 @@ class Command(BaseCommand):
 
         n = "Layout_identificacion_BBVA_0101-0701_v1.xlsx"
         contenido_layout = (SIM / "bancos" / n).read_bytes()
+        with self.en("contador", "contador"):
+            polizas_antes = Poliza.objects.count()
         self.subir(aux, n, contenido_layout)
         lay = self.insumo(n)
         por_estado = (lay.resultado or {}).get("por_estado", {}) if lay else {}
         self.ok(lay and (lay.tipo, lay.estado) == ("layout", "procesado"), "Layout de identificación de la tesorería: procesado",
                 ", ".join(f"{k} {v}" for k, v in sorted(por_estado.items())))
-        codigos = {str(d.get("mensaje", "")).split(" ")[0] for d in (lay.resultado or {}).get("detalle", [])} if lay else set()
-        self.ok(codigos <= {"LAY-DOCUMENTO", ""}, "Lo que falta se ve: cada renglón espera su factura validada por una persona (LAY-DOCUMENTO)",
-                "la validación es ficha por ficha; ninguna tarea la hace")
+        detalle = (lay.resultado or {}).get("detalle", []) if lay else []
+        # F15.1 · DEC-38: el renglón de un CFDI PUE del mismo día ya no espera su provisión: nace la propuesta combinada, que valida
+        # el contador. Los demás siguen esperando su factura validada (LAY-DOCUMENTO). En ningún caso el layout publica una póliza.
+        combinadas = sum(1 for d in detalle if "propuesta combinada" in str(d.get("mensaje", "")))
+        codigos = {str(d.get("mensaje", "")).split(" ")[0] for d in detalle if "propuesta combinada" not in str(d.get("mensaje", ""))}
+        with self.en("contador", "contador"):
+            polizas_despues = Poliza.objects.count()
+        self.ok(lay and codigos <= {"LAY-DOCUMENTO", ""} and polizas_despues == polizas_antes,
+                "Lo que falta se ve: cada renglón espera la decisión de una persona (su factura validada, LAY-DOCUMENTO, o la propuesta "
+                "combinada PUE que valida el contador); el layout no publica ninguna póliza",
+                f"{combinadas} combinadas · {len(detalle) - combinadas} esperan su factura · {polizas_despues - polizas_antes} pólizas nuevas")
 
         n = "Cuentas_por_cobrar_cliente_para_comparar.csv"
         self.subir(aux, n, (SIM / n).read_bytes())

@@ -36,6 +36,21 @@ python3 docs/analisis/simulacion_enero_2027/analizar.py
 
 Tarda unos 100 segundos.
 
+Variables de la corrida (desde F14):
+- `SIM_IA=simulado` (por omisión) pone la IA en observación desde el día 1; `SIM_IA=ninguno` la apaga y todo debe salir igual.
+- `SIM_ORDEN=d1` (por omisión) sigue la rutina D+1 con la propuesta combinada PUE (DEC-38).
+- `SIM_ORDEN=semanal` valida cada CFDI antes de que llegue su banco. Los saldos, la cartera y el papel de IVA deben coincidir con
+  los de la rutina D+1.
+
+## Corridas posteriores
+
+| Carpeta | Qué es |
+|---|---|
+| `salida_f14/` | El mismo mes con F13 y F14: lector bancario, layout con candidatos, cartera desde Excel, REP pendientes, ficha ágil, señales y muestreo. Trae su matriz y su resumen |
+| `salida_f15/` | El mismo mes con F15, F16 y las correcciones de la auditoría F13–F16. Es la rutina D+1 con IA simulada: 39 de 39 comprobaciones. Incluye `foto_f15.json`, los saldos por cuenta, la cartera, las aplicaciones y el papel de IVA, para comparar corridas byte a byte. Los registros `log_simulacion_ia_apagada.txt` y `log_simulacion_semanal.txt` son las otras dos variantes, con la misma foto contable |
+
+`salida/` es la línea base y no se toca.
+
 La matriz se puede recalcular con LibreOffice. Para cambiar los RFC por persona, los pesos, los cortes o la sensibilidad, edita las celdas azules de la hoja «Supuestos»: la prioridad y el ahorro se recalculan solos.
 
 ## Lo que no es

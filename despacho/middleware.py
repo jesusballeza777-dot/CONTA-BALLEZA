@@ -64,3 +64,24 @@ class EmpresaMiddleware:
                 from libro import recorrido
                 recorrido.paso(request, respuesta)         # F05.3 · sólo cuenta si la persona pidió medir su recorrido
         return respuesta
+
+    def process_exception(self, request, exception):
+        """DEC-03 · Un archivo de e.firma o CSD que llega por cualquier pantalla de carga no se guarda (`OriginalProhibido`): la
+        persona ve el rechazo con su código y vuelve a la pantalla de donde vino, en lugar de un error 500."""
+        from libro.originales import OriginalProhibido
+        if not isinstance(exception, OriginalProhibido) or getattr(request, "contexto", None) is None:
+            return None
+        from django.contrib import messages
+        from django.shortcuts import redirect
+        from django.utils.http import url_has_allowed_host_and_scheme
+        tras = getattr(exception, "tras_rollback", None)
+        if tras:                                   # la vista lo llamó dentro de una transacción sin `transaccion_empresa`
+            exception.tras_rollback = None
+            from despacho.bitacora import registrar
+            registrar(*tras)
+        messages.error(request, str(exception))
+        vuelta = request.META.get("HTTP_REFERER", "")
+        if not url_has_allowed_host_and_scheme(vuelta, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+            ctx = request.contexto
+            vuelta = f"/e/{ctx.rfc}/{ctx.periodo}/" if ctx.periodo else f"/e/{ctx.rfc}/"
+        return redirect(vuelta)
