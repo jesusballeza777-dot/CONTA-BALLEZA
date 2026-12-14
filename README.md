@@ -1,4 +1,7 @@
-# Sistema contable del despacho
+# CONT CAPITAL · sistema contable del despacho
+
+**CONT CAPITAL** es el nombre del sistema desde el 14/12/2026. Antes se llamaba CONTA-BALLEZA, y el repositorio conserva ese
+nombre. Lema: *Contabilidad en orden. Decisiones con certeza.*
 
 Construcción por fases del sistema descrito en `docs/biblia/` (Plan Maestro V6).
 Las reglas para Claude Code están en `CLAUDE.md`; la hoja de ruta y un prompt por fase, en `docs/fases/`.

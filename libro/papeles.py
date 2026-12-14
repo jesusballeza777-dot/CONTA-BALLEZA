@@ -34,7 +34,7 @@ from .models import (CorteBancario, DocumentoFiscal, ExpedientePapeles, FuenteAr
 
 LEEME = """Expediente de papeles de trabajo · {razon} · RFC {rfc} · {periodo_nombre} (v{version})
 
-Lo generó el sistema contable del despacho a solicitud de {quien} el {cuando}. Es una copia de lo que el libro decía en ese
+Lo generó CONT CAPITAL, el sistema contable del despacho, a solicitud de {quien} el {cuando}. Es una copia de lo que el libro decía en ese
 momento: no sustituye al libro ni a los originales guardados con su huella.
 
   contabilidad/balanza_{periodo}.csv   balanza de comprobación a nivel 3 (saldo inicial, cargos, abonos, saldo final)

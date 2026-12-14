@@ -1,15 +1,21 @@
-/* CONTA-BALLEZA · superficies, énfasis y compatibilidad */
+/* CONT CAPITAL · superficies, énfasis y compatibilidad.
+   Identidad: azul medianoche (marco), verde capital (acción y estado «bien») y oro (firma de la marca; nunca un estado). */
+@font-face {font-family:"Manrope"; font-style:normal; font-weight:500 800; font-display:swap; src:url("fuentes/manrope-latin.woff2") format("woff2")}
 :root {
-  --nav-bg:#142D3A; --nav-text:#fff;
-  --brand:#116B61; --brand-hover:#0B554D; --brand-soft:#E7F5F0;
-  --bg:#F3F6F8; --surface:#fff; --ink:#1D3442; --dim:#536776;
-  --rule:#DFE6E9; --control-border:#567785; --focus:#1D5C9B;
+  --nav-bg:#0B1F33; --nav-2:#10293F; --nav-text:#fff;
+  --brand:#0E6E5C; --brand-hover:#0A5547; --brand-soft:#E6F4EF;
+  --gold:#C9A24D; --gold-deep:#7E5E19; --gold-soft:#F7F0DE;
+  --bg:#F3F5F9; --surface:#fff; --ink:#102A3C; --dim:#52677A;
+  --rule:#DCE3EA; --control-border:#567785; --focus:#1D5C9B;
   --ok:#16645B; --ok-bg:#E7F5F0; --warn:#8A5800; --warn-bg:#FFF4DA;
   --error:#A12B2B; --error-bg:#FDECEB;
   --deep:var(--nav-bg); --head:var(--brand-hover); --teal:var(--brand);
-  --mint:var(--brand-soft); --box:#edf4f7; --zebra:#f8fafb; --cream:var(--surface);
+  --mint:var(--brand-soft); --box:#edf2f7; --zebra:#f8fafc; --cream:var(--surface);
   --amber:var(--warn); --amberbg:var(--warn-bg); --red:var(--error); --redbg:var(--error-bg);
   --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --display:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --firma:linear-gradient(90deg,#0E6E5C 0%,#1E8F76 48%,#C9A24D 100%);
+  --sombra:0 1px 2px #0b1f330d,0 6px 18px -8px #0b1f3324;
   --rail:236px; --gap:24px;
 }
 * {box-sizing:border-box}
@@ -444,3 +450,116 @@ tr.efecto td {background:var(--box)}
 .decision {font-size:13px; color:var(--dim); margin-top:16px}
 .decision b {font:700 15px var(--mono); color:var(--ink)}
 .decision a {display:inline-block; padding-block:5px}
+
+/* ══ CONT CAPITAL · identidad ═══════════════════════════════════════════════════════════════════════════
+   La «línea capital» (verde → oro) firma el marco, las tarjetas y los reportes. Todo lo de abajo es presentación:
+   no cambia textos, ids, clases ni comportamiento. */
+::selection {background:#c9a24d4d}
+h1,h2,h3,.kick,.tiles b,.entidad b,.resumen-cola b {font-family:var(--display)}
+h1 {font-weight:800; letter-spacing:-.025em}
+h2 {font-weight:750; letter-spacing:-.012em}
+h3 {font-weight:700}
+.kick {display:flex; align-items:center; gap:8px; font-weight:750; letter-spacing:.09em}
+.kick::before {content:""; flex:none; width:18px; height:2px; border-radius:2px; background:var(--gold)}
+
+/* La línea capital, arriba de toda pantalla con sesión. */
+body:not(.acceso)::before {content:""; position:fixed; inset:0 0 auto 0; height:3px; background:var(--firma); z-index:30; pointer-events:none}
+
+/* Marca: logotipo y nombre */
+.marca {font-family:var(--display); gap:11px}
+.marca svg {filter:drop-shadow(0 2px 6px #0000003d)}
+.marca .nombre {font-weight:800; letter-spacing:.11em; font-size:15px}
+.marca .nombre span {font-weight:600; color:var(--gold)}
+@media screen and (max-width:1279px) {
+  .interno .marca .nombre span {color:var(--gold-deep)}
+  .interno .marca svg {filter:none}
+}
+
+/* Barra superior */
+.bar {box-shadow:0 1px 0 var(--rule),0 8px 24px -22px #0b1f33}
+.entidad b {font-weight:750; letter-spacing:-.01em}
+.nbuscar input {border-color:#b5c4ce; border-radius:9px}
+.nbuscar input:focus {border-color:var(--brand); box-shadow:0 0 0 3px #0e6e5c1f}
+:is(.despacho,.portal) .bar {background:linear-gradient(100deg,var(--nav-bg) 0%,var(--nav-2) 100%)}
+
+/* Menú lateral */
+.menu {background:linear-gradient(180deg,var(--nav-bg) 0%,#0C2539 100%)}
+.grupo {display:flex; align-items:center; gap:8px; color:#8ea8bb; font-size:11px; letter-spacing:.11em}
+.grupo::after {content:""; flex:1; height:1px; background:#ffffff17}
+.destino a {border-radius:8px}
+.destino a:hover {background:#16344d}
+.destino a.on {background:linear-gradient(90deg,#14423f 0%,#123447 100%); box-shadow:inset 3px 0 var(--gold)}
+.destino:has(.on) .icono {color:var(--gold)}
+.destino:hover .icono {color:#e0ecf2}
+
+/* Botones */
+button,.btn {border-radius:8px}
+button.p,.btn.p {background:linear-gradient(180deg,#118069 0%,#0E6E5C 100%); border-color:#0b5f4f; box-shadow:0 1px 2px #0b1f3326,inset 0 1px #ffffff26}
+button.p:hover,.btn.p:hover {background:linear-gradient(180deg,#0E7561 0%,#0A5547 100%)}
+button:not(.p):not(.lnk):not(:disabled):hover,.btn:not(.p):not(.off):hover {box-shadow:0 1px 2px #0b1f331a}
+button:active:not(:disabled),.btn:active {transform:translateY(1px)}
+
+/* Superficies: tarjetas con aire y una sombra discreta */
+.tabla-scroll,form[method=get].inline,.cab,.formgrid,#f_disenar,.superficie,details.panel,.propuesta,.pie,.paquete_publicado,#f_liberar,#informe,#notas {box-shadow:var(--sombra)}
+.tabla-scroll {border-color:#d8e0e7; border-radius:12px}
+details.panel {border-radius:12px}
+
+/* Indicadores: la cifra manda, la línea capital la enmarca */
+.tiles {gap:14px}
+.tiles>div {position:relative; overflow:hidden; border-color:#dde5ec; border-radius:14px; box-shadow:var(--sombra); padding:18px 18px 16px; transition:transform 160ms,box-shadow 160ms}
+.tiles>div::before {content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--firma)}
+.tiles>div:hover {transform:translateY(-2px); box-shadow:0 2px 4px #0b1f3312,0 12px 26px -12px #0b1f3340}
+.tiles b {font-weight:800; font-size:24px; letter-spacing:-.02em}
+@media screen and (max-width:767px) {
+  .tiles>div {padding:14px 12px 12px}
+  .tiles b {font-size:19px}
+}
+.paquete_publicado .tiles>div::before {background:var(--gold)}
+
+/* Tablas: encabezado firme, cifras limpias, totales con su línea */
+th {background:#eef2f6; color:#28455a; font-weight:700; letter-spacing:.005em; border-bottom-color:#d3dce4}
+tr:hover>td,tr:focus-within>td {background:#f0f6f9}
+tr.tot td {border-top:2px solid var(--brand); background:var(--brand-soft); color:var(--nav-bg)}
+
+/* Estados: misma lectura (texto e ícono), un contorno que los separa del fondo */
+.st {font-weight:700; box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 24%,transparent)}
+.box,.msgs li,.aviso {border-radius:12px}
+
+/* Ficha de la bandeja y avance */
+.propuesta {border-top:3px solid transparent; background:linear-gradient(white,white) padding-box,var(--firma) border-box; border-left-color:var(--rule); border-right-color:var(--rule); border-bottom-color:var(--rule)}
+.resumen-cola b {font-weight:800}
+
+/* Ingreso: la primera impresión */
+body.acceso {min-height:100vh; background:
+  radial-gradient(900px 520px at 12% -10%,#1e8f7640,transparent 60%),
+  radial-gradient(760px 460px at 105% 110%,#c9a24d33,transparent 60%),
+  repeating-linear-gradient(0deg,#ffffff07 0 1px,transparent 1px 32px),
+  linear-gradient(160deg,#0B1F33 0%,#0E2A44 100%)}
+.acceso main {padding-top:clamp(24px,8vh,96px)}
+.ingreso {border:0; border-radius:18px; box-shadow:0 30px 80px -24px #000000a6,0 0 0 1px #ffffff14}
+.cabecera-ingreso {position:relative; padding:28px 32px 24px; background:linear-gradient(150deg,#0B1F33 0%,#123552 100%)}
+.cabecera-ingreso::after {content:""; position:absolute; inset:auto 0 0 0; height:3px; background:var(--firma)}
+.cabecera-ingreso .marca {background:transparent}
+.ingreso .formgrid {box-shadow:none}
+.cabecera-ingreso .marca svg {width:44px; height:44px}
+.cabecera-ingreso .marca .nombre {font-size:18px}
+.lema {margin:12px 0 0; color:#b9cad6; font-size:13px; letter-spacing:.01em}
+.pie-ingreso {margin:18px auto 0; max-width:424px; text-align:center; color:#9fb4c3; font-size:12px}
+
+/* Entrada suave del contenido; nada se mueve si la persona lo pidió así */
+@media (prefers-reduced-motion:no-preference) {
+  main {animation:cc-entrada 220ms ease-out both}
+  .ingreso {animation:cc-entrada 320ms ease-out both}
+}
+@keyframes cc-entrada {from {opacity:0; transform:translateY(6px)} to {opacity:1; transform:none}}
+@media(prefers-reduced-motion:reduce) {
+  .tiles>div:hover,button:active,.btn:active {transform:none}
+}
+
+@media print {
+  body::before,body:not(.acceso)::before {display:none}
+  body .bar::before {content:"CONT CAPITAL"; display:block; font:800 9pt var(--display); letter-spacing:.12em; margin-bottom:2pt}
+  .tiles>div,.tabla-scroll,details.panel,.propuesta,.pie {box-shadow:none}
+  .tiles>div::before {display:none}
+  main {animation:none}
+}

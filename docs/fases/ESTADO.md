@@ -30,6 +30,7 @@
 | F15 · Menos decisiones, comprobantes ligados y papeles sin teclear (Ola 2) | ✅ Terminada (14/12/2026) · **D-08 pendiente (el IVA de comisiones sin CFDI se presenta como se publicó, con su aviso COM-IVA); la meta de −189 min/mes no se alcanza en total** | 41 pruebas nuevas en `test_f15` · `make demo-f15`: 20 de 20 · simulación de enero: 39 de 39 con IA simulada, 38 de 38 con IA apagada y 38 de 38 en orden semanal; saldos, cartera, aplicaciones y papel de IVA idénticos con y sin combinación (301 decisiones contra 390) · auxiliar 275.66 → 216.87 min estables (base 362.35, −40 %) · contador 65.55 → 92.98 (valida las 89 combinadas, DEC-38) |
 | F16 · Lo que necesita decisión previa (Ola 3) | ✅ Cerrada como «apagado y probado» (14/12/2026) · **D-09 a D-13 pendientes: F16.1–F16.5 no se construyeron** | 15 pruebas nuevas en `test_f16` (capacidades apagadas, rutas inexistentes, canales negados, revisión estática DEC-03) · `make demo-f16`: 12 de 12 · simulación: lo no decidido sigue apagado y la e.firma no se guarda (0 archivos) |
 | Auditoría F13–F16 | ✅ Aprobada con correcciones (14/12/2026) · **no está lista para producción: quedan decisiones D-01–D-15 pendientes y los hallazgos documentados abajo** | `make test`: 912 pruebas en verde (875 de F00–F16 + 37 de regresión en `test_auditoria_5`) · las 21 demostraciones en verde, sin cambio de cifras en las aceptadas: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51 · 31/31 · 27/27 · 20/20 · 12/12 · tres simulaciones del mes sin ✗ y con la foto contable idéntica, byte a byte, a la de antes de las correcciones · SQL `0035_cfdi_banco_aparte.sql` |
+| Identidad CONT CAPITAL | ✅ Aplicada (14/12/2026) · sólo presentación: ninguna cifra, regla, permiso ni huella cambió | `make test`: 918 pruebas en verde (912 anteriores + 6 en `test_marca`) · las 21 demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51 · 31/31 · 27/27 · 20/20 · 12/12 · capturas antes y después en `docs/entrega/cont_capital/` |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -2077,3 +2078,33 @@ Ninguna cifra de aceptación cambió.
 
 **Evidencia:** `make test` 912 en verde · las 21 demostraciones en verde (F00–F12 sin cambio de cifras; F13 31/31, F14 27/27, F15 20/20, F16 12/12) · simulación: 39/39 (D+1, IA simulada), 38/38 (D+1, IA
 apagada), 38/38 (semanal); la foto contable de enero salió idéntica byte a byte a la de antes de las correcciones.
+
+## Identidad CONT CAPITAL (14/12/2026)
+
+Desde hoy el sistema se llama **CONT CAPITAL** («Contabilidad en orden. Decisiones con certeza.»). El repositorio conserva
+el nombre CONTA-BALLEZA. Todo el cambio es de presentación; las reglas del tema (`INSTRUCCIONES_TEMA.md`) se respetaron: no
+cambió ningún `id`, `name`, `value`, texto que busquen las pruebas, URL, `hx-*` ni clase de estado.
+
+| Pieza | Dónde | Qué cambió |
+|---|---|---|
+| Marca | `despacho/marca.py` | Nombre, descripción, lema y los colores de los reportes, en un solo lugar |
+| Logotipo | `despacho/static/despacho/cont-capital.svg` | Una «C» con tres barras que suben, sobre oro; también es el ícono de la pestaña |
+| Tipografía | `despacho/static/despacho/fuentes/` | Manrope (SIL OFL, con su licencia) para títulos, marca y cifras de las tarjetas; servida desde el propio sistema, sin CDN |
+| Pantalla | `app.css`, `base.html`, `entrar.html` | Marco azul medianoche, verde capital para acciones y totales, oro sólo para la firma (nunca es un estado), línea capital de 3 px, tarjetas con sombra, ingreso con lema, entrada suave que respeta «reducir movimiento», impresión limpia |
+| PDF | `libro/exportar.py` | Banda con la marca, título con raya de oro, encabezado de tabla azul medianoche, cebra, total con línea verde, «Cuadra»/«NO CUADRA» en color y texto, tarjetas de cifras en los estados financieros (leídas de la emisión congelada), subtítulos que no quedan huérfanos al pie de página. Siguen siendo deterministas |
+| Excel | `libro/exportar.py` | Sólo formato: títulos azul medianoche (los de cifras a la derecha) con el alto que piden, cebra, total con borde verde, sin cuadrícula, encabezado y pie de impresión con la marca, títulos repetidos en cada hoja. Cada celda sigue en su lugar |
+| ZIP de papeles | `libro/papeles.py` | El LEEME dice «Lo generó CONT CAPITAL» |
+
+**Prueba nueva:** `libro/tests/test_marca.py` (6): el PDF lleva la marca y los mismos textos y sale idéntico dos veces; lo
+que no cuadra se sigue leyendo; el Excel conserva cada celda y suma el formato; el «&» del título no rompe el encabezado de
+impresión; el ingreso muestra la marca, el ícono y el lema, sin el nombre anterior; la fuente, su licencia y el logotipo
+existen y ni `app.css` ni `base.html` piden nada a internet.
+
+**A tener en cuenta:** las huellas de paquetes, emisiones y cierres se calculan sobre los datos, no sobre los bytes del PDF o
+del Excel, así que nada aprobado cambia de huella. Lo que sí cambia es el tamaño en bytes de un PDF, un Excel o un ZIP de
+papeles generado de nuevo (por el formato), y el sha256 que la bitácora registra en cada descarga: no es una cifra contable.
+`MANIFIESTO.sha256` es la foto de la entrega M01–M08 y no se tocó.
+
+**Evidencia:** `make test` 918 en verde · las 21 demostraciones en verde y sin cambio de cifras · capturas antes y después en
+`docs/entrega/cont_capital/`.
+

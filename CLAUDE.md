@@ -1,4 +1,4 @@
-# Sistema contable del despacho — reglas para Claude Code
+# CONT CAPITAL · sistema contable del despacho — reglas para Claude Code
 
 Este repositorio construye, por fases, el sistema contable que especifica
 `docs/biblia/Plan Maestro V6 - Biblia del sistema contable del despacho.pdf`
@@ -6,6 +6,10 @@ Este repositorio construye, por fases, el sistema contable que especifica
 `docs/fases/` y las secciones de la biblia que esa ficha cita.
 
 ## Qué es el sistema
+Se llama **CONT CAPITAL** desde el 14/12/2026; antes se llamaba CONTA-BALLEZA, nombre que conserva el repositorio. El
+nombre, el lema y los colores de los reportes viven en `despacho/marca.py`; la pantalla, en `despacho/static/despacho/`
+(`app.css`, el logotipo `cont-capital.svg` y la tipografía Manrope con su licencia OFL en `fuentes/`). Es presentación:
+ninguna cifra, regla ni huella depende de la marca.
 Un despacho contable de Monterrey lleva la contabilidad de varias empresas
 (PyMEs mexicanas). Cada día procesa el día anterior (rutina D+1): CFDI,
 estados bancarios y el layout de identificación bancaria. El sistema prepara

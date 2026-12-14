@@ -1,4 +1,4 @@
-"""Ajustes del sistema contable del despacho (F00)."""
+"""Ajustes de CONT CAPITAL, el sistema contable del despacho (F00)."""
 import json
 import os
 from pathlib import Path
