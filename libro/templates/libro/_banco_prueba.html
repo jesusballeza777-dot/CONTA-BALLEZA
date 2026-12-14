@@ -1,0 +1,9 @@
+{% load contable %}<p>{% if p.cuadra %}<span class="st ok" id="prueba_cuadra">✓ Cuadra</span>{% else %}<span class="st blq" id="prueba_no_cuadra">✗ No cuadra</span>{% endif %}
+Saldo inicial {{ p.saldo_ini|dinero|default:"sin dato" }} + abonos {{ p.abonos|dinero }} − cargos {{ p.cargos|dinero }} = {{ p.calculado|dinero|default:"—" }};
+el banco dice {{ p.saldo_fin|dinero|default:"sin dato" }} · {{ p.total }} movimiento(s) · leído como {{ p.origen }}.
+{% if p.cuenta %}Cuenta leída: {{ p.cuenta }}{% if not p.cuenta_ok %} <span class="st blq">no es la de esta cuenta (BAN-CUENTA)</span>{% endif %}.{% endif %}
+{% if p.titular %}Titular: {{ p.titular }}.{% endif %}</p>
+{% if p.sin_leer %}<div class="box" id="sin_leer">Renglones de arriba que no se entendieron (se conservan, no rechazan): {% for t in p.sin_leer %}«{{ t }}»{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+<div class="tabla-scroll"><table class="t_prueba"><thead><tr><th scope="col">#</th><th scope="col">Fecha</th><th scope="col">Descripción</th><th scope="col">Referencia</th><th scope="col" class="r">Cargo</th><th scope="col" class="r">Abono</th><th scope="col" class="r">Saldo</th></tr></thead>
+{% for r in p.renglones %}<tr><td>{{ r.n }}</td><td>{{ r.fecha_op|date:"d/m/Y" }}</td><td>{{ r.descripcion }}</td><td>{{ r.referencia }}</td><td class="r mono">{{ r.cargo|dinero }}</td><td class="r mono">{{ r.abono|dinero }}</td><td class="r mono">{{ r.saldo_corrido|dinero|default:"" }}</td></tr>{% endfor %}</table></div>
+{% if p.total > 30 %}<p class="small">Se muestran 30 de {{ p.total }}.</p>{% endif %}

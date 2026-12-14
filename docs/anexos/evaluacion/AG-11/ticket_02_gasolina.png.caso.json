@@ -1,0 +1,14 @@
+{
+ "tipo": "ticket",
+ "archivo": "ticket_02_gasolina.png",
+ "esperado": {
+  "fecha": "2027-01-08",
+  "rfc_emisor": "GAS020202CD2",
+  "emisor": "GASOLINERA NORTE",
+  "concepto": "Gasolina magna",
+  "subtotal": "800.00",
+  "iva": "128.00",
+  "total": "928.00",
+  "uuid": null
+ }
+}

@@ -1,0 +1,37 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Mapeos de estados bancarios{% endblock %}{% block m_bancos %}on{% endblock %}{% block contenido %}
+<div class="kick">Bancos · {{ empresa.razon_social }} · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>Mapeos de estados bancarios</h1>
+<p class="small">Cada mapeo dice qué columna del archivo del banco es la fecha, el cargo, el abono… Los renglones que el banco pone arriba
+(titular, cuenta, periodo, saldos) se leen solos; lo que no se entiende se muestra, no rechaza. Probar no importa nada.
+<a href="{% url 'libro:bancos' empresa.rfc ctx.periodo %}">← Bancos</a></p>
+
+<h2>Versiones</h2>
+<div class="tabla-scroll"><table id="t_mapeos"><thead><tr><th scope="col">Clave</th><th scope="col">Versión</th><th scope="col">Fuente</th><th scope="col">Definió</th><th scope="col">Columnas</th><th scope="col">En uso</th></tr></thead>
+{% for clave, vs in versiones %}{% for m in vs %}<tr><td>{{ clave }}</td><td>v{{ m.version }}{% if forloop.first %} · vigente{% endif %}</td><td>{{ m.fuente }}</td><td>{{ m.creado_por }}</td>
+<td class="small">{% for campo, nombres in m.definicion.columnas.items %}{{ campo }}: {{ nombres|join:", " }}{% if not forloop.last %} · {% endif %}{% endfor %}</td>
+<td>{% if forloop.first and clave in usos %}<span class="st ok">sí</span>{% endif %}</td></tr>{% endfor %}{% endfor %}</table></div>
+
+{% if puede_importar %}<h2>Probar con un archivo · Proponer mapeo</h2>
+<form method="post" enctype="multipart/form-data" id="f_probar">{% csrf_token %}
+<label>Cuenta <select name="cuenta_bancaria">{% for c in cuentas %}<option value="{{ c.id }}"{% if cb and cb.id == c.id %} selected{% endif %}>{{ c.alias }} · {{ c.cuenta_id }} · mapeo {{ c.mapeo_clave }}</option>{% endfor %}</select></label>
+<label>Archivo del banco <input type="file" name="archivo" required></label>
+<button class="btn" name="accion" value="probar" id="b_probar">Probar con un archivo</button>
+<button class="btn" name="accion" value="proponer" id="b_proponer">Proponer mapeo</button></form>{% endif %}
+
+{% if prueba_error %}<div class="box warn" id="prueba_error">{{ prueba_error }}{% if not propuesta %} Si ningún mapeo lo reconoce, usa «Proponer mapeo».{% endif %}</div>{% endif %}
+
+{% if prueba %}<section id="prueba"><h2>Prueba de {{ archivo }} en {{ cb.alias }} (no se importó nada)</h2>
+{% include "libro/_banco_prueba.html" with p=prueba %}</section>{% endif %}
+
+{% if propuesta %}<section id="propuesta"><h2>Mapeo propuesto ({% if propuesta.origen == "regla" %}por alias, sin modelo{% else %}AG-12, verificado en el servidor{% endif %})</h2>
+<p class="small">{% for campo, nombres in propuesta.definicion.columnas.items %}<b>{{ campo }}</b>: {{ nombres|join:", " }} · {% endfor %}fechas {{ propuesta.definicion.fechas|join:", " }}</p>
+{% include "libro/_banco_prueba.html" with p=propuesta.prueba %}
+{% if puede_mantener and propuesta.prueba.cuadra %}<form method="post" id="f_aprobar">{% csrf_token %}
+<input type="hidden" name="cuenta_bancaria" value="{{ cb.id }}"><input type="hidden" name="fuente_id" value="{{ fuente_id }}">
+<label>Clave <input name="clave" required pattern="[a-z][a-z0-9_]*" placeholder="banco_formato_2027"></label>
+<label>Fuente <input name="fuente" required placeholder="Estado de la banca en línea, enero 2027"></label>
+<label><input type="checkbox" name="usar_en_cuenta" value="1" checked> Leer {{ cb.alias }} con este mapeo</label>
+<button class="btn p" name="accion" value="aprobar" id="b_aprobar">Aprobar mapeo</button></form>
+{% elif not propuesta.prueba.cuadra %}<div class="box warn">Con esta definición el archivo no cuadra: no se puede aprobar.</div>{% else %}<p class="small">Lo aprueba el contador.</p>{% endif %}
+</section>{% endif %}
+{% endblock %}

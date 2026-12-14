@@ -6,16 +6,17 @@
 Las reglas son fijas y no usan IA. Repetir la tarea con las mismas entradas no duplica hallazgos ni crea otra versión.
 Si la IA está encendida (F08), después del informe y en una tarea aparte corren los agentes en observación: su comentario
 no forma parte del informe determinista y un fallo suyo no lo detiene (RQ-39).
-La programación diaria (cron, 06:00) es del despliegue: aquí sólo vive el comando.
+F13.1 · La lógica vive en `libro.tareas_cola` (`generar_informe`, `comentar_agentes`), la misma que corre la tarea
+programada de las 06:00 en la cola (`despacho.cola_tareas`); este comando sigue existiendo para correrla a mano.
 """
 from collections import Counter
 
 from django.core.management.base import BaseCommand, CommandError
 
 from despacho import ia
-from despacho.models import Asignacion, Empresa
+from despacho.models import Empresa
 from despacho.tareas import ejecutar_tarea
-from libro import agentes, informe
+from libro.tareas_cola import comentar_agentes, contador_vigente, generar_informe
 
 
 class Command(BaseCommand):
@@ -33,18 +34,12 @@ class Command(BaseCommand):
         # proveedor de IA lento no retrasa el informe de nadie, y lo que falle en una empresa no deja sin informe a las demás.
         con_informe = []
         for empresa in empresas:
-            contador = next((a.usuario for a in Asignacion.objects.filter(empresa=empresa, rol="contador").select_related("usuario")
-                             .order_by("id") if a.vigente()), None)
+            contador = contador_vigente(empresa)
             if contador is None:
                 self.stdout.write(f"{empresa.rfc}: sin contador asignado; el informe no se genera.")
                 continue
-
-            def tarea(ctx):
-                ctx.verificar()
-                return informe.generar()
-
             try:
-                res = ejecutar_tarea(empresa.rfc, contador, "informe_d1", tarea)
+                res = ejecutar_tarea(empresa.rfc, contador, "informe_d1", generar_informe)
             except Exception as e:
                 fallidas.append(empresa.rfc)
                 self.stderr.write(f"{empresa.rfc}: el informe NO se generó ({type(e).__name__}: {str(e)[:200]}). Las demás empresas siguen.")
@@ -62,13 +57,8 @@ class Command(BaseCommand):
                 break
             # F08 · El comentario de los agentes va después y aparte: el informe determinista ya quedó publicado y nada de lo
             # que pase aquí lo cambia ni lo detiene (RQ-39).
-
-            def comentario(ctx):
-                ctx.verificar()
-                return agentes.analizar(disparador="informe")
-
             try:
-                resumen = ejecutar_tarea(empresa.rfc, contador, "agentes_d1", comentario, atomica=False)
+                resumen = ejecutar_tarea(empresa.rfc, contador, "agentes_d1", comentar_agentes, atomica=False)
             except Exception as e:
                 self.stdout.write(f"{empresa.rfc}: el análisis de los agentes falló ({type(e).__name__}); el informe determinista no cambia.")
                 continue

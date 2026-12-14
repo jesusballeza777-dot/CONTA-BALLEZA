@@ -14,7 +14,8 @@ _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}\Z")
 RFC_DE_PRUEBA = frozenset({"SNO2001019X1", "MIC180522AB3", "RCN1905153K7", "TEC2103087Q2"})
 # Lo único del esquema común que se lee con el rol de una empresa: su propia asignación y estado, y el calendario.
 TABLAS_COMUNES_LEGIBLES = ("despacho_empresa", "despacho_asignacion", "despacho_perfilusuario", "despacho_diainhabil",
-                           "despacho_migracionempresa", "despacho_interruptoria", "despacho_pruebarestauracion")
+                           "despacho_migracionempresa", "despacho_interruptoria", "despacho_pruebarestauracion",
+                           "despacho_capacidad")
 
 # Privilegios del rol web de cada empresa por tabla. Sin DELETE en ninguna; lo que no aparece es sólo lectura.
 # Originales y bitácora: sólo se agregan. El diario y sus efectos (póliza, líneas, eventos, aplicaciones,
@@ -133,6 +134,17 @@ PRIVILEGIOS = {
     "comparacion": "SELECT, INSERT, UPDATE",           # UPDATE sólo clasifica en revisión, firma o sustituye
     "acta_transicion": "SELECT, INSERT, UPDATE",       # UPDATE sólo registra la decisión del socio
     "nomina_externa": "SELECT, INSERT, UPDATE",        # UPDATE sólo la retira antes de su provisión
+    # F13 · buzón, lecturas, mapeos de archivos y borradores. Nada es el diario: preparan, la persona decide.
+    "insumo": "SELECT, INSERT, UPDATE",                # UPDATE sólo avanza el estado (lo vigila su disparador)
+    "remitente_autorizado": "SELECT, INSERT, UPDATE",  # UPDATE sólo da de baja, una vez
+    "lectura_documento": "SELECT, INSERT, UPDATE",     # UPDATE sólo agrega, una vez, la decisión de una persona
+    "mapeo_archivo": "SELECT, INSERT",
+    "borrador_mensaje": "SELECT, INSERT, UPDATE",      # UPDATE sólo edita el texto o avanza el estado
+    # F14 · seguimiento de REP y muestra del contador. Nada es el diario.
+    "seguimiento_rep": "SELECT, INSERT, UPDATE",       # UPDATE sólo refresca lo pendiente o avanza el estado (lo vigila su disparador)
+    "senal_propuesta": "SELECT, INSERT",                 # F14.6 · una señal no se edita ni se borra
+    "muestra": "SELECT, INSERT",
+    "muestra_poliza": "SELECT, INSERT, UPDATE",        # UPDATE sólo registra la revisión una vez (lo vigila su disparador)
 }
 
 # Privilegios del rol del servicio contable: el único que escribe la capa publicada (regla 1 de CLAUDE.md).
@@ -223,6 +235,10 @@ def asegurar_rol_comun():
             c.execute("SELECT to_regclass(%s) IS NOT NULL", [f"public.{tabla}"])
             if c.fetchone()[0]:
                 c.execute(f"GRANT SELECT ON public.{ident(tabla)} TO {ident(rol)}")
+        # F13.2 · Sin leer auth_user: sólo «¿qué id tiene este usuario activo?» (función de propietario, ver despacho 0008).
+        c.execute("SELECT to_regprocedure('public.despacho_usuario_activo(text)') IS NOT NULL")
+        if c.fetchone()[0]:
+            c.execute(f"GRANT EXECUTE ON FUNCTION public.despacho_usuario_activo(text) TO {ident(rol)}")
     return rol
 
 

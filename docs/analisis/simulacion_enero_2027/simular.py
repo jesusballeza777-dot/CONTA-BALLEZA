@@ -12,11 +12,19 @@ Cada acción humana pasa por la pantalla que usaría una persona: Django test Cl
 Lo que hoy se hace fuera del sistema (portal del SAT, banca en línea, correo, Excel) se anota aparte. Cada acción lleva su
 tiempo estimado con un modelo de operador tipo KLM (ver TIEMPOS y LECTURA): son estimaciones para comparar, no mediciones.
 
+Desde F14 la simulación usa los caminos nuevos: el estado bancario se sube por el buzón tal como lo da el banco (sin limpiarlo
+en Excel), la plantilla del layout se baja en Excel con candidatos (AG-02 determinista), la relación de cartera del cliente se
+compara desde su Excel y deja el borrador del correo, la cédula de conciliación se exporta, la ficha ágil pliega lo igual a la
+última validada y, con la IA en observación (SIM_IA=simulado, por omisión), AG-05 y AG-09 marcan la ficha antes de validar.
+Las decisiones del contador que F14 deja pendientes (ficha ágil y muestreo) se toman al inicio como SUPUESTOS rotulados de la
+simulación; la evidencia de la confirmación del cliente (pregunta 9) y la tolerancia de redondeo (decisión 10) siguen pendientes.
+
 Datos sintéticos siempre. No se envía nada al SAT ni a terceros.
 
 Uso (desde la raíz del repositorio, con una base desechable):
     DB_NAME=sim_enero ORIGINALES_DIR=/tmp/x/o RESPALDOS_DIR=/tmp/x/r DESPACHO_HOY=2027-02-05 DESPACHO_IA_PROVEEDOR=ninguno \\
         python docs/analisis/simulacion_enero_2027/simular.py [carpeta_de_salida]
+    SIM_IA=ninguno corre el mismo mes con la IA apagada (sin señales): todo debe funcionar igual.
 """
 import csv
 import html
@@ -54,10 +62,11 @@ from openpyxl.utils import get_column_letter  # noqa: E402
 from despacho.contexto import contexto_empresa  # noqa: E402
 from despacho.models import PerfilUsuario  # noqa: E402
 from despacho.servicios import confirmar_perfil, crear_empresa, dar_acceso_dueno  # noqa: E402
-from libro import bancos, catalogo, cierre, clasificacion, consultas  # noqa: E402
+from libro import bancos, catalogo, cierre, clasificacion, consultas, fiscal as fiscal_  # noqa: E402
 from libro.contabilidad import clave_idempotente, contabilizar, huella_propuesta, linea, propuesta  # noqa: E402
-from libro.models import (AclaracionBancaria, CuentaBancaria, DocumentoCartera, DocumentoFiscal, Entrega, EnvioSat, FondoCaja,  # noqa: E402
-                          MovimientoBancario, Paquete, Poliza, PolizaLinea, Propuesta, Rectificacion, ReglaClasificacion, Tercero)
+from libro.models import (AclaracionBancaria, BorradorMensaje, ComparacionExterna, CuentaBancaria, DocumentoCartera,  # noqa: E402
+                          DocumentoFiscal, Entrega, EnvioSat, FondoCaja, Insumo, MovimientoBancario, Muestra, MuestraPoliza, Paquete, Poliza,
+                          PolizaLinea, Propuesta, Rectificacion, ReglaClasificacion, SeguimientoRep, SenalPropuesta, Tercero)
 from libro.sintetico import NOMBRES, RCN, concepto, gen_vol, metadatos_sat, uuid_sintetico, xml_cfdi, zip_de  # noqa: E402
 
 SALIDA = Path(sys.argv[1] if len(sys.argv) > 1 else REPO / "docs/analisis/simulacion_enero_2027/salida").resolve()
@@ -86,6 +95,17 @@ TIEMPOS = {
 # Lectura y decisión de una ficha antes de validarla (lo que más pesa), por tipo de propuesta.
 LECTURA = {"venta": 15.0, "cfdi_regla": 18.0, "cfdi_n3": 25.0, "cfdi_manual": 45.0, "banco_layout": 20.0, "banco_manual": 25.0,
            "caja": 40.0, "otra": 25.0}
+# F14.6 · MA-04 · Una ficha plegada (lo igual a la última validada del mismo RFC y regla) se lee en menos tiempo. El factor sale del
+# modelo del análisis (MA-04: 35 % menos de lectura). Una ficha con una cuenta o un IVA distinto, de un tercero nuevo o con una marca
+# de la IA no se pliega y se lee completa.
+FACTOR_PLEGADA = 0.65
+# Supuestos de la simulación para las decisiones que F14 deja al contador (docs/analisis/decisiones_automatizacion.md). NO son la
+# decisión: el contador la toma en «Parámetros». Sin ellos la ficha sale completa y la muestra se detiene (MUE-PENDIENTE).
+SUPUESTOS_F14 = {"ficha.agil": "plegada", "muestreo.porcentaje": "5", "muestreo.criterio": "ponderado"}
+FUENTE_SUPUESTO = "Supuesto de la simulación F14 · decisión pendiente del contador (docs/analisis/decisiones_automatizacion.md)"
+IA_SIM = os.environ.get("SIM_IA", "simulado")
+if IA_SIM not in ("simulado", "ninguno"):
+    sys.exit("SIM_IA es «simulado» (IA en observación desde el día 1) o «ninguno» (IA apagada).")
 
 
 class Bitacora:
@@ -488,6 +508,24 @@ class Simulacion:
             self.cb = {c.cuenta_id: c for c in CuentaBancaria.objects.all()}
             self.fondo = FondoCaja.objects.get(clave="CAJA-01")
         comprueba(set(self.cb) == {BBVA, BANORTE}, "Dos cuentas bancarias dadas de alta desde la pantalla")
+        # F14 · Las decisiones del contador se toman en «Parámetros», con fuente y vigencia. Aquí, rotuladas como supuesto de la simulación.
+        self.con.ver("parametros/", "Parámetros", "Revisar las decisiones pendientes del contador (una vez)", lectura=30)
+        for clave, valor in SUPUESTOS_F14.items():
+            r, msg = self.con.envia("parametros/definir/", dict(parametro=clave, valor=valor, desde="2027-01-01", fuente=FUENTE_SUPUESTO), "Parámetros",
+                                    f"Decidir «{clave}» = {valor} (una vez · supuesto de la simulación)", t(pantalla=0, lista=1, corto=1, texto=1, clic=1),
+                                    tipo="decisión")
+            print(f"  Supuesto F14 · {msg[:140]}")
+        from libro import parametros
+        with self.ctx("contador"):
+            vigentes = {k: parametros.decision(k, date(2027, 1, 15)) for k in list(SUPUESTOS_F14) + ["layout.evidencia_confirmacion", "redondeo.tolerancia"]}
+        self.medidas["decisiones_f14"] = dict(vigentes, rotulo=FUENTE_SUPUESTO)
+        print(f"  Decisiones F14 (supuestos de la simulación): {vigentes}")
+        if IA_SIM == "simulado":
+            from django.conf import settings
+            from despacho import ia
+            settings.IA_PROVEEDOR = "simulado"
+            ia.encender(self.u["francisco"], "Simulación F14: IA en observación desde el día 1 (señales antes de validar)")
+        self.medidas["ia_sim"] = IA_SIM
 
     def ctx(self, rol="auxiliar"):
         nombre = {"auxiliar": "aux_rcn", "contador": "contador", "fiscalista": "fiscal"}[rol]
@@ -577,14 +615,30 @@ class Simulacion:
             BIT.anota(persona.rol, persona.usuario, "Por validar", f"Revisar {prop.referencia}: aún no se puede validar", "consulta",
                       t(pantalla=0, lectura=15), detalle=(prop.pendiente or prop.error or "botón deshabilitado")[:200])
             return "detenida"
+        # F14.6 · Ficha ágil: si lo igual a la última validada viene plegado, la lectura baja según el modelo del análisis (MA-04).
+        plegada = 'id="pliegue_asiento"' in txt
+        self._senal(prop, persona, txt, plegada)
         persona.envia("bandeja/validar/", h, "Por validar", f"Validar {prop.referencia} ({prop.evento_tipo})",
-                      t(pantalla=1, clic=1, lectura=LECTURA[lectura]), tipo="decisión", detalle=lectura, seguir=False)
+                      t(pantalla=1, clic=1, lectura=LECTURA[lectura] * (FACTOR_PLEGADA if plegada else 1)), tipo="decisión",
+                      detalle=lectura + (" · plegada" if plegada else ""), seguir=False)
+        self.medidas.setdefault("fichas", Counter())[f"{lectura} · {'plegada' if plegada else 'completa'}"] += 1
         with self.ctx("contador"):
             p2 = Propuesta.objects.get(pk=prop.id)
         if p2.estado == "validada":
             return "validada"
         hallazgo("validar_rechazo", f"{prop.referencia} no se validó", p2.error[:200])
         return "rechazada"
+
+    def _senal(self, prop, persona, txt, plegada):
+        """F14.6 · MA-05 · ¿La IA marcó la ficha ANTES de validarla? Qué agente, si se plegó y quién ve la marca."""
+        with self.ctx("contador"):
+            marcas = sorted(set(SenalPropuesta.objects.filter(propuesta_id=prop.id).values_list("agente", flat=True)))
+        if not marcas:
+            return
+        vista = self.con.c.get(f"{BASE}/bandeja/", {"p": prop.id}).content.decode(errors="replace")    # comprobación: sin tiempo
+        self.medidas.setdefault("senales", []).append(dict(
+            referencia=prop.referencia, propuesta=prop.id, documento=prop.documento_id, agentes=marcas, plegada=plegada,
+            ve_contador=all(f"⚑ {a}" in vista for a in marcas), ve_quien_valida="⚑" in txt, valida=persona.rol))
 
     def _viva(self, prop):
         with self.ctx("contador"):
@@ -637,24 +691,25 @@ class Simulacion:
         (carpeta / nombre).write_bytes(crudo)
         fuera("auxiliar", "aux_rcn", "Bancos", f"Bajar de la banca en línea el estado BBVA {ini:%d/%m}–{fin:%d/%m}", 3,
               "No hay conexión con el banco: el cliente comparte un acceso de consulta o manda el archivo")
-        if i == 0:
-            r, msg = self.aux.envia(f"bancos/{cb.id}/importar/", {}, "Bancos", f"Importar el estado BBVA {ini:%d/%m}–{fin:%d/%m} tal como sale del banco",
-                                    t(archivo=1, clic=1), tipo="carga", archivos={"archivo": (nombre, crudo)})
-            print(f"  semana 1 · BBVA tal como lo exporta el banco: {msg[:200]}")
-            if "BAN-" in msg:
-                hallazgo("banco_formato", "El estado tal como lo exporta la banca en línea se rechaza: trae renglones de encabezado (titular, número "
-                         "de cuenta completo) que el lector no reconoce. La persona los borra en Excel cada semana.", msg[:300])
-        limpio, saldo_fin, sel = self.m.estado_banco_excel(self.m.bbva, saldo_ini, ini, fin, "0112334471", YO[1], limpio=True)
-        nombre_l = nombre.replace(".xlsx", "_limpio.xlsx")
-        (carpeta / nombre_l).write_bytes(limpio)
-        fuera("auxiliar", "aux_rcn", "Bancos", "Borrar en Excel los renglones de encabezado del banco y guardar de nuevo", 3)
-        r, msg = self.aux.envia(f"bancos/{cb.id}/importar/", {}, "Bancos", f"Importar el estado BBVA {ini:%d/%m}–{fin:%d/%m} ya limpio",
-                                t(archivo=1, clic=1), tipo="carga", archivos={"archivo": (nombre_l, limpio)})
-        print(f"  semana {i + 1} · BBVA {len(sel)} movimientos · {msg[:180]}")
-        # Plantilla prellenada para el cliente y su layout de vuelta
-        self.aux.baja(f"bancos/{cb.id}/plantilla.csv", "Bancos", "Descargar la plantilla del layout para el cliente",
-                      f"bancos/plantilla_layout_BBVA_{ini:%d%m}-{fin:%d%m}.csv")
-        fuera("auxiliar", "aux_rcn", "Bancos", "Mandar la plantilla a la tesorería del cliente y dar seguimiento hasta recibir el layout", 5)
+        # F14.2 · MA-01 · El estado se sube al buzón tal como lo dio el banco: el lector tolerante lee el título, el titular y la cuenta
+        # como metadatos, coteja la terminación y guarda el original crudo. Ya no se borran renglones en Excel.
+        r, msg = self.aux.envia("buzon/subir/", {}, "Bancos", f"Subir al buzón el estado BBVA {ini:%d/%m}–{fin:%d/%m} tal como sale del banco",
+                                t(archivo=1, clic=1), tipo="carga", archivos={"archivos": (nombre, crudo)})
+        import hashlib
+        with self.ctx("contador"):
+            ins = Insumo.objects.select_related("fuente").filter(fuente__huella=hashlib.sha256(crudo).hexdigest()).order_by("-id").first()
+            estado = (ins.estado, ins.tipo, ins.codigo, ins.motivo[:160]) if ins else ("sin insumo", "", "", "")
+            movs = MovimientoBancario.objects.filter(cuenta_bancaria=cb, mov_id__in=[m[0] for m in sel]).count()
+        self.medidas.setdefault("buzon_bancos", []).append(dict(semana=i + 1, archivo=nombre, estado=estado[0], tipo=estado[1], codigo=estado[2],
+                                                               movimientos=movs, esperados=len(sel)))
+        print(f"  semana {i + 1} · BBVA crudo por el buzón: {estado[0]} ({estado[1]}) {estado[2]} · {movs} de {len(sel)} movimientos · {msg[:120]}")
+        if estado[0] != "procesado":
+            hallazgo("buzon_banco", f"Semana {i + 1}: el estado crudo no se procesó por el buzón", " · ".join(str(x) for x in estado))
+        # F14.3 · MA-02 · Plantilla prellenada en Excel con candidatos (único, empate, sin candidato) para la tesorería del cliente
+        self.aux.baja(f"bancos/{cb.id}/plantilla.xlsx", "Bancos", "Descargar la plantilla del layout para el cliente (Excel con candidatos)",
+                      f"bancos/plantilla_layout_BBVA_{ini:%d%m}-{fin:%d%m}.xlsx")
+        fuera("auxiliar", "aux_rcn", "Bancos", "Mandar la plantilla a la tesorería del cliente y dar seguimiento hasta recibir el layout", 5,
+              "Sin la evidencia mínima decidida (pregunta 9) la columna «confirma» no aplica nada: la tesorería sigue mandando su layout")
         con_doc = {m[0] for m in sel if not m[0].startswith("MB-9")}
         self.medir_candidatos(con_doc, i + 1)
         wb, n = self.m.layout_excel(con_doc, version=1)
@@ -665,8 +720,8 @@ class Simulacion:
         self.medidas.setdefault("layouts", []).append(dict(semana=i + 1, renglones=n, mensaje=msg[:300]))
 
     def medir_candidatos(self, mov_ids, semana):
-        """¿Qué tanto acertaría un prellenado determinista del layout (M23: «prellenada con candidatos»)? Se mide antes de que la
-        tesorería mande su layout: con los candidatos del sistema (importe exacto) y añadiendo el nombre del tercero del SPEI."""
+        """F14.3 · ¿Qué propone la plantilla ANTES de que la tesorería mande su layout? El puntaje determinista de AG-02
+        (`bancos.puntaje_candidatos`) contra la factura que la tesorería termina aplicando (en MB-0201, la correcta es V-062)."""
         correcto = defaultdict(set)
         for a in self.m.aplicaciones:
             correcto[a["mov_id"]].add(a["documento"])
@@ -677,27 +732,18 @@ class Simulacion:
                 h = bancos.hecho_por_clave(mid)
                 if h is None:
                     continue
-                c = bancos.candidatos(h, limite=5000)
-                desc = bancos._normal(h.descripcion)
-                exactos = [x["doc"] for x in c["lista"] if x["exacto"]]
-                del_tercero = [x["doc"] for x in c["lista"] if bancos._normal(x["doc"].tercero.nombre) in desc]
-                exacto_y_nombre = [d for d in exactos if d in del_tercero]
-                ok = correcto[mid]
-                if len(ok) > 1:
-                    cat = "varias facturas en un movimiento"
-                elif len(exactos) == 1 and exactos[0].folio in ok:
-                    cat = "único por importe exacto (hoy) y correcto"
-                elif len(exacto_y_nombre) == 1 and exacto_y_nombre[0].folio in ok:
-                    cat = "único por importe + nombre del SPEI y correcto"
-                elif len(exacto_y_nombre) > 1:
-                    cat = "empate: mismo tercero e importe"
-                elif len(del_tercero) == 1 and del_tercero[0].folio in ok:
-                    cat = "única factura abierta del tercero (importe distinto) y correcta"
-                elif exacto_y_nombre or (len(exactos) == 1):
-                    cat = "candidato único pero equivocado"
+                p = bancos.puntaje_candidatos(h, fecha=date(2027, 1, 31))
+                folios = {c["doc"].folio for c in p["candidatos"]}
+                ok = correcto[mid] if mid != "MB-0201" else {"V-062"}
+                if p["marca"] == "unico":
+                    cat = "unico y correcto" if folios == ok else "unico pero equivocado"
                 else:
-                    cat = "sin candidato claro"
+                    cat = p["marca"]
                 res[cat] += 1
+                if mid == "MB-0201":
+                    self.medidas["mb0201"] = dict(marca=p["marca"], candidatos=sorted(folios), motivo=p["motivo"][:200])
+                if cat != "unico y correcto":
+                    cuenta.setdefault("detalle", []).append(dict(mov=mid, categoria=cat, motivo=p["motivo"][:200], correcto=sorted(ok)))
         cuenta["total"].update(res)
         cuenta["semanas"].append(dict(semana=semana, **res))
 
@@ -729,12 +775,13 @@ class Simulacion:
                                              evidencia="Estado de cuenta BBVA de enero"),
                              f"Identificar {conc}", t(pantalla=0, lista=1, corto=3, texto=1, clic=1))
         # Banorte: su estado llega al final del mes (definitivo)
+        # F14.2 · El definitivo también se importa tal como lo da el banco (antes: 3 min de los 6 eran limpiarlo en Excel)
         contenido, _, sel = self.m.estado_banco_excel(self.m.banorte, D("0"), date(2027, 1, 1), date(2027, 1, 31), "0654325521", YO[1],
-                                                      banco="Banorte", limpio=True)
-        (SALIDA / "insumos" / "bancos" / "Banorte_5521_enero_limpio.xlsx").write_bytes(contenido)
-        fuera("auxiliar", "aux_rcn", "Bancos", "Bajar de la banca en línea el estado Banorte de enero y limpiarlo en Excel", 6)
-        r, msg = a.envia(f"bancos/{cbn.id}/importar/", dict(clase="definitivo"), "Bancos", "Importar el estado definitivo de Banorte", t(archivo=1, lista=1, clic=1),
-                         tipo="carga", archivos={"archivo": ("Banorte_5521_enero_limpio.xlsx", contenido)})
+                                                      banco="Banorte")
+        (SALIDA / "insumos" / "bancos" / "Banorte_5521_enero.xlsx").write_bytes(contenido)
+        fuera("auxiliar", "aux_rcn", "Bancos", "Bajar de la banca en línea el estado Banorte de enero", 3)
+        r, msg = a.envia(f"bancos/{cbn.id}/importar/", dict(clase="definitivo"), "Bancos", "Importar el estado definitivo de Banorte tal como sale del banco",
+                         t(archivo=1, lista=1, clic=1), tipo="carga", archivos={"archivo": ("Banorte_5521_enero.xlsx", contenido)})
         print(f"  Banorte: {msg[:160]}")
         self.identificar(a, "NB-0001", dict(naturaleza="traspaso", otra=cbb.id, clave="TR-ENE-01", evidencia="Instrucción de tesorería del 11/01"),
                          "Identificar el otro lado del traspaso (Banorte)", t(pantalla=0, lista=2, corto=1, texto=1, clic=1))
@@ -752,11 +799,11 @@ class Simulacion:
         fuera("auxiliar", "aux_rcn", "Bancos", "Preguntar al cliente por el depósito sin referencia y dar seguimiento por correo", 5)
         # El estado definitivo de BBVA al cierre del mes
         ini, fin = date(2027, 1, 1), date(2027, 1, 31)
-        contenido, _, sel = self.m.estado_banco_excel(self.m.bbva, self.m.bbva_saldo_ini, ini, fin, "0112334471", YO[1], limpio=True)
-        (SALIDA / "insumos" / "bancos" / "BBVA_4471_enero_definitivo_limpio.xlsx").write_bytes(contenido)
-        fuera("auxiliar", "aux_rcn", "Bancos", "Bajar el estado definitivo BBVA de enero y limpiarlo en Excel", 5)
-        r, msg = a.envia(f"bancos/{cbb.id}/importar/", dict(clase="definitivo"), "Bancos", "Importar el estado definitivo de BBVA",
-                         t(archivo=1, lista=1, clic=1), tipo="carga", archivos={"archivo": ("BBVA_4471_enero_definitivo_limpio.xlsx", contenido)})
+        contenido, _, sel = self.m.estado_banco_excel(self.m.bbva, self.m.bbva_saldo_ini, ini, fin, "0112334471", YO[1])
+        (SALIDA / "insumos" / "bancos" / "BBVA_4471_enero_definitivo.xlsx").write_bytes(contenido)
+        fuera("auxiliar", "aux_rcn", "Bancos", "Bajar de la banca en línea el estado definitivo de BBVA de enero", 2)
+        r, msg = a.envia(f"bancos/{cbb.id}/importar/", dict(clase="definitivo"), "Bancos", "Importar el estado definitivo de BBVA tal como sale del banco",
+                         t(archivo=1, lista=1, clic=1), tipo="carga", archivos={"archivo": ("BBVA_4471_enero_definitivo.xlsx", contenido)})
         print(f"  BBVA definitivo: {msg[:200]}")
 
     def caja_chica(self):
@@ -827,10 +874,21 @@ class Simulacion:
             r, msg = self.con.envia(f"bancos/{cb.id}/conciliacion/revisar/", {}, "Conciliación", f"Marcar revisada la conciliación de {cb.alias}",
                                     t(pantalla=0, clic=1), tipo="decisión")
             print(f"  Conciliación {cb.alias}: {msg[:220]}")
-            fuera("auxiliar", "aux_rcn", "Conciliación", f"Armar en Excel la cédula de conciliación de {cb.alias} para el expediente", 15,
-                  "La pantalla de conciliación no se exporta a Excel ni a PDF")
+            # F14.1 · MA-08 · La cédula sale del sistema (Excel y PDF, con huella) y entra sola al paquete del cierre
+            ced = f"cedulas/Cedula_conciliacion_{cb.banco}_enero_2027"
+            rx = self.aux.baja("reportes/conciliacion/", "Conciliación", f"Bajar la cédula de conciliación de {cb.alias} (Excel)", f"{ced}.xlsx",
+                               cuenta=cb.id, formato="xlsx")
+            self.aux.baja("reportes/conciliacion/", "Conciliación", f"Bajar la cédula de conciliación de {cb.alias} (PDF)", f"{ced}.pdf",
+                          cuenta=cb.id, formato="pdf")
             with self.ctx("contador"):
                 c = bancos.conciliar(cb, PER)
+            numeros = set()
+            if rx.status_code == 200:
+                wbc = openpyxl.load_workbook(io.BytesIO(rx.content), data_only=True)
+                for fila in wbc.worksheets[0].iter_rows(values_only=True):
+                    numeros |= {D(str(v)).quantize(D("0.01")) for v in fila if isinstance(v, (int, float)) and not isinstance(v, bool)}
+            comprueba(rx.status_code == 200 and {c["saldo_banco"], c["libros"], c["diferencia"]} <= numeros,
+                      f"F14.1 · La cédula exportada de {cb.alias} trae las cifras de la pantalla", f"banco {c['saldo_banco']} · libros {c['libros']}")
             self.medidas[f"conciliacion_{clave}"] = dict(saldo_banco=str(c["saldo_banco"]), libros=str(c["libros"]), diferencia=str(c["diferencia"]),
                                                           cuadra=c["cuadra"], completo=c["completo"], cheques=str(c["cheques"]),
                                                           depositos=str(c["depositos"]), sin_poliza=len(c["sin_poliza"]),
@@ -838,7 +896,8 @@ class Simulacion:
             comprueba(c["cuadra"] and c["revisada"] is not None, f"Conciliación de {cb.alias} cuadra y queda revisada", f"diferencia {c['diferencia']}")
 
     def cartera_externa(self):
-        """El cliente manda su CxC y su CxP en Excel. El sistema compara por UUID pero sólo acepta CSV: la persona convierte."""
+        """El cliente manda su CxC y su CxP en Excel. Desde F14.4 (MA-09) se compara por UUID desde ese mismo Excel (alias de columnas o
+        el mapeo aprobado del cliente) y la comparación deja el borrador del correo de diferencias; lo revisa y lo envía una persona."""
         with self.ctx("contador"):
             docs = list(DocumentoCartera.objects.select_related("tercero").order_by("tipo", "folio"))
         filas = {"CXC": [], "CXP": []}
@@ -863,24 +922,44 @@ class Simulacion:
                  anchos=[9, 11, 16, 34, 38, 14, 16], formatos=[None, "dd/mm/yyyy", None, None, None, MXN, MXN],
                  nota=[f"Refacciones del Centro Norte · {nombre.replace('_', ' ')} al 31/01/2027", "Reporte del sistema administrativo del cliente"],
                  primera=True)
-            guarda(wb, "insumos", f"{nombre}_cliente_31-01-2027.xlsx")
-            fuera("auxiliar", "aux_rcn", "Cartera", f"Convertir la relación de {nombre.replace('_', ' ').lower()} del cliente a CSV (uuid, folio, saldo)", 4,
-                  "La comparación por UUID sólo acepta CSV")
-            buf = io.StringIO()
-            w = csv.writer(buf)
-            w.writerow(["uuid", "folio", "saldo"])
-            for f in filas[tipo]:
-                if f[4]:
-                    w.writerow([f[4], f[0], f"{f[6]:.2f}"])
-            contenido = buf.getvalue().encode("utf8")
-            (SALIDA / "insumos" / f"{nombre}_cliente_para_comparar.csv").write_bytes(contenido)
+            px = guarda(wb, "insumos", f"{nombre}_cliente_31-01-2027.xlsx")
             clave = "clientes" if tipo == "CXC" else "proveedores"
-            r, msg = self.aux.envia(f"cartera/{clave}/comparar/", dict(corte="2027-01-31"), "Cartera", f"Comparar por UUID la relación de {clave}",
-                                    t(archivo=1, corto=1, clic=1), tipo="carga", archivos={"archivo": (f"{nombre}.csv", contenido)})
+            r, msg = self.aux.envia(f"cartera/{clave}/comparar/", dict(corte="2027-01-31"), "Cartera", f"Comparar por UUID la relación de {clave} (su Excel)",
+                                    t(archivo=1, corto=1, clic=1), tipo="carga", archivos={"archivo": (px.name, px.read_bytes())})
             self.aux.ver(f"cartera/{clave}/", "Cartera", f"Revisar las diferencias de {clave} contra el cliente", lectura=120, corte="2027-01-31")
-            fuera("auxiliar", "aux_rcn", "Cartera", f"Explicar al cliente por correo las diferencias de {clave}", 10)
             print(f"  Cartera {clave}: {msg[:220]}")
             self.medidas[f"comparacion_{clave}"] = msg[:300]
+            with self.ctx("contador"):
+                comp = ComparacionExterna.objects.filter(tipo=tipo).order_by("-id").first()
+                difs = sorted((x.get("folio") or x.get("folio_externo") or "", x["clase"], x.get("rotulo", "")) for x in (comp.detalle if comp else [])
+                              if x["clase"] != "coincide")
+                bor = BorradorMensaje.objects.filter(tipo="diferencias_cartera", estado__in=("borrador", "editado")).order_by("-id").first()
+            self.medidas[f"diferencias_{clave}"] = difs
+            # V-005: el cobro del 31/01 que el banco refleja el 01/02 no está en el libro de enero; sin la aplicación posterior al corte
+            # el sistema no tiene la segunda fecha para llamarla «en tránsito» (§8.6) y la deja como importe distinto, igual que el
+            # papel de la línea base (salida/papeles/Conciliacion_clientes_31-01-2027.xlsx: «Diferencia» 42,585.15).
+            esperado = ({("V-005", "importe_distinto"), ("V-073", "importe_distinto"), ("V-101", "no_registrada_por_nosotros")} if tipo == "CXC"
+                        else {("X-007", "no_registrada_por_ellos"), ("X-008", "no_registrada_por_ellos")})
+            papel = ({"V-005": D("42585.15"), "V-073": D("0.01"), "V-101": D("-4640.00")} if tipo == "CXC"
+                     else {"X-007": D("1102.00"), "X-008": D("2563.60")})
+            with self.ctx("contador"):
+                obtenidas = {(x.get("folio") or x.get("folio_externo")): D(x.get("saldo_despacho") or "0") - D(x.get("saldo_externo") or "0")
+                             for x in (comp.detalle if comp else []) if x["clase"] != "coincide"}
+            comprueba({d[:2] for d in difs} == esperado and obtenidas == papel,
+                      f"F14.4 · La relación de {clave} desde su Excel da las diferencias del papel de la línea base",
+                      "; ".join(f"{f} {c} {obtenidas.get(f)}{(' · ' + r) if r else ''}" for f, c, r in difs))
+            # El borrador del correo ya trae la lista por UUID: la persona lo lee, lo pega en su correo y deja constancia (no sale solo)
+            r = self.aux.ver("borradores/", "Cartera", f"Revisar el borrador del correo de diferencias de {clave}", lectura=60)
+            if bor is not None:
+                h = ocultos(r.content.decode(), contiene=f'name="borrador" value="{bor.id}"') or {}
+                fuera("auxiliar", "aux_rcn", "Cartera", f"Explicar al cliente por correo las diferencias de {clave} (pegar el borrador y enviarlo)", 2)
+                self.aux.envia("borradores/accion/", dict(h, accion="enviado", medio="copiado"), "Cartera", f"Marcar enviado el correo de {clave}",
+                               t(pantalla=0, lista=1, clic=1), tipo="captura")
+                with self.ctx("contador"):
+                    enviado = BorradorMensaje.objects.filter(pk=bor.id, estado="enviado").exists()
+                comprueba(enviado, f"F14.4 · El borrador de diferencias de {clave} lo envía una persona y queda con su huella", bor.asunto[:80])
+            else:
+                hallazgo("cartera_borrador", f"La comparación de {clave} no dejó el borrador del correo", msg[:200])
 
     def reportes_y_auxiliares(self):
         a, c = self.aux, self.con
@@ -1122,6 +1201,7 @@ class Simulacion:
         print(f"  Bandeja (pendientes): {dict(n)}")
         n = self.bandeja("lo que sólo decide el contador", self.con)
         print(f"  Bandeja (contador): {dict(n)}")
+        self.muestreo()
         self.revisar_conciliaciones()
         self.paso("Cierre de mes · cartera, reportes y cierre")
         self.cartera_externa()
@@ -1132,9 +1212,11 @@ class Simulacion:
         BIT.semana = 6
         self.paso("Fiscal y SAT (primera quincena de febrero)")
         self.fiscal()
+        self.seguimiento_rep()
         self.paso("Paquete del dueño")
         self.paquete()
         self.papeles()
+        self.decisiones()
         self.ia_en_observacion()
         self.escribe()
         self.paso("Fin")
@@ -1147,7 +1229,8 @@ class Simulacion:
         from libro.models import PropuestaIA
         self.paso("IA en observación (proveedor simulado) sobre el mes ya cerrado")
         settings.IA_PROVEEDOR = "simulado"
-        ia.encender(self.u["francisco"], "Simulación: comparar el mes con y sin IA (observación)")
+        if not ia.encendida():                       # con SIM_IA=simulado ya estaba encendida desde el día 1
+            ia.encender(self.u["francisco"], "Simulación: comparar el mes con y sin IA (observación)")
         r, msg = self.con.envia("agentes/accion/", dict(accion="analizar"), "Agentes", "Correr los agentes de IA sobre enero (observación)",
                                 t(clic=1, lectura=10), tipo="consulta")
         self.con.ver("agentes/", "Agentes", "Leer lo que observaron los agentes", lectura=120)
@@ -1161,11 +1244,128 @@ class Simulacion:
                 texto = (contenido or {}).get("titulo") or (contenido or {}).get("texto") or motivo or ""
                 ejemplos[agente].append(f"{resultado} · {clave} · {str(texto)[:160]}")
         self.medidas["ia"] = dict(mensaje=msg[:300], por_agente={k: dict(v) for k, v in por.items()}, ejemplos=dict(ejemplos))
+        # F14.6 · Lo que AG-05 observa sobre el mes cerrado, ¿ya estaba marcado en la ficha antes de validar?
+        atipicas = {int(clave.split("|")[2]) for agente, resultado, clave, _, _ in filas
+                    if agente == "AG-05" and resultado == "mostrada" and clave.startswith("AG-05|atipica|")}
+        previas = {x["documento"] for x in self.medidas.get("senales", []) if "AG-05" in x["agentes"] and x["documento"]}
+        # Antes de validar, AG-05 sólo puede comparar contra lo ya validado. ¿Cuántos conceptos del mismo proveedor estaban validados
+        # cuando se validó cada atípica? (el orden de las pólizas es el orden de las decisiones; el mínimo es `ia.ag05.historial_minimo`)
+        from libro import parametros
+        from libro.models import ClasificacionLinea
+        historial = {}
+        with self.ctx("contador"):
+            minimo = parametros.entero("ia.ag05.historial_minimo", date(2027, 1, 31)) or 5
+            for p in Propuesta.objects.filter(documento_id__in=atipicas, estado="validada").select_related("documento"):
+                historial[p.documento_id] = dict(
+                    referencia=p.documento.referencia, poliza=p.poliza_id,
+                    conceptos_previos=ClasificacionLinea.objects.filter(propuesta__estado="validada", propuesta__poliza_id__lt=p.poliza_id,
+                                                                         propuesta__documento__emisor_rfc=p.documento.emisor_rfc)
+                    .exclude(propuesta__documento_id=p.documento_id).count())
+        alcanzables = {d for d, h in historial.items() if h["conceptos_previos"] >= minimo}
+        self.medidas["ag05_cotejo"] = dict(despues_del_cierre=sorted(atipicas), antes_de_validar=sorted(previas),
+                                           no_marcadas_antes=sorted(atipicas - previas), solo_antes=sorted(previas - atipicas),
+                                           minimo=minimo, historial_al_validar={str(k): v for k, v in sorted(historial.items())},
+                                           con_historial_suficiente=sorted(alcanzables))
+        if IA_SIM == "simulado":
+            comprueba(bool(alcanzables) and alcanzables <= previas,
+                      "F14.6 · Toda cuenta atípica cuyo proveedor ya tenía historial al validarla estaba marcada en su ficha antes de validar",
+                      f"{len(alcanzables & previas)} de {len(alcanzables)} con historial ≥ {minimo}; {len(atipicas & previas)} de {len(atipicas)} "
+                      "del análisis posterior al cierre")
+            sin = sorted(atipicas - alcanzables)
+            if sin:
+                hallazgo("AG05-SIN-HISTORIAL",
+                         f"{len(sin)} de {len(atipicas)} cuentas atípicas que AG-05 ve después del cierre no podían marcarse antes de validar: "
+                         f"su proveedor tenía menos de {minimo} conceptos validados en ese momento (el sistema arranca en enero sin historial "
+                         "previo; el análisis posterior ya ve el mes completo). La meta de F14.6 «las 5 marcadas antes» no se alcanza en el "
+                         "primer mes.", "; ".join(f"{historial[d]['referencia']}: {historial[d]['conceptos_previos']} previos" for d in sin if d in historial))
         print(f"  IA: {msg[:160]}")
         for k in sorted(por):
             print(f"    {k}: {dict(por[k])}")
         ia.apagar(self.u["francisco"], "Fin de la observación de la simulación")
         settings.IA_PROVEEDOR = "ninguno"
+
+    # ── F14.6 · V-18 · Muestra del contador
+    def muestreo(self):
+        """La tarea de los lunes 07:00 elige la muestra de la semana anterior (sin persona); el contador la revisa póliza por póliza.
+        Con el supuesto de la simulación (5 %, ponderado): más peso a terceros nuevos, a lo que marcó AG-05 y a Wilson bajo."""
+        from datetime import timedelta
+        from libro import muestreo as mu
+        from libro.tareas_cola import programar_muestreo
+        lunes = sorted({mu.semana_de(date(2027, 1, 1) + timedelta(days=k))[1] for k in range(31)})
+        for lu in lunes:
+            programar_muestreo(lu + timedelta(days=7))             # la tarea programada (cola inmediata en la simulación)
+        with self.ctx("contador"):
+            muestras = list(Muestra.objects.order_by("semana"))
+            por_revisar = list(MuestraPoliza.objects.filter(resultado__isnull=True).select_related("poliza").order_by("muestra__semana", "id"))
+            antes = mu.indicador()
+        self.con.ver("muestreo/", "Muestra", "Abrir la muestra de la semana", lectura=20)
+        marcadas = {x["propuesta"] for x in self.medidas.get("senales", []) if "AG-05" in x["agentes"]}
+        for mp in por_revisar:
+            self.con.ver(f"polizas/{mp.poliza_id}/", "Muestra", f"Revisar la póliza {mp.poliza.folio} de la muestra", lectura=45)
+            self.con.envia("muestreo/accion/", dict(accion="revisar", muestra_poliza=mp.id, resultado="sin_observacion", nota=""), "Muestra",
+                           f"Registrar la revisión de {mp.poliza.folio}", t(pantalla=0, clic=1), tipo="decisión")
+        with self.ctx("contador"):
+            ind = mu.indicador()
+            pol_marcadas = list(Propuesta.objects.filter(id__in=marcadas, poliza__isnull=False).values_list("poliza_id", flat=True))
+            con_marca = MuestraPoliza.objects.filter(poliza_id__in=pol_marcadas).count()
+            self.medidas["muestreo"] = dict(semanas=[dict(semana=m.semana, universo=m.universo, elegidas=m.elegidas, porcentaje=str(m.porcentaje),
+                                                         criterio=m.criterio) for m in muestras],
+                                            revisadas=ind["revisadas"], ajustes=ind["ajustes"], por_100=ind["por_100"], antes=antes,
+                                            elegidas_con_marca_ag05=con_marca)
+        print(f"  Muestra: {sum(m.elegidas for m in muestras)} de {sum(m.universo for m in muestras)} pólizas en {len(muestras)} semanas · "
+              f"{ind['revisadas']} revisadas · {ind['ajustes']} ajustes · {con_marca} con marca de AG-05")
+        comprueba(muestras and ind["revisadas"] == sum(m.elegidas for m in muestras) and all(m.elegidas >= 1 for m in muestras if m.universo),
+                  "F14.6 · La muestra semanal del contador se elige y se revisa completa (supuesto: 5 % ponderado)",
+                  f"{ind['revisadas']} pólizas en {len(muestras)} semanas")
+
+    # ── F14.5 · MA-20 · Seguimiento de REP pendientes
+    def seguimiento_rep(self):
+        """Días hábiles 1 a 5 a las 09:00 la tarea abre o actualiza el seguimiento por tercero y prepara el recordatorio; el auxiliar lo
+        revisa y lo envía. El papel de IVA no cambia. C-141 y C-142 (proveedores sin REP) y V-090 (REP por 5,000.00 de 5,800.00)."""
+        from libro.tareas_cola import programar_seguimiento_rep
+        with self.ctx("fiscalista"):
+            antes = fiscal_.papel("iva", PER)
+        out = programar_seguimiento_rep(date(2027, 2, 5))
+        with self.ctx("fiscalista"):
+            despues = fiscal_.papel("iva", PER)
+            segs = list(SeguimientoRep.objects.filter(periodo=PER).order_by("tipo", "id"))
+            resumen = [dict(tipo=x.tipo, estado=x.estado, iva=str(x.iva_detenido), folios=[d["folio"] for d in x.documentos]) for x in segs]
+            borr = list(BorradorMensaje.objects.filter(tipo="rep_pendiente").order_by("id").values_list("id", "asunto"))
+        self.medidas["seguimiento_rep"] = dict(tarea=out, seguimientos=resumen, borradores=len(borr))
+        print(f"  Seguimiento REP: {out} · {resumen}")
+        cxp = [x for x in resumen if x["tipo"] == "CXP"]
+        cxc = [x for x in resumen if x["tipo"] == "CXC"]
+        comprueba(sorted(f for x in cxp for f in x["folios"]) == ["C-141", "C-142"] and sum(D(x["iva"]) for x in cxp) == D("1600.00"),
+                  "F14.5 · C-141 y C-142 abren seguimiento de REP con 1,600.00 de IVA detenido", "; ".join(f"{x['folios']} {x['iva']}" for x in cxp))
+        comprueba(any(x["estado"] == "en_disputa" and x["iva"] == "110.34" and "V-090" in x["folios"] for x in cxc),
+                  "F14.5 · V-090 queda en disputa con 110.34 (REP por 5,000.00 contra 5,800.00 aplicados)", "; ".join(f"{x['folios']} {x['estado']} {x['iva']}" for x in cxc))
+        comprueba((antes["hash"], antes["cifras"]) == (despues["hash"], despues["cifras"]), "F14.5 · La tarea de seguimiento no cambia el papel de IVA",
+                  antes["hash"][:12])
+        self.aux.ver("cartera/rep/", "Cartera", "Revisar los seguimientos de REP del mes", lectura=60)
+        r = self.aux.ver("borradores/", "Cartera", "Revisar los recordatorios de REP", lectura=30 * max(len(borr), 1))
+        for bid, asunto in borr:
+            h = ocultos(r.content.decode(), contiene=f'name="borrador" value="{bid}"') or {}
+            fuera("auxiliar", "aux_rcn", "Cartera", f"Pedir el REP por correo ({asunto[:60]})", 1)
+            self.aux.envia("borradores/accion/", dict(h, accion="enviado", medio="copiado"), "Cartera", "Marcar enviado el recordatorio de REP",
+                           t(pantalla=0, lista=1, clic=1), tipo="captura")
+
+    # ── F14.6 · Cada póliza, una decisión
+    def decisiones(self):
+        with self.ctx("contador"):
+            validadas = Propuesta.objects.filter(estado="validada").count()
+            polizas = Poliza.objects.filter(fecha_economica__gte=date(2027, 1, 1)).exclude(tipo="apertura").count()
+            manuales = Poliza.objects.filter(fecha_economica__gte=date(2027, 1, 1), propuestas__isnull=True).exclude(tipo="apertura").count()
+        ok = [r for r in BIT.filas if r["url"].endswith("validar/") and r["tipo"] == "decisión" and str(r["estado"]) in ("200", "302")]
+        en_bandeja = sum(1 for r in ok if r["url"].endswith("bandeja/validar/"))
+        capturas = sum(1 for r in ok if r["url"].endswith("polizas/validar/"))
+        self.medidas["decisiones"] = dict(validaciones=len(ok), en_bandeja=en_bandeja, capturas_manuales=capturas, propuestas_validadas=validadas,
+                                          polizas=polizas, polizas_sin_propuesta=manuales,
+                                          plegadas=sum(v for k, v in self.medidas.get("fichas", {}).items() if k.endswith("plegada")))
+        # Dos caminos, los dos de una póliza por petición: «Por validar» (una propuesta) y la captura manual del contador (D-262, costo de
+        # ventas con el reporte de almacén firmado). Ninguno recibe una lista.
+        comprueba(len(ok) == polizas and en_bandeja == validadas and capturas == manuales,
+                  "F14.6 · Cada póliza sale de una decisión individual (una petición por póliza, sin lotes)",
+                  f"{len(ok)} validaciones ({en_bandeja} en «Por validar» · {capturas} captura manual) · {validadas} propuestas validadas · {polizas} pólizas")
 
     # ── Cifras finales
     def cifras(self):

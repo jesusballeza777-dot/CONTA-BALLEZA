@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.core import signing
 from django.core.paginator import Paginator
-from django.db.models import Count
+from django.db.models import Count, Exists, OuterRef
 from django.db.models.functions import TruncMonth
 from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import redirect, render
@@ -21,9 +21,11 @@ from django.views.decorators.http import require_POST
 
 from despacho import calendario, reloj
 from despacho.bitacora import registrar
+from despacho.contexto import actual
 from despacho.permisos import puede, requiere
 
-from . import agentes, cancelaciones, cartera, clasificacion, cobertura, confianza, consultas, ingesta, lotes, metadatos, preparacion, relaciones
+from . import agentes, cancelaciones, cartera, clasificacion, cobertura, confianza, consultas, ficha_agil, ingesta, lotes, metadatos, preparacion, relaciones
+from . import senales
 from . import terceros as svc_terceros
 from .bancos import EVENTOS_BANCO, NOMBRE_EVENTO
 from .cfdi import IMPUESTOS, MAX_XML, TIPOS
@@ -266,6 +268,13 @@ def _pendientes(periodo, f=None):
         q = q.filter(nivel="N6")
     elif f.get("estado") == "aclaracion":
         q = q.filter(estado__in=("en_revision", "devuelta"))
+    agentes_hoy = senales.visibles(actual().rol)
+    if agentes_hoy:
+        # F14.6 · Una marca de AG-05 o AG-09 sube la ficha en la cola; la exposición y su Wilson no cambian (DEC-33).
+        from .models import SenalPropuesta
+        marca = SenalPropuesta.objects.filter(propuesta_id=OuterRef("pk"), agente__in=agentes_hoy,
+                                              propuesta_ia__resultado__in=("mostrada", "determinista"))
+        return q.annotate(marcada=Exists(marca)).order_by("-marcada", "-exposicion", "fecha", "id")
     return q.order_by("-exposicion", "fecha", "id")
 
 
@@ -280,10 +289,11 @@ def _siguiente(periodo, f, rol, despues_de=None):
     listas = list(_pendientes(periodo, f).filter(**_lista_para(rol)).values_list("id", "exposicion", "fecha"))
     if not listas:
         return None
+    marcadas = senales.marcadas({pid for pid, _, _ in listas} | ({despues_de.id} if despues_de is not None else set()), rol)
     if despues_de is not None:
-        clave = (-despues_de.exposicion, despues_de.fecha, despues_de.id)
+        clave = (-(despues_de.id in marcadas), -despues_de.exposicion, despues_de.fecha, despues_de.id)
         for pid, expo, fecha in listas:
-            if (-expo, fecha, pid) > clave:
+            if (-(pid in marcadas), -expo, fecha, pid) > clave:
                 return pid
     return listas[0][0]
 
@@ -419,7 +429,10 @@ def _pantalla_bandeja(request, periodo, prop=None, rechazo=None, status=200, fil
             fuera_de_periodo=prop.fecha.strftime("%Y-%m") != periodo, clas=clas, etiqueta=_etiqueta(prop),
             lectura=confianza.lectura(prop.confianza)[1], aclaraciones=clasificacion.aclaraciones_de(prop), aclaracion_abierta=abierta,
             sello=_sello(prop) if prop.estado in VIVAS else "", es_compra=bool(doc and doc.rol == "recibido"),
-            editable=bool(doc and doc.rol == "recibido" and prop.estado in VIVAS and clas))
+            editable=bool(doc and doc.rol == "recibido" and prop.estado in VIVAS and clas),
+            # F14.6 · Ficha ágil y señales: lo igual a la última validada se pliega (no se oculta); una marca nunca se pliega.
+            senales=senales.de(prop, ctx.rol) if prop.estado in VIVAS else [],
+            agil=ficha_agil.comparar(prop) if prop.estado in VIVAS else None)
     hoy = timezone.localdate()
     ini_hoy = timezone.make_aware(timezone.datetime.combine(hoy, timezone.datetime.min.time()))
     validadas_hoy = Propuesta.objects.filter(estado="validada", decidida_en__gte=ini_hoy, decidida_en__lt=ini_hoy + timedelta(days=1)).count()

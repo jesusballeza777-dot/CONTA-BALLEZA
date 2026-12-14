@@ -123,3 +123,69 @@ class PruebaRestauracion(models.Model):
 
     class Meta:
         ordering = ["-id"]
+
+
+# ══════════════════════════════════════════════════════════════════════════════ F13 · Automatización
+CAPACIDADES = [
+    ("buzon_correo", "Buzón por correo (IMAP): leer adjuntos de remitentes autorizados"),
+    ("buzon_carpeta", "Buzón por carpeta: leer archivos de una carpeta del servidor"),
+    ("correo_saliente", "Correo saliente: el botón «Enviar» de un borrador (siempre con el clic de una persona)"),
+    ("ia_lotes", "Lotes de la API de IA para la corrida nocturna (no elegibles para retención cero)"),
+    ("descarga_sat_agente", "Agente de descarga del SAT en el equipo del cliente (token de carga)"),
+    ("banco_agregador", "Conexión bancaria por agregador autorizado (sólo lectura)"),
+    ("portal_cliente", "Portal del cliente para insumos y aclaraciones"),
+]
+
+
+class Capacidad(models.Model):
+    """F13.3 · Interruptor de una capacidad que toca a terceros. Sólo se agregan renglones: el último de cada clave manda.
+    Sin renglones = apagada. Sólo la mueve el socio, con motivo (regla 7 del prompt maestro)."""
+    clave = models.CharField(max_length=40, choices=CAPACIDADES)
+    encendida = models.BooleanField()
+    motivo = models.TextField()
+    por = models.CharField(max_length=150)
+    en = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["clave", "-id"])]
+
+    def __str__(self):
+        return f"{self.clave} {'encendida' if self.encendida else 'apagada'} por {self.por}"
+
+
+ESTADOS_TRABAJO = [("encolada", "Encolada"), ("corriendo", "Corriendo"), ("terminada", "Terminada"), ("fallida", "Fallida"),
+                   ("cancelada", "Cancelada")]
+VIVOS = ("encolada", "corriendo", "terminada")
+
+
+class TrabajoCola(models.Model):
+    """F13.1 · Un trabajo de la cola: qué tarea, en qué RFC, como qué usuario, con qué clave de idempotencia y cómo terminó.
+
+    La misma clave (RFC|tarea|clave) con un trabajo vivo o terminado no crea otro: encolar dos veces lo mismo deja uno solo.
+    Un trabajo fallido o cancelado sí admite uno nuevo con la misma clave (reintento de una persona o de la siguiente corrida).
+    """
+    nombre = models.CharField(max_length=80)
+    rfc = models.CharField(max_length=13)
+    usuario = models.CharField(max_length=150)
+    periodo = models.CharField(max_length=7, blank=True, default="")
+    argumentos = models.JSONField(default=dict)
+    clave = models.CharField(max_length=300)
+    cola = models.CharField(max_length=40, default="general")
+    estado = models.CharField(max_length=12, choices=ESTADOS_TRABAJO, default="encolada")
+    intentos = models.IntegerField(default=0)
+    max_intentos = models.IntegerField(default=1)
+    creada_en = models.DateTimeField(default=timezone.now)
+    iniciada_en = models.DateTimeField(null=True, blank=True)
+    terminada_en = models.DateTimeField(null=True, blank=True)
+    duracion_ms = models.IntegerField(null=True, blank=True)
+    error = models.CharField(max_length=300, blank=True, default="")
+    resultado = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [models.UniqueConstraint(fields=["clave"], condition=models.Q(estado__in=VIVOS), name="trabajo_clave_viva")]
+        indexes = [models.Index(fields=["rfc", "-id"])]
+
+    def __str__(self):
+        return f"{self.nombre} {self.rfc} {self.estado}"

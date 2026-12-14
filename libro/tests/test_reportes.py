@@ -449,8 +449,11 @@ class PaqueteConReportes(Base):
         cerrado_y_emitido(self)
         with self.con():
             p = expediente.preparar(PER, "Dueño", "Diciembre cierra con utilidad de 11,650.00.")
-            self.assertEqual(sorted(p.contenido["reportes"]), ["antiguedad_clientes", "antiguedad_proveedores", "compras_pagos",
-                                                               "concentracion_clientes", "concentracion_proveedores", "ventas_cobros"])
+            # F14.1 · MA-08 · además de los seis reportes de F11, la cédula (resumen y detalle) de cada cuenta con movimiento.
+            cedulas = sorted(f"conciliacion|{cb.cuenta_id}|{parte}" for cb in reportes.cuentas_con_movimiento(PER) for parte in ("detalle", "resumen"))
+            self.assertTrue(cedulas)
+            self.assertEqual(sorted(p.contenido["reportes"]), sorted(["antiguedad_clientes", "antiguedad_proveedores", "compras_pagos",
+                                                                      "concentracion_clientes", "concentracion_proveedores", "ventas_cobros"] + cedulas))
             v = p.contenido["reportes"]["ventas_cobros"]
             self.assertEqual((v["totales"]["facturado"], v["totales"]["por_cobrar"], v["version"]),
                              (p.contenido["ventas_y_cobros"]["facturado"], p.contenido["ventas_y_cobros"]["por_cobrar"], "Cierre v1"))
@@ -462,11 +465,12 @@ class PaqueteConReportes(Base):
             self.assertLessEqual(len(p.contenido["reportes"]["concentracion_clientes"]["filas"]), 6)          # cinco principales y el resto
             self.assertEqual([(m["documento"], m["formato"]) for m in p.manifiesto[6:]],
                              [("Reporte · Ventas y cobros · compras y pagos", "PDF y Excel"),
-                              ("Reporte · Cartera por antigüedad y concentración", "PDF y Excel")])
+                              ("Reporte · Cartera por antigüedad y concentración", "PDF y Excel"),
+                              ("Reporte · Cédulas de conciliación bancaria", "PDF y Excel")])          # F14.1
             self.assertTrue(all(ok for _, ok in expediente.verificar(p)))
             self.assertEqual(len(expediente.verificar(p)), 5)
             p = expediente.aprobar(p.id, p.hash)
-            self.assertEqual([d["clave"] for d in expediente.documentos(p)], ["estados", "ventas_compras", "cartera"])
+            self.assertEqual([d["clave"] for d in expediente.documentos(p)], ["estados", "ventas_compras", "cartera", "conciliacion"])
             # Los archivos salen de la copia congelada: aunque el cálculo cambiara, el paquete entrega lo que se aprobó.
             with mock.patch.object(reportes, "ventas_cobros", side_effect=AssertionError("no se recalcula")), \
                     mock.patch.object(estados, "calcular", side_effect=AssertionError("no se recalcula")):

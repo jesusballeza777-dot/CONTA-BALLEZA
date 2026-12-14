@@ -606,8 +606,58 @@ ENCABEZADOS = {"uuid": "uuid", "folio fiscal": "uuid", "folio": "folio", "docume
                "insoluto": "saldo", "saldo insoluto": "saldo"}
 
 
-def _leer_relacion(contenido):
-    """Lee la relación del agente: CSV con columnas uuid, folio (opcional) y saldo. Es dato de un tercero: se valida todo."""
+def _leer_relacion(contenido, tercero=None):
+    """Lee la relación del agente: CSV con columnas uuid, folio (opcional) y saldo, o Excel (F14.4) con el mapeo recordado del
+    cliente o, si no hay, por alias. Es dato de un tercero: se valida todo. Devuelve (renglones, cómo se leyó)."""
+    if contenido[:2] == b"PK":
+        return _leer_relacion_excel(contenido, tercero)
+    return _leer_relacion_csv(contenido), "CSV"
+
+
+def _leer_relacion_excel(contenido, tercero=None):
+    """F14.4 · MA-09 · El Excel tal como lo saca el sistema del cliente (título, encabezado más abajo, renglón de total). El mapeo
+    que ya aprobó el contador para ese cliente (`mapeo_archivo`, tipo cartera) manda; sin él, los alias deterministas. Un renglón
+    sin UUID (venta de mostrador sin CFDI) se conserva: es una diferencia «sin CFDI», no un error."""
+    from . import mapeos
+    from .agentes import Descartada
+    from .models import MapeoArchivo
+    try:
+        filas = mapeos.tabla(contenido)
+    except mapeos.ErrorMapeo as e:
+        raise ErrorCartera("CMP-1", e.mensaje)
+    q = MapeoArchivo.objects.filter(tipo="cartera")
+    recordado = (q.filter(tercero=tercero) if tercero is not None else q.filter(tercero__isnull=True)).order_by("-aprobado_en", "-version").first()
+    if recordado is not None:
+        definicion, como = recordado.definicion, f"Excel · mapeo {recordado.clave} v{recordado.version}"
+    else:
+        definicion, como = mapeos.por_alias(filas, "cartera"), "Excel · alias"
+    if definicion is None:
+        raise ErrorCartera("CMP-MAPEO", "No hay un mapeo aprobado para la relación de este cliente y los alias no la reconocen: "
+                                        "propón el mapeo (AG-12) y que el contador lo apruebe.")
+    try:
+        renglones, _, resumen = mapeos.aplicar(definicion, filas, "cartera")
+        if resumen.get("total_vacio"):
+            como += " · sin total de control: " + resumen["total_vacio"]
+    except Descartada as d:
+        raise ErrorCartera("CMP-MAPEO", f"La relación no se lee con el mapeo ({como}): {d}.")
+    if len(renglones) > MAX_RENGLONES:
+        raise ErrorCartera("CMP-3", f"La relación excede {MAX_RENGLONES:,} renglones: divídela por cliente.")
+    salida, vistos = [], set()
+    for n, r in enumerate(renglones, start=1):
+        u = str(r.get("uuid") or "").strip()
+        if u and u in vistos:
+            raise ErrorCartera("CMP-4", f"Renglón {n}: el UUID {u} viene repetido.")
+        vistos.add(u)
+        saldo = Decimal(r["saldo"])
+        if saldo != saldo.quantize(CENT):
+            raise ErrorCartera("CMP-4", f"Renglón {n}: el saldo trae más de dos decimales.")
+        salida.append(dict(uuid=u, folio=str(r.get("folio") or "").strip()[:60], saldo=saldo.quantize(CENT)))
+    if not salida:
+        raise ErrorCartera("CMP-1", "La relación no trae renglones.")
+    return salida, como
+
+
+def _leer_relacion_csv(contenido):
     try:
         texto = contenido.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -666,7 +716,7 @@ def comparar_externa(nombre, contenido: bytes, tipo, corte, tercero=None):
     _exigir("comparar_cartera", "Tu función consulta la cartera: la comparación la carga el auxiliar o el contador.")
     if tipo not in NOMBRES:
         raise ErrorCartera("CMP-2", "La comparación es de clientes (CXC) o de proveedores (CXP).")
-    externos = _leer_relacion(contenido)
+    externos, como = _leer_relacion(contenido, tercero)
     fuente, _ = guardar_original(nombre, contenido, origen="comparacion_cartera")
     candado(f"comparacion|{fuente.id}|{tipo}|{corte}|{tercero.id if tercero else 0}")
     previa = ComparacionExterna.objects.filter(fuente=fuente, tipo=tipo, corte=corte, tercero=tercero).first()
@@ -689,7 +739,11 @@ def comparar_externa(nombre, contenido: bytes, tipo, corte, tercero=None):
         if f is None:
             if x["saldo"] == 0:
                 continue                                              # ellos lo tienen en cero y para nosotros no hay saldo: nada que aclarar
-            if x["uuid"] in todas:
+            if not x["uuid"]:
+                clase = "no_registrada_por_nosotros"                   # F14.4 · venta sin CFDI en su sistema (V-101)
+                fila["nota"] = f"Su relación trae {x['folio'] or 'un documento'} sin UUID: sin CFDI no hay documento en el despacho."
+                fila["sin_cfdi"] = True
+            elif x["uuid"] in todas:
                 clase = "importe_distinto"
                 fila.update(folio=todas[x["uuid"]][0], saldo_despacho="0.00",
                             nota="Para el despacho ese documento es de otro tercero o es posterior al corte.")
@@ -722,6 +776,18 @@ def comparar_externa(nombre, contenido: bytes, tipo, corte, tercero=None):
         cuenta[clase] += 1
         detalle.append(dict(uuid=u, folio_externo="", saldo_externo=None, folio=f.doc.folio, saldo_despacho=str(f.saldo), clase=clase,
                             nombre=DIFERENCIAS[clase][0], tratamiento=DIFERENCIAS[clase][1], nota="Documento abierto que su relación no trae."))
+    # Decisión 10 · La tolerancia de redondeo por documento rotula; nunca absorbe (la diferencia sigue en la lista).
+    tolerancia = parametros.decision("redondeo.tolerancia", corte)
+    for fila in detalle:
+        if fila["clase"] != "importe_distinto" or fila.get("saldo_despacho") in (None, ""):
+            continue
+        dif = abs(Decimal(fila["saldo_despacho"]) - Decimal(fila["saldo_externo"]))
+        if tolerancia == parametros.PENDIENTE:
+            fila["rotulo"] = f"Importe distinto por {fm(dif)} (tolerancia pendiente: decisión 10)"
+        elif dif <= Decimal(tolerancia):
+            fila["rotulo"] = f"Importe distinto · dentro de tolerancia ({fm(dif)} ≤ {fm(Decimal(tolerancia))})"
+        else:
+            fila["rotulo"] = f"Importe distinto por {fm(dif)}"
     ctx = actual()
     comp = ComparacionExterna.objects.create(
         tipo=tipo, tercero=tercero, corte=corte, fuente=fuente, renglones=len(externos), coinciden=cuenta["coincide"],
@@ -729,7 +795,8 @@ def comparar_externa(nombre, contenido: bytes, tipo, corte, tercero=None):
         solo_externo=cuenta["no_registrada_por_nosotros"], saldo_despacho=sum((f.saldo for f in propias.values()), CERO),
         saldo_externo=sum((x["saldo"] for x in externos), CERO), detalle=detalle, hecha_por=ctx.nombre_usuario, hecha_en=timezone.now())
     registrar("COMPARACION_EXTERNA", {"comparacion": comp.id, "tipo": tipo, "tercero": tercero.id if tercero else None, "corte": corte.isoformat(),
-                                      "huella": fuente.huella, "renglones": len(externos), **cuenta})
+                                      "huella": fuente.huella, "renglones": len(externos), "lectura": como, **cuenta})
+    comp.lectura = como                       # cómo se leyó (CSV, alias o mapeo, y si faltó el total de control): para la pantalla
     return comp, True
 
 
@@ -758,3 +825,31 @@ def del_comprobante(doc):
         e.cfdi = refs.get(e.aplicacion.uuid_cfdi)
     f.clave = {"CXC": "clientes", "CXP": "proveedores"}.get(c.tipo, "clientes")
     return f
+
+
+# ══════════════════════════════════════════════════════════════════ F14.4 · La comparación de cada semana
+def comparar_ultimas():
+    """Lunes 08:00 · La última relación de clientes y de proveedores que llegó por el buzón: su comparación (la hizo el buzón al
+    procesarla; si no, se hace ahora, idempotente) y el borrador `diferencias_cartera` para que una persona lo revise y lo envíe.
+    No toca el libro ni envía nada. Devuelve un renglón por tipo con lo que encontró."""
+    from . import borradores
+    from .models import Insumo
+    out = {}
+    for tipo in ("CXC", "CXP"):
+        i = (Insumo.objects.filter(tipo="cartera", estado="procesado", datos__tipo_cartera=tipo).select_related("fuente")
+             .order_by("-recibido_en", "-id").first())
+        if i is None:
+            out[tipo] = dict(estado="sin_relacion", mensaje="No ha llegado por el buzón una relación de este tipo.")
+            continue
+        comp = ComparacionExterna.objects.filter(pk=(i.resultado or {}).get("comparacion")).first()
+        if comp is None:
+            from .buzon import contenido_de
+            comp, _ = comparar_externa(i.fuente.nombre, contenido_de(i), tipo, date.fromisoformat(i.datos["corte"]))
+        diferencias = sum(1 for f in comp.detalle if f.get("clase") not in ("coincide", "en_transito"))
+        if not diferencias:
+            out[tipo] = dict(estado="sin_diferencias", comparacion=comp.id, insumo=i.id)
+            continue
+        b, nuevo = borradores.preparar_diferencias(comp.id)
+        out[tipo] = dict(estado="borrador", comparacion=comp.id, insumo=i.id, borrador=b.id, nuevo=nuevo, diferencias=diferencias)
+    return out
+

@@ -212,6 +212,8 @@ class Caso:
     alerta: str = ""
     usa_modelo: bool = True
     extra: dict = field(default_factory=dict)        # datos del servidor para verificar (no viajan al modelo)
+    adjuntos: list = field(default_factory=list)     # F13.4 · PDF o imagen en base64: viajan como bloque, nunca en el prompt
+    esquema: dict | None = None                      # F13.5 · esquema propio del caso (AG-11 tiene uno por tipo)
 
 
 _EXISTE = {"poliza": Poliza, "documento": DocumentoFiscal, "cartera": DocumentoCartera, "movimiento": MovimientoBancario,
@@ -417,7 +419,8 @@ def activo(agente):
 def _umbrales(hoy=None):
     hoy = hoy or reloj.hoy()
     return dict(casos_minimos=parametros.entero("ia.evaluacion.casos_minimos", hoy),
-                acierto_minimo=parametros.entero("ia.evaluacion.acierto_minimo", hoy))
+                acierto_minimo=parametros.entero("ia.evaluacion.acierto_minimo", hoy),
+                descarte_maximo=parametros.entero("ia.evaluacion.descarte_maximo", hoy))
 
 
 @transaccion_empresa
@@ -477,7 +480,7 @@ def _modelo_actual(a):
     if not a.usa_modelo:
         return SIN_MODELO
     try:
-        p = ia.proveedor()
+        p = ia.proveedor(a.clave)
     except Exception:
         p = None
     return getattr(p, "modelo", None) or SIN_MODELO
@@ -804,30 +807,119 @@ def _entrada(a, caso):
                 citas=[dict(tipo=c["tipo"], id=str(c["id"])) for c in caso.citas])
 
 
-def _llamar(prov, a, entrada):
-    """Hasta dos intentos (§13.2 · Continuidad). Devuelve (salida, intentos, error, modelo)."""
+def _llamar(prov, a, entrada, adjuntos=(), esquema=None):
+    """Hasta dos intentos (§13.2 · Continuidad). Devuelve (salida, intentos, error, modelo, uso, latencia_ms).
+
+    F13.4 · El proveedor puede devolver (texto, modelo) o (texto, modelo, uso); el uso se suma entre intentos (ambos cuestan).
+    Los adjuntos sólo se pasan a un proveedor que los recibe: los de prueba de F08 siguen con su firma de tres argumentos."""
+    import time
     error, modelo = "", getattr(prov, "modelo", "") or SIN_MODELO
+    uso, inicio = dict(entrada=0, salida=0, cache=0), time.monotonic()
+    esquema = esquema or ESQUEMAS.get(a.clave, ESQUEMA_COMENTARIO)
     for intento in (1, 2):
         try:
-            texto, modelo = prov.completar(prompt_de(a), entrada, ESQUEMAS.get(a.clave, ESQUEMA_COMENTARIO))
+            if adjuntos:
+                r = prov.completar(prompt_de(a), entrada, esquema, adjuntos=adjuntos)
+            else:
+                r = prov.completar(prompt_de(a), entrada, esquema)
+            texto, modelo = r[0], r[1]
+            for k, v in (r[2] if len(r) > 2 and isinstance(r[2], dict) else {}).items():
+                if k in uso:
+                    uso[k] += max(0, int(v or 0))
             salida = json.loads(texto)
             if not isinstance(salida, dict):
                 raise ValueError("la respuesta no es un objeto JSON")
             json.dumps(salida, ensure_ascii=False).encode("utf-8")     # un sustituto suelto no se puede guardar
             if "\\u0000" in json.dumps(salida):
                 raise ValueError("la respuesta trae un carácter nulo")
-            return salida, intento, "", modelo
+            return salida, intento, "", modelo, uso, int((time.monotonic() - inicio) * 1000)
         except Exception as e:                                # cualquier fallo del proveedor: el flujo determinista sigue
             error = _texto(f"{type(e).__name__}: {e}", 200)
-    return None, 2, error, modelo
+    return None, 2, error, modelo, uso, int((time.monotonic() - inicio) * 1000)
+
+
+# ══════════════════════════════════════════════════════════════════════════════ F13.4 · Costo y presupuesto (N-07)
+def precios_de(modelo, fecha=None):
+    """Precios por millón de tokens del modelo (entrada, salida, caché) a la fecha, o None si falta alguno."""
+    fecha = fecha or reloj.hoy()
+    base = f"ia.precio.{parametros.clave_modelo(modelo)}"
+    p = {k: parametros.decimal(f"{base}.{k}", fecha) for k in ("entrada", "salida", "cache")}
+    return None if any(v is None for v in p.values()) else p
+
+
+def costo_de(modelo, uso, fecha=None):
+    """Costo estimado en dólares (6 decimales). Sin precios del modelo, None: lo que falta se ve."""
+    precios = precios_de(modelo, fecha)
+    if not any(uso.values()):
+        return Decimal("0")
+    if precios is None:
+        return None
+    total = sum((Decimal(uso[k]) * precios[k] for k in ("entrada", "salida", "cache")), Decimal("0")) / Decimal(1_000_000)
+    return total.quantize(Decimal("0.000001"))
+
+
+def _limites_mes(fecha):
+    from datetime import datetime, time as hora
+    from zoneinfo import ZoneInfo
+    zona = ZoneInfo(getattr(settings, "DESPACHO_ZONA", "America/Monterrey"))
+    inicio = datetime.combine(fecha.replace(day=1), hora.min, zona)
+    from datetime import timedelta
+    sig = (fecha.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return inicio, datetime.combine(sig, hora.min, zona)
+
+
+def _mes_de_gasto(fecha=None):
+    """El gasto se mide en tiempo real (`propuesta_ia.creado_en` es la hora del servidor): el mes calendario de hoy, aunque una
+    demostración fije otra fecha operativa. Los parámetros (tope y precios) se leen a la fecha operativa."""
+    return fecha or timezone.localdate()
+
+
+def costo_mes(fecha=None, agente=None):
+    """Lo gastado en el mes de la fecha (dólares), por todos los agentes o por uno."""
+    inicio, fin = _limites_mes(_mes_de_gasto(fecha))
+    qs = PropuestaIA.objects.filter(creado_en__gte=inicio, creado_en__lt=fin)
+    if agente:
+        qs = qs.filter(agente=agente)
+    return (qs.aggregate(s=Sum("costo_estimado"))["s"] or Decimal("0")).quantize(Decimal("0.000001"))
+
+
+def costo_por_agente(fecha=None):
+    inicio, fin = _limites_mes(_mes_de_gasto(fecha))
+    filas = (PropuestaIA.objects.filter(creado_en__gte=inicio, creado_en__lt=fin).values("agente")
+             .annotate(costo=Sum("costo_estimado"), entrada=Sum("tokens_entrada"), salida=Sum("tokens_salida"), cache=Sum("tokens_cache")))
+    return {f["agente"]: f for f in filas}
+
+
+def bloqueo_presupuesto(prov, fecha=None):
+    """Por qué no se puede llamar a un modelo con costo, o None. Un proveedor sin costo (simulado) no tiene tope.
+
+    Decisiones pendientes bloquean con su código (prompt maestro): sin presupuesto decidido por el socio, IA-PRESUPUESTO;
+    sin precio del modelo, IA-PRECIO; con el presupuesto agotado, IA-TOPE."""
+    if prov is None or getattr(prov, "costo_cero", getattr(prov, "nombre", "") != "anthropic"):
+        return None
+    fecha = fecha or reloj.hoy()
+    tope = parametros.decimal("ia.presupuesto_mensual", fecha)
+    if tope is None:
+        return ("IA-PRESUPUESTO", "El presupuesto mensual de IA no está decidido (lo decide el socio y lo captura el contador en "
+                                  "«ia.presupuesto_mensual»): no se llama a un modelo con costo.")
+    modelo = getattr(prov, "modelo", "") or SIN_MODELO
+    if precios_de(modelo, fecha) is None:
+        return ("IA-PRECIO", f"Faltan los precios del modelo {modelo[:60]} en «ia.precio.{parametros.clave_modelo(modelo)}.*»: "
+                             "sin ellos no se puede vigilar el presupuesto.")
+    gastado = costo_mes()
+    if gastado >= tope:
+        return ("IA-TOPE", f"Se alcanzó el presupuesto mensual de IA: {gastado} de {tope} dólares.")
+    return None
 
 
 def _resolver(a, caso, prov):
     """Decide qué se registra de un caso. No escribe. La llamada al modelo ocurre fuera de toda transacción; la verificación
     lee con el rol de sólo lectura."""
+    uso = dict(entrada=0, salida=0, cache=0, latencia=0)
+
     def r(resultado, motivo="", contenido=None, modelo=SIN_MODELO, salida=None, intentos=0, fallo=False):
         return dict(modelo=modelo, salida=salida, intentos=intentos, verificada=resultado in ("mostrada", "determinista"),
-                    resultado=resultado, motivo=motivo, contenido=contenido or {}, fallo=fallo)
+                    resultado=resultado, motivo=motivo, contenido=contenido or {}, fallo=fallo, uso=dict(uso))
 
     if caso.abstencion:
         return r("abstencion", caso.abstencion)
@@ -836,7 +928,8 @@ def _resolver(a, caso, prov):
             return r("determinista", "Sin modelo disponible: se publica la versión determinista." if a.usa_modelo and caso.usa_modelo else "",
                      caso.determinista)
         return r("abstencion", "Sin base suficiente y sin modelo disponible: no opina.")
-    salida, intentos, error, modelo = _llamar(prov, a, _entrada(a, caso))
+    salida, intentos, error, modelo, gasto, latencia = _llamar(prov, a, _entrada(a, caso), caso.adjuntos, caso.esquema)
+    uso.update(gasto, latencia=latencia)
     if salida is None:
         if caso.determinista is not None:
             return r("determinista", f"El análisis falló dos veces ({error}): se publica la versión determinista (RQ-39).", caso.determinista,
@@ -883,10 +976,20 @@ def _guardar(a, caso, disparador, modo, r, huellas):
         agente=a.clave, clave=caso.clave, entrada_hash=huella, disparador=disparador, modo=modo, modelo=r["modelo"],
         prompt_version=a.prompt, reglas_version=a.reglas, entrada=_entrada(a, caso), salida=r["salida"], intentos=r["intentos"],
         verificada=r["verificada"], resultado=r["resultado"], motivo=r["motivo"], contenido=r["contenido"], alerta=alerta_de(caso),
-        creado_por=ctx.nombre_usuario, creado_en=timezone.now())
+        creado_por=ctx.nombre_usuario, creado_en=timezone.now(), **_uso_de(r))
     registrar("IA_PROPUESTA", {"propuesta": p.id, "agente": a.clave, "clave": caso.clave, "modelo": r["modelo"], "resultado": r["resultado"],
-                               "verificada": r["verificada"], "alerta": bool(p.alerta)})
+                               "verificada": r["verificada"], "alerta": bool(p.alerta), "costo": str(p.costo_estimado)})
     return p, True
+
+
+def _uso_de(r):
+    u = r.get("uso") or {}
+    tokens = {k: int(u.get(k, 0) or 0) for k in ("entrada", "salida", "cache")}
+    costo = costo_de(r.get("modelo"), tokens) if any(tokens.values()) else Decimal("0")
+    if costo is None:
+        costo = Decimal("0")                                  # sin precio: el tablero lo dice («precio pendiente»)
+    return dict(tokens_entrada=tokens["entrada"], tokens_salida=tokens["salida"], tokens_cache=tokens["cache"],
+                latencia_ms=int(u.get("latencia", 0) or 0), costo_estimado=costo)
 
 
 def _procesar(a, caso, prov, disparador, modo):
@@ -914,10 +1017,17 @@ def correr(agente, periodo=None, disparador="manual", hoy=None):
     periodo = periodo or actual().periodo or f"{calendario.habil_anterior(hoy or reloj.hoy()):%Y-%m}"
     with como_agente():
         casos = LECTORES[agente](periodo=periodo, hoy=hoy)
-    prov = _proveedor() if a.usa_modelo else None
+    prov = _proveedor(agente) if a.usa_modelo else None
     tope = int(getattr(settings, "IA_MAX_CASOS", 200) or 0)
-    out, sin_analizar = [], 0
+    out, sin_analizar, bloqueo = [], 0, None
     for caso in casos:
+        llama = prov is not None and a.usa_modelo and caso.usa_modelo and not caso.abstencion
+        if llama and _previa(a, caso, _huellas(a, caso, prov)) is None:
+            bloqueo = bloqueo or bloqueo_presupuesto(prov)
+            if bloqueo:
+                # F13.4 · Presupuesto agotado o sin decidir: no se llama al modelo y se publica la versión determinista.
+                registrar_fallo(agente, f"{bloqueo[0]} · {bloqueo[1]}", evento="IA_TOPE")
+                prov, llama = None, False
         llama = prov is not None and a.usa_modelo and caso.usa_modelo and not caso.abstencion
         nuevo = _previa(a, caso, _huellas(a, caso, prov)) is None
         if llama and nuevo and (not ia.encendida() or modo_de(agente) == "suspendido"):
@@ -937,14 +1047,34 @@ def correr(agente, periodo=None, disparador="manual", hoy=None):
     return out
 
 
+def procesar_caso(agente, caso, disparador="manual"):
+    """F13.5 · F13.6 · Un caso suelto de un agente que trabaja por pedido (AG-11 sobre un insumo, AG-12 sobre un archivo).
+
+    Las mismas reglas que `correr`: dos llaves, agente no suspendido, presupuesto, verificación en el servidor y registro en
+    `propuesta_ia`. Devuelve la propuesta, o None si la IA está apagada o el agente suspendido."""
+    a = _agente(agente)
+    if not ia.encendida():
+        return None
+    modo = modo_de(agente)
+    if modo == "suspendido":
+        return None
+    prov = _proveedor(agente) if a.usa_modelo else None
+    if prov is not None and _previa(a, caso, _huellas(a, caso, prov)) is None:
+        bloqueo = bloqueo_presupuesto(prov)
+        if bloqueo:
+            registrar_fallo(agente, f"{bloqueo[0]} · {bloqueo[1]}", evento="IA_TOPE")
+            prov = None
+    return _procesar(a, caso, prov, disparador, modo)
+
+
 @transaccion_empresa
 def registrar_fallo(agente, error, evento="IA_FALLO"):
     registrar(evento, {"agente": agente, "error": _texto(error, 300)})
 
 
-def _proveedor():
+def _proveedor(agente=None):
     try:
-        return ia.proveedor()
+        return ia.proveedor(agente)
     except Exception:
         return None                                           # proveedor mal configurado: se publica la versión determinista
 
@@ -1203,7 +1333,7 @@ def preguntar(pregunta):
                            filtros_permitidos=dict(tipo="polizas | facturas", desde="AAAA-MM", hasta="AAAA-MM", tercero="texto",
                                                    cuenta="código 000-00-000", importe_min="número", importe_max="número", texto="texto")),
                 alerta=ALERTA_INYECCION if parece_instruccion(pregunta) else "")
-    p = _procesar(a, caso, _proveedor(), "pregunta", modo)
+    p = _procesar(a, caso, _proveedor("AG-07"), "pregunta", modo)
     filtros, citas = {}, []
     if p.resultado == "mostrada":
         filtros = p.contenido["filtros"]
@@ -1274,15 +1404,94 @@ def evaluar(agente, conjunto="dictaminados"):
         raise ErrorAgente("AGE-2", f"{agente} es determinista: no se evalúa.")
     if not ia.encendida():
         raise ErrorAgente("AGE-10", "La IA está apagada: enciéndela para evaluar un agente.")
-    prov = _proveedor() if a.usa_modelo else None
+    prov = _proveedor(agente) if a.usa_modelo else None
     if agente == "AG-01":
         with como_agente():
             a01, pares = _casos_ag01(int(getattr(settings, "IA_MAX_CASOS", 200) or 200))
         casos, respondidos, aciertos, resultado = _medir_ag01(prov, a01, pares)       # el modelo, fuera de toda transacción
+    elif agente in ("AG-11", "AG-12"):
+        casos, respondidos, aciertos, resultado = _medir_conjunto(a, prov, conjunto)   # el modelo, fuera de toda transacción
     else:
         with como_agente():
             casos, respondidos, aciertos, resultado = _medir_decisiones(agente)
     return _guardar_evaluacion(a, conjunto, casos, respondidos, aciertos, resultado)
+
+
+def _medir_conjunto(a, prov, conjunto):
+    """F13.8 · AG-11 y AG-12 contra los documentos dictaminados (`docs/anexos/evaluacion/AG-xx/*.caso.json`) y contra las
+    lecturas que una persona ya decidió. Reporta aceptadas sin editar, falsas alarmas, abstenciones, descartadas por la
+    verificación y costo por caso, por modelo."""
+    from pathlib import Path
+    carpeta = Path(conjunto) if conjunto not in (None, "", "dictaminados") else Path(settings.BASE_DIR) / "docs" / "anexos" / "evaluacion" / a.clave
+    cuenta = Counter()
+    costo, detalle = Decimal("0"), []
+    for f in sorted(carpeta.glob("*.caso.json")) if carpeta.is_dir() else []:
+        dictamen = json.loads(f.read_text(encoding="utf-8"))
+        archivo = carpeta / dictamen["archivo"]
+        if not archivo.is_file():
+            continue
+        contenido = archivo.read_bytes()
+        caso = _caso_de_evaluacion(a.clave, dictamen, contenido)
+        r = _resolver(a, caso, prov)
+        tokens = {k: int(r["uso"].get(k, 0) or 0) for k in ("entrada", "salida", "cache")}
+        costo += costo_de(r["modelo"], tokens) or Decimal("0")
+        if r["resultado"] == "mostrada":
+            datos = r["contenido"].get("datos") or r["contenido"].get("resumen") or {}
+            igual = _coincide(dictamen.get("esperado"), datos) if a.clave == "AG-11" else True
+            cuenta["aceptadas_sin_editar" if igual else "falsas_alarmas"] += 1
+        elif r["resultado"] == "descartada":
+            cuenta["descartadas"] += 1
+        else:
+            cuenta["abstenciones"] += 1
+        detalle.append(dict(archivo=dictamen["archivo"], resultado=r["resultado"], motivo=_texto(r["motivo"], 160)))
+    if a.clave == "AG-11":                                    # lo que las personas ya decidieron de lecturas reales
+        from .models import LecturaDocumento
+        for l in LecturaDocumento.objects.exclude(estado="propuesta").filter(decidida_por__isnull=False):
+            cuenta[{"aceptada": "aceptadas_sin_editar", "corregida": "editadas", "descartada": "falsas_alarmas"}[l.estado]] += 1
+    casos = sum(cuenta.values())
+    respondidos = cuenta["aceptadas_sin_editar"] + cuenta["falsas_alarmas"] + cuenta["editadas"]
+    aciertos = cuenta["aceptadas_sin_editar"]
+    modelo = getattr(prov, "modelo", "") or SIN_MODELO
+    por_caso = (costo / casos).quantize(Decimal("0.000001")) if casos else Decimal("0")
+    return casos, respondidos, aciertos, dict(metodo="conjunto dictaminado y lecturas decididas", modelo=modelo, conteo=dict(cuenta),
+                                              costo=str(costo), costo_por_caso=str(por_caso), detalle=detalle[:50])
+
+
+def _caso_de_evaluacion(agente, dictamen, contenido):
+    if agente == "AG-11":
+        from . import lector
+        tipo = dictamen["tipo"]
+        adjunto = lector.adjunto_de(contenido)
+        return Caso(clave=f"eval|{dictamen['archivo']}", datos=dict(nombre=dictamen["archivo"], tipo=tipo, periodo="",
+                                                                     texto=lector.texto_pdf(contenido)),
+                    adjuntos=[adjunto] if adjunto else [], esquema=lector.ESQUEMAS_LECTURA[tipo],
+                    extra=dict(tipo=tipo, periodo=None, nombre=dictamen["archivo"], contenido=contenido,
+                               terminaciones=dictamen.get("terminaciones", [])))
+    from . import mapeos
+    caso = mapeos.caso_mapeo(dictamen["archivo"], contenido, dictamen["tipo"])
+    caso.clave = f"eval|{dictamen['archivo']}"
+    return caso
+
+
+def _coincide(esperado, datos):
+    """Lo leído coincide con el dictamen en los campos que el dictamen trae (importes al centavo, textos sin mayúsculas)."""
+    if not isinstance(esperado, dict):
+        return True
+    for k, v in esperado.items():
+        if k == "movimientos":
+            if len(v) != len(datos.get(k) or []):
+                return False
+            continue
+        if v in (None, ""):
+            continue
+        a, b = str(v).strip().lower(), str(datos.get(k, "")).strip().lower()
+        try:
+            if Decimal(a) != Decimal(b):
+                return False
+        except (InvalidOperation, ValueError):
+            if a != b:
+                return False
+    return True
 
 
 @transaccion_empresa
@@ -1293,10 +1502,16 @@ def _guardar_evaluacion(a, conjunto, casos, respondidos, aciertos, resultado):
     aprobada = bool(umbrales["casos_minimos"] is not None and umbrales["acierto_minimo"] is not None
                     and casos >= umbrales["casos_minimos"] and respondidos > 0 and acierto >= umbrales["acierto_minimo"])
     ctx = actual()
+    descartadas = int((resultado.get("conteo") or {}).get("descartadas", 0))
+    descarte = (Decimal(100 * descartadas) / Decimal(casos)).quantize(Decimal("0.1")) if casos else Decimal("0.0")
+    if aprobada and umbrales.get("descarte_maximo") is not None and descarte > umbrales["descarte_maximo"]:
+        aprobada = False                                      # F13.8 · demasiadas salidas que no cuadran: no se activa
     ev = Evaluacion.objects.create(agente=a.clave, conjunto=_texto(conjunto, 80), modelo=_modelo_actual(a), prompt_version=f"{a.prompt}/{a.reglas}",
                                    casos=casos, respondidos=respondidos, aciertos=aciertos,
-                                   resultado=dict(resultado, acierto=str(acierto), cobertura=str(cobertura)), umbrales=umbrales,
-                                   aprobada=aprobada, creado_por=ctx.nombre_usuario, creado_en=timezone.now())
+                                   resultado=dict(resultado, acierto=str(acierto), cobertura=str(cobertura), descarte=str(descarte)),
+                                   umbrales=umbrales,
+                                   aprobada=aprobada, creado_por=ctx.nombre_usuario, creado_en=timezone.now(),
+                                   costo=Decimal(str(resultado.get("costo", "0"))))
     registrar("IA_EVALUACION", {"evaluacion": ev.id, "agente": a.clave, "casos": casos, "respondidos": respondidos, "aciertos": aciertos,
                                 "acierto": str(acierto), "aprobada": aprobada})
     if not aprobada and modo_de(a.clave) == "activa":
@@ -1313,15 +1528,29 @@ def tablero():
     ultimas = {}
     for ev in Evaluacion.objects.order_by("id"):
         ultimas[ev.agente] = ev
+    costos = costo_por_agente()                               # F13.4 · lo gastado en el mes, por agente (dólares)
     filas = []
     for a in AGENTES.values():
         modo = modo_de(a.clave) if a.orquestado else "determinista"
+        c = costos.get(a.clave) or {}
         filas.append(dict(agente=a, modo=modo, nombre_modo=ESTADOS.get(modo, "Determinista · siempre encendido"),
                           evaluacion=ultimas.get(a.clave), conteos=conteos.get(a.clave, Counter()),
-                          total=sum(conteos.get(a.clave, Counter()).values())))
+                          total=sum(conteos.get(a.clave, Counter()).values()),
+                          costo=(c.get("costo") or Decimal("0")).quantize(Decimal("0.0001")),
+                          tokens=int(c.get("entrada") or 0) + int(c.get("salida") or 0) + int(c.get("cache") or 0)))
     return filas
 
 
-__all__ = ["AGENTES", "ErrorAgente", "Descartada", "Caso", "correr", "analizar", "preguntar", "decidir", "evaluar", "activar", "suspender",
+def presupuesto(fecha=None):
+    """El tope del mes (parámetro decidido por el socio) y lo gastado; None si el tope sigue pendiente."""
+    fecha = fecha or reloj.hoy()
+    return dict(tope=parametros.decimal("ia.presupuesto_mensual", fecha), gastado=costo_mes())
+
+
+__all__ = ["AGENTES", "ErrorAgente", "Descartada", "Caso", "correr", "analizar", "procesar_caso", "costo_mes", "bloqueo_presupuesto", "preguntar", "decidir", "evaluar", "activar", "suspender",
            "reanudar", "observaciones", "sugerencia", "propuestas", "vigentes", "tablero", "modo_de", "activo", "parece_instruccion",
            "anotar_clasificacion", "anotar_nota", "existe", "verificar_comentario", "verificar_cuenta", "verificar_filtros", "cifras_del_texto"]
+
+
+# F13.5 · F13.6 · Los agentes que trabajan por pedido se declaran en su módulo (AGENTES, ESQUEMAS, VERIFICADORES, LECTORES).
+from . import lector, mapeos  # noqa: E402,F401

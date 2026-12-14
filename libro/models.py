@@ -2,6 +2,7 @@
 
 Sólo se pueden consultar dentro de `contexto_empresa()`: el search_path apunta al esquema del RFC de la ruta.
 """
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 
 
@@ -1726,6 +1727,7 @@ class Evaluacion(models.Model):
     aprobada = models.BooleanField()
     creado_por = models.TextField()
     creado_en = models.DateTimeField()
+    costo = models.DecimalField(max_digits=18, decimal_places=6, default=0)      # F13.8
 
     class Meta:
         managed = False
@@ -1774,6 +1776,12 @@ class PropuestaIA(models.Model):
     decidida_por = models.TextField(null=True)
     decidida_en = models.DateTimeField(null=True)
     hallazgo = models.ForeignKey(Hallazgo, null=True, on_delete=models.DO_NOTHING, related_name="propuestas_ia")
+    # F13.4 · uso y costo estimado de la consulta (precios en parámetros, con fuente y vigencia)
+    tokens_entrada = models.IntegerField(default=0)
+    tokens_salida = models.IntegerField(default=0)
+    tokens_cache = models.IntegerField(default=0)
+    latencia_ms = models.IntegerField(default=0)
+    costo_estimado = models.DecimalField(max_digits=18, decimal_places=6, default=0)
 
     class Meta:
         managed = False
@@ -2046,3 +2054,186 @@ class NominaExterna(models.Model):
         managed = False
         db_table = "nomina_externa"
         ordering = ["-fecha", "-id"]
+
+
+# ═══════════════════════════════════════════════════════════════════════ F13 · buzón, lecturas, mapeos y borradores
+class Insumo(models.Model):
+    """F13.2 · N-02 · Un archivo que llegó al buzón: canal, tipo, qué se hizo con él o por qué no."""
+    fuente = models.ForeignKey(FuenteArchivo, on_delete=models.DO_NOTHING, related_name="insumos")
+    canal = models.TextField()
+    remitente = models.TextField(default="")
+    asunto = models.TextField(default="")
+    recibido_por = models.TextField()
+    recibido_en = models.DateTimeField()
+    tipo = models.TextField(null=True)
+    tipo_por = models.TextField(null=True)
+    estado = models.TextField(default="recibido")
+    destino = models.TextField(default="")
+    resultado = models.JSONField(default=dict)
+    datos = models.JSONField(default=dict)
+    codigo = models.TextField(default="")
+    motivo = models.TextField(default="")
+    periodo = models.CharField(max_length=7, null=True)
+    duplicado_de = models.ForeignKey("self", null=True, on_delete=models.DO_NOTHING, related_name="duplicados", db_column="duplicado_de")
+    procesado_por = models.TextField(null=True)
+    procesado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "insumo"
+        ordering = ["-id"]
+
+
+class RemitenteAutorizado(models.Model):
+    correo = models.TextField()
+    nombre = models.TextField()
+    tipos = ArrayField(models.TextField(), default=list)
+    alta_por = models.TextField()
+    alta_en = models.DateTimeField()
+    baja_por = models.TextField(null=True)
+    baja_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "remitente_autorizado"
+        ordering = ["correo", "-id"]
+
+
+class LecturaDocumento(models.Model):
+    """F13.5 · N-03 · Lo que AG-11 leyó de un documento no estructurado; sólo una persona lo acepta o lo corrige."""
+    insumo = models.ForeignKey(Insumo, on_delete=models.DO_NOTHING, related_name="lecturas")
+    tipo = models.TextField()
+    propuesta_ia = models.ForeignKey(PropuestaIA, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    datos = models.JSONField(default=dict)
+    cuadra = models.BooleanField()
+    estado = models.TextField(default="propuesta")
+    motivo = models.TextField(default="")
+    datos_confirmados = models.JSONField(null=True)
+    huella_vista = models.CharField(max_length=64, null=True)
+    decidida_por = models.TextField(null=True)
+    decidida_en = models.DateTimeField(null=True)
+    creado_por = models.TextField()
+    creado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "lectura_documento"
+        ordering = ["-id"]
+
+
+class MapeoArchivo(models.Model):
+    """F13.6 · N-04 · Mapeo de columnas de un archivo que no es bancario (cartera, almacén, vales), por versión."""
+    clave = models.TextField()
+    tipo = models.TextField()
+    tercero = models.ForeignKey(Tercero, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    version = models.IntegerField()
+    definicion = models.JSONField()
+    fuente = models.TextField()
+    propuesta_ia = models.ForeignKey(PropuestaIA, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    aprobado_por = models.TextField()
+    aprobado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "mapeo_archivo"
+        ordering = ["clave", "-version"]
+
+
+class BorradorMensaje(models.Model):
+    """F13.7 · N-05 · Borrador de un mensaje al cliente: lo redacta la máquina, lo edita y lo envía una persona."""
+    clave = models.TextField()
+    tipo = models.TextField()
+    periodo = models.CharField(max_length=7, null=True)
+    destinatario = models.TextField(default="")
+    asunto = models.TextField()
+    cuerpo = models.TextField()
+    cifras = models.JSONField(default=list)
+    citas = models.JSONField(default=list)
+    origen = models.TextField()
+    propuesta_ia = models.ForeignKey(PropuestaIA, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    estado = models.TextField(default="borrador")
+    editado_por = models.TextField(null=True)
+    editado_en = models.DateTimeField(null=True)
+    enviado_por = models.TextField(null=True)
+    enviado_en = models.DateTimeField(null=True)
+    medio = models.TextField(null=True)
+    huella_final = models.CharField(max_length=64, null=True)
+    motivo = models.TextField(default="")
+    creado_por = models.TextField()
+    creado_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "borrador_mensaje"
+        ordering = ["-id"]
+
+
+class SeguimientoRep(models.Model):
+    """F14.5 · MA-20 · REP pendientes de un tercero en un periodo: documentos, IVA detenido y estado. No es el diario."""
+    tercero = models.ForeignKey(Tercero, on_delete=models.DO_NOTHING, related_name="+")
+    tipo = models.CharField(max_length=3)
+    periodo = models.CharField(max_length=7)
+    documentos = models.JSONField(default=list)
+    iva_detenido = models.DecimalField(max_digits=18, decimal_places=2, default=0)
+    estado = models.TextField(default="abierto")
+    borrador = models.ForeignKey(BorradorMensaje, null=True, on_delete=models.DO_NOTHING, related_name="+")
+    abierto_en = models.DateTimeField()
+    actualizado_en = models.DateTimeField()
+    cerrado_por = models.TextField(null=True)
+    cerrado_en = models.DateTimeField(null=True)
+    motivo_cierre = models.TextField(default="")
+
+    class Meta:
+        managed = False
+        db_table = "seguimiento_rep"
+        ordering = ["periodo", "tipo", "tercero_id"]
+
+
+
+class SenalPropuesta(models.Model):
+    """F14.6 · MA-05 · La marca de AG-05 (atípico) o AG-09 (sin CFDI) sobre una propuesta antes de validarla. Ordena la cola y pide
+    atención; nunca valida ni cambia la propuesta, su huella o su Wilson."""
+    propuesta = models.ForeignKey(Propuesta, on_delete=models.DO_NOTHING, related_name="senales")
+    agente = models.TextField()
+    propuesta_ia = models.ForeignKey(PropuestaIA, on_delete=models.DO_NOTHING, related_name="+")
+    creada_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "senal_propuesta"
+        ordering = ["id"]
+
+
+class Muestra(models.Model):
+    """F14.6 · MA-05 · V-18 · La muestra semanal de lo validado que revisa el contador (semilla de la semana y el RFC)."""
+    semana = models.CharField(max_length=8)
+    desde = models.DateField()
+    hasta = models.DateField()
+    porcentaje = models.DecimalField(max_digits=5, decimal_places=2)
+    criterio = models.TextField()
+    semilla = models.CharField(max_length=64)
+    universo = models.IntegerField()
+    elegidas = models.IntegerField()
+    creada_por = models.TextField()
+    creada_en = models.DateTimeField()
+
+    class Meta:
+        managed = False
+        db_table = "muestra"
+        ordering = ["-semana"]
+
+
+class MuestraPoliza(models.Model):
+    muestra = models.ForeignKey(Muestra, on_delete=models.DO_NOTHING, related_name="polizas")
+    poliza = models.ForeignKey(Poliza, on_delete=models.DO_NOTHING, related_name="+")
+    peso = models.DecimalField(max_digits=9, decimal_places=4)
+    motivos = models.JSONField(default=list)
+    resultado = models.TextField(null=True)
+    nota = models.TextField(default="")
+    revisada_por = models.TextField(null=True)
+    revisada_en = models.DateTimeField(null=True)
+
+    class Meta:
+        managed = False
+        db_table = "muestra_poliza"
+        ordering = ["muestra_id", "id"]

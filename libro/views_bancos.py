@@ -5,6 +5,7 @@ la rectificación que aprueba el contador, la conciliación, la caja chica y los
 diario: identificar deja UNA propuesta en «Por validar» y sólo `contabilizar()` publica, póliza por póliza. La empresa y
 el periodo salen de la ruta.
 """
+import hashlib
 from collections import Counter
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -107,6 +108,89 @@ def cuenta_alta(request, rfc, periodo):
     return redirect("libro:bancos", rfc=rfc, periodo=periodo)
 
 
+# ══════════════════════════════════════════════════════════════════ F14.2 · MA-01 · Mapeos: probar, proponer (AG-12), aprobar
+def _original_de(fuente_id):
+    """Los bytes de un original guardado, verificados contra su huella (el archivo con que se probó el mapeo)."""
+    import hashlib
+    from .models import FuenteArchivo
+    from .originales import ruta_absoluta
+    fa = FuenteArchivo.objects.filter(pk=fuente_id).first() if str(fuente_id or "").isdigit() else None
+    if fa is None:
+        raise ErrorBanco("BAN-MAPEO", "Vuelve a subir el archivo: el que se probó ya no está.")
+    datos = ruta_absoluta(request_empresa(), fa.ruta).read_bytes()
+    if hashlib.sha256(datos).hexdigest() != fa.huella:
+        raise ErrorBanco("BAN-MAPEO", "El original no coincide con su huella: no se usa.")
+    return fa, datos
+
+
+def request_empresa():
+    from despacho.contexto import actual
+    return actual().empresa
+
+
+@requiere("ver")
+def mapeos(request, rfc, periodo):
+    """Versiones de cada mapeo con su fuente; «Probar con un archivo» (sin importar); «Proponer mapeo» con alias o AG-12; «Aprobar»."""
+    from . import mapeos as mp
+    from .models import MapeoBancario
+    from .originales import guardar_original
+    cuentas = list(CuentaBancaria.objects.select_related("cuenta").order_by("cuenta_id"))
+    versiones = {}
+    for m in MapeoBancario.objects.order_by("clave", "-version"):
+        versiones.setdefault(m.clave, []).append(m)
+    ctx = dict(cuentas=cuentas, versiones=sorted(versiones.items()), usos={c.mapeo_clave for c in cuentas}, prueba=None, propuesta=None,
+               **_permisos(request.contexto.rol), **MENU)
+    if request.method == "POST":
+        P, accion = request.POST, request.POST.get("accion")
+        try:
+            cb = _cuenta(P.get("cuenta_bancaria"))
+            if accion in ("probar", "proponer"):
+                if not puede(request.contexto.rol, "importar_banco"):
+                    registrar("PERMISO_DENEGADO", {"permiso": "importar_banco", "ruta": request.path})
+                    return render(request, "despacho/sin_permiso.html", {"permiso": "probar mapeos"}, status=403)
+                f = request.FILES.get("archivo")
+                if f is None:
+                    raise ErrorBanco("BAN-FORMATO", "Elige el archivo del banco.")
+                contenido = leer_carga(f, MAX_BYTES)
+                if contenido is None:
+                    raise ErrorBanco("BAN-FORMATO", f"El archivo excede {MAX_BYTES // 1048576} MB.")
+                fa, _ = guardar_original(f.name, contenido, origen="mapeo_bancario")
+                ctx.update(cb=cb, archivo=f.name, fuente_id=fa.id)
+                if accion == "probar":
+                    try:
+                        ctx["prueba"] = bancos.probar_mapeo(cb, f.name, contenido)
+                    except ErrorBanco as e:
+                        ctx["prueba_error"] = f"{e.codigo} · {e.mensaje}"
+                else:
+                    try:
+                        r = mp.proponer(f.name, contenido, "banco")
+                        definicion = mp.definicion_bancaria(r["definicion"], r["resumen"])
+                        ctx["propuesta"] = dict(origen=r["origen"], definicion=definicion, resumen=r["resumen"],
+                                                propuesta_ia=r["propuesta"].id if r["propuesta"] else None,
+                                                prueba=bancos.probar_mapeo(cb, f.name, contenido, definicion))
+                    except (mp.ErrorMapeo, ErrorBanco) as e:
+                        ctx["prueba_error"] = f"{e.codigo} · {e.mensaje}"
+            elif accion == "aprobar":
+                if not puede(request.contexto.rol, "mantener_bancos"):
+                    registrar("PERMISO_DENEGADO", {"permiso": "mantener_bancos", "ruta": request.path})
+                    return render(request, "despacho/sin_permiso.html", {"permiso": "aprobar mapeos"}, status=403)
+                fa, contenido = _original_de(P.get("fuente_id"))
+                r = mp.proponer(fa.nombre, contenido, "banco")              # se recalcula en el servidor: nada viene del navegador
+                definicion = mp.definicion_bancaria(r["definicion"], r["resumen"])
+                m = bancos.aprobar_mapeo_propuesto(cb, P.get("clave"), P.get("fuente"), definicion, fa.nombre, contenido,
+                                                   propuesta_ia=r["propuesta"].id if r["propuesta"] else None,
+                                                   usar_en_cuenta=P.get("usar_en_cuenta") == "1")
+                messages.success(request, f"Mapeo «{m.clave}» v{m.version} aprobado" + (f"; {cb.alias} se lee con él." if cb.mapeo_clave == m.clave else "."))
+                return redirect("libro:banco_mapeos", rfc=rfc, periodo=periodo)
+            else:
+                raise ErrorBanco("BAN-DATOS", "Acción desconocida.")
+        except mp.ErrorMapeo as e:
+            messages.error(request, f"{e.codigo} · {e.mensaje}")
+        except ErrorBanco as e:
+            _error(request, e)
+    return render(request, "libro/banco_mapeos.html", _base(request, **ctx))
+
+
 # ══════════════════════════════════════════════════════════════════ Una cuenta: estados y movimientos (B-21)
 @requiere("ver")
 def cuenta(request, rfc, periodo, cb_id):
@@ -170,6 +254,9 @@ def _avisar_layout(request, resultados):
     n = Counter(x["estado"] for x in resultados)
     messages.info(request, f"Layout: {n.get('confirmado', 0)} confirmado(s), {n.get('aclaracion', 0)} a aclaración, "
                            f"{n.get('rectificacion', 0)} a rectificación, {n.get('rechazado', 0)} rechazado(s), {n.get('sin_cambio', 0)} sin cambio.")
+    if n.get("sin_confirmar") or n.get("no_confirmado"):
+        messages.info(request, f"Plantilla: {n.get('sin_confirmar', 0)} renglón(es) sin «confirma» y {n.get('no_confirmado', 0)} que el cliente "
+                               "dijo que no: siguen por identificar.")
     for x in resultados:
         if x["estado"] in ("rechazado", "aclaracion", "rectificacion"):
             (messages.error if x["estado"] == "rechazado" else messages.warning)(request, f"{x['mov_id']}: {x['mensaje']}")
@@ -207,6 +294,19 @@ def plantilla(request, rfc, periodo, cb_id):
     resp = HttpResponse(texto.encode("utf-8-sig"), content_type="text/csv; charset=utf-8")
     resp["Content-Disposition"] = (f'attachment; filename="layout_{request.contexto.rfc}_{cb.cuenta_id}_{periodo}_'
                                    f'{timezone.localtime():%Y%m%d_%H%M}.csv"')
+    return resp
+
+
+@requiere("exportar")
+def plantilla_excel(request, rfc, periodo, cb_id):
+    """F14.3 · MA-02 · La plantilla en Excel con candidato, marca, puntaje, motivo y la columna «confirma» vacía."""
+    cb = _cuenta(cb_id)
+    contenido, n, conteo = bancos.plantilla_layout_excel(cb, periodo)
+    registrar("EXPORTACION", {"reporte": "plantilla_layout", "formato": "xlsx", "filtros": {"cuenta": cb.cuenta_id, "periodo": periodo},
+                              "renglones": n, "marcas": conteo, "huella": hashlib.sha256(contenido).hexdigest()})
+    resp = HttpResponse(contenido, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = (f'attachment; filename="layout_{request.contexto.rfc}_{cb.cuenta_id}_{periodo}_'
+                                   f'{timezone.localtime():%Y%m%d_%H%M}.xlsx"')
     return resp
 
 

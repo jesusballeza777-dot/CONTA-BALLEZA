@@ -140,6 +140,8 @@ def proponer_consumo(fondo, fecha, clave=None):
     ValeCaja.objects.filter(pk__in=[v.pk for v in vales]).update(consumo=clave)
     registrar("PROPUESTA_LISTA", {"propuesta": p.id, "documento": clave, "version": 1, "huella": p.hash, "regla": p.regla_version,
                                   "pendiente": "", "nivel": "N1", "vales": [v.folio for v in vales]})
+    from . import senales
+    senales.al_nacer(p)                              # F14.6 · AG-09: gasto sin CFDI enlazado (con IA)
     return p
 
 

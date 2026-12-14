@@ -1,0 +1,7 @@
+GASOLINERA NORTE
+RFC GAS020202CD2
+Fecha 2027-01-08
+Gasolina magna
+Subtotal 800.00
+IVA 128.00
+Total 928.00

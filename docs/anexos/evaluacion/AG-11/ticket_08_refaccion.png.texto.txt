@@ -1,0 +1,7 @@
+REFACCIONES EXPRESS
+RFC REF080808OP8
+Fecha 2027-01-22
+Refaccion menor
+Subtotal 350.00
+IVA 56.00
+Total 406.00

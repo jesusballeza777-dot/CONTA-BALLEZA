@@ -1,0 +1,14 @@
+{
+ "tipo": "ticket",
+ "archivo": "ticket_03_ferreteria.png",
+ "esperado": {
+  "fecha": "2027-01-10",
+  "rfc_emisor": "FER030303EF3",
+  "emisor": "FERRETERIA LA LLAVE",
+  "concepto": "Tornillos y pintura",
+  "subtotal": "250.00",
+  "iva": "40.00",
+  "total": "290.00",
+  "uuid": null
+ }
+}

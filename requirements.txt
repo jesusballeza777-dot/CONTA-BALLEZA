@@ -5,4 +5,6 @@ defusedxml>=0.7
 lxml>=5
 pypdf>=5
 reportlab>=4
+procrastinate[django]>=3,<4
+# Opcional (F13): sólo para regenerar los documentos sintéticos de evaluación (libro/sintetico_documentos.py) →  pip install Pillow
 # Opcional (F08): sólo con DESPACHO_IA_PROVEEDOR=anthropic →  pip install anthropic

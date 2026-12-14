@@ -69,6 +69,16 @@ def contexto_empresa(empresa, usuario=None, rol="", periodo=None):
         except Exception:
             # Si la conexión quedó en mal estado, se cierra para que ningún rol ni esquema se herede.
             connection.close()
+    # F13.1 · Lo que se encoló dentro de la empresa se registra al salir de ella (la cola vive en el esquema común, que el rol
+    # de la empresa no puede escribir). Sólo si el bloque terminó bien: lo que falló no deja trabajos encolados.
+    # Un encolado que falla no tumba la respuesta de la persona: queda en el registro y la tarea de cada 10 minutos lo recoge.
+    pendientes = ctx.extra.pop("al_salir", [])
+    for f in pendientes:
+        try:
+            f()
+        except Exception:
+            import logging
+            logging.getLogger("despacho.cola").exception("No se pudo encolar un trabajo al salir de %s", ctx.empresa.rfc)
 
 
 class EscrituraDesdeAgente(RuntimeError):

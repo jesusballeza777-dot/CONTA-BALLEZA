@@ -1,0 +1,14 @@
+{
+ "tipo": "ticket",
+ "archivo": "ticket_01_papeleria.png",
+ "esperado": {
+  "fecha": "2027-01-05",
+  "rfc_emisor": "PAP010101AB1",
+  "emisor": "PAPELERIA DEL CENTRO",
+  "concepto": "Hojas y toner",
+  "subtotal": "500.00",
+  "iva": "80.00",
+  "total": "580.00",
+  "uuid": null
+ }
+}

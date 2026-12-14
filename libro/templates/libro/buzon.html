@@ -1,0 +1,24 @@
+{% extends "despacho/base.html" %}{% load static %}{% block titulo %}Buzón · {{ empresa.rfc }}{% endblock %}{% block m_buz %}on{% endblock %}{% block contenido %}
+<div class="kick">F13.2 · Buzón de insumos</div><h1>Buzón de {{ empresa.rfc }}</h1>
+<p class="small">Todo lo que llega (CFDI, ZIP, metadatos, layout, cartera, estados bancarios, tickets, acuses) entra por aquí y se guarda <b>tal cual</b>, con su huella, antes de leerse. El sistema reconoce el tipo con reglas y lo manda al importador que ya existe; lo que no pudo leer queda a la vista con su código y su motivo. Nada se valida ni se contabiliza desde el buzón: las pólizas siguen esperando una decisión por póliza.</p>
+<p class="small" id="canales">Canales automáticos: correo <b>{% if correo %}encendido{% else %}apagado{% endif %}</b> · carpeta <b>{% if carpeta %}encendida{% else %}apagada{% endif %}</b> (los enciende el socio). Responsable del buzón: <b id="responsable">{{ responsable|default:"sin definir" }}</b>{% if not responsable %} — sin responsable, el correo y la carpeta no corren (TAREA_CANCELADA){% endif %}.</p>
+{% if puede_buzon %}<form method="post" enctype="multipart/form-data" action="{% url 'libro:buzon_subir' empresa.rfc ctx.periodo %}" id="subir_buzon" class="box"
+ hx-post="{% url 'libro:buzon_subir' empresa.rfc ctx.periodo %}" hx-encoding="multipart/form-data" hx-target="#filas_buzon" hx-swap="outerHTML">{% csrf_token %}
+<label>Archivos (puedes elegir o arrastrar varios) <input type="file" name="archivos" multiple required></label> <button class="p">Subir al buzón</button>
+<span class="small">Máximo 50 MB por archivo. El mismo archivo otra vez, por cualquier canal, queda como duplicado con 0 efectos.</span></form>{% endif %}
+{% include "libro/_buzon_filas.html" %}
+<h2>Lo que no llegó a guardarse</h2>
+<div class="tabla-scroll"><table id="rechazos_buzon"><thead><tr><th scope="col">Cuándo</th><th scope="col">Canal</th><th scope="col">Archivo o remitente</th><th scope="col">Código</th><th scope="col">Motivo</th></tr></thead>
+{% for r in rechazos %}<tr><td class="small">{{ r.momento|date:"d/m/Y H:i" }}</td><td>{{ r.canal }}</td><td class="small">{{ r.nombre|default:r.remitente }}</td><td><span class="st blq">{{ r.codigo }}</span></td><td class="small">{{ r.mensaje }}</td></tr>
+{% empty %}<tr><td colspan="5">Nada rechazado antes de guardarse.</td></tr>{% endfor %}</table></div>
+<h2>Remitentes autorizados (correo)</h2>
+<p class="small">Sólo los adjuntos de estos remitentes, enviados a <span class="mono">insumos+{{ empresa.rfc }}@…</span>, entran al buzón. El asunto y el cuerpo se guardan como dato y nunca se interpretan.</p>
+<div class="tabla-scroll"><table id="remitentes"><thead><tr><th scope="col">Correo</th><th scope="col">Nombre</th><th scope="col">Tipos</th><th scope="col">Alta</th>{% if puede_mantener %}<th scope="col"></th>{% endif %}</tr></thead>
+{% for r in remitentes %}<tr><td class="mono">{{ r.correo }}</td><td>{{ r.nombre }}</td><td class="small">{{ r.tipos|join:", "|default:"todos" }}</td><td class="small">{{ r.alta_por }} · {{ r.alta_en|date:"d/m/Y" }}</td>
+{% if puede_mantener %}<td><form method="post" action="{% url 'libro:buzon_remitente' empresa.rfc ctx.periodo %}" class="inline">{% csrf_token %}<input type="hidden" name="remitente" value="{{ r.id }}"><button name="accion" value="baja">Dar de baja</button></form></td>{% endif %}</tr>
+{% empty %}<tr><td colspan="5">Sin remitentes autorizados.</td></tr>{% endfor %}</table></div>
+{% if puede_mantener %}<form method="post" action="{% url 'libro:buzon_remitente' empresa.rfc ctx.periodo %}" class="inline" id="alta_remitente">{% csrf_token %}
+<label>Correo <input type="email" name="correo" required maxlength="200"></label> <label>Nombre <input type="text" name="nombre" required maxlength="120"></label> <button name="accion" value="alta">Autorizar</button></form>
+<form method="post" action="{% url 'libro:buzon_responsable' empresa.rfc ctx.periodo %}" class="inline" id="definir_responsable">{% csrf_token %}
+<label>Responsable del buzón (usuario) <input type="text" name="usuario" required maxlength="150"></label> <label>Fuente <input type="text" name="fuente" required maxlength="200" placeholder="Política del despacho"></label> <label>Desde <input type="date" name="desde" required></label> <button>Definir</button></form>{% endif %}
+{% endblock %}{% block scripts %}<script src="{% static 'despacho/htmx.min.js' %}"></script>{% endblock %}

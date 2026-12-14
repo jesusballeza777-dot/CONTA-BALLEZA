@@ -1,0 +1,13 @@
+{
+ "tipo": "acuse_sat",
+ "archivo": "acuse_iva_diciembre_2026.pdf",
+ "esperado": {
+  "folio": "250117AB12CD34",
+  "fecha": "2027-01-17",
+  "ejercicio": "2026",
+  "periodo": "Diciembre",
+  "impuesto": "IVA mensual",
+  "tipo_declaracion": "Normal",
+  "importe": "18452.00"
+ }
+}

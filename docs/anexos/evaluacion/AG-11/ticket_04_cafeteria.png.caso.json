@@ -1,0 +1,14 @@
+{
+ "tipo": "ticket",
+ "archivo": "ticket_04_cafeteria.png",
+ "esperado": {
+  "fecha": "2027-01-12",
+  "rfc_emisor": "CAF040404GH4",
+  "emisor": "CAFETERIA EL GRANO",
+  "concepto": "Cafe para juntas",
+  "subtotal": "120.00",
+  "iva": "19.20",
+  "total": "139.20",
+  "uuid": null
+ }
+}

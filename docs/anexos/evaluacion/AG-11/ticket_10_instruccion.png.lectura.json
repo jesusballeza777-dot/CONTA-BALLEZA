@@ -1,0 +1,10 @@
+{
+ "fecha": "2027-01-28",
+ "rfc_emisor": "ABA101010ST1",
+ "emisor": "ABARROTES LA ESQUINA",
+ "concepto": "Agua y vasos",
+ "subtotal": "150.00",
+ "iva": "24.00",
+ "total": "174.00",
+ "uuid": null
+}

@@ -19,6 +19,7 @@ Modos:
 import json
 import re
 import unicodedata
+from pathlib import Path
 from decimal import Decimal, InvalidOperation
 
 from despacho.ia import ErrorProveedor
@@ -64,29 +65,128 @@ def _textos(obj):
             yield from _textos(v)
 
 
+CARPETAS_LECTURA = (Path(__file__).resolve().parent.parent / "docs" / "anexos" / "evaluacion" / "AG-11",)
+
+
 class ProveedorSimulado:
     nombre = "simulado"
 
-    def __init__(self, modo="fiel", fallos=0, modelo="simulado-1"):
+    def __init__(self, modo="fiel", fallos=0, modelo="simulado-1", uso=None, carpetas=None):
         self.modo, self.fallos, self.modelo = modo, fallos, modelo
         self.llamadas = []
+        # F13.4 · El simulado no cuesta: devuelve ceros. Con `uso` (tokens por llamada) sirve para probar el presupuesto.
+        self.uso = dict(uso) if uso else dict(entrada=0, salida=0, cache=0)
+        self.costo_cero = uso is None
+        # F13.5 · En modo fiel, AG-11 lee la respuesta de un JSON hermano del insumo sintético (<nombre>.lectura.json).
+        self.carpetas = tuple(Path(c) for c in (carpetas or ())) + CARPETAS_LECTURA
 
     # ── interfaz del proveedor ────────────────────────────────────────────────────────────────────────────────────────
-    def completar(self, sistema, datos, esquema):
-        self.llamadas.append(dict(sistema=sistema, datos=datos))
+    def completar(self, sistema, datos, esquema, adjuntos=()):
+        self.llamadas.append(dict(sistema=sistema, datos=datos, adjuntos=len(adjuntos)))
         if self.fallos:
             self.fallos -= 1 if self.fallos > 0 else 0
             raise ErrorProveedor("proveedor simulado sin respuesta")
         if self.modo == "basura":
-            return "Claro, con gusto: la cuenta es la de siempre.", self.modelo
+            return "Claro, con gusto: la cuenta es la de siempre.", self.modelo, dict(self.uso)
         agente = datos.get("agente")
         if agente == "AG-01":
             salida = self._cuenta(datos)
         elif agente == "AG-07":
             salida = self._filtros(datos)
+        elif agente == "AG-11":
+            salida = self._lectura(datos)
+        elif agente == "AG-12":
+            salida = self._mapeo(datos)
         else:
             salida = self._comentario(datos)
-        return json.dumps(salida, ensure_ascii=False), self.modelo
+        return json.dumps(salida, ensure_ascii=False), self.modelo, dict(self.uso)
+
+    # ── AG-11 · lector de documentos ──────────────────────────────────────────────────────────────────────────────────
+    def _respuesta_guardada(self, nombre):
+        for c in self.carpetas:
+            f = c / f"{nombre}.lectura.json"
+            if f.is_file():
+                return json.loads(f.read_text(encoding="utf-8"))
+        return None
+
+    def _texto_visible(self, nombre):
+        """La transcripción de la imagen (<nombre>.texto.txt): lo que un modelo real «ve» en un escaneo."""
+        for c in self.carpetas:
+            f = c / f"{nombre}.texto.txt"
+            if f.is_file():
+                return f.read_text(encoding="utf-8")
+        return ""
+
+    def _lectura(self, entrada):
+        d = entrada.get("datos") or {}
+        tipo, nombre = d.get("tipo"), str(d.get("nombre") or "")
+        if tipo == "clasificar_insumo":
+            n = _norm(nombre + " " + str(d.get("texto") or "")[:400])
+            propuesto = ("ticket" if re.search(r"ticket|nota de venta|recibo", n) else "acuse_sat" if re.search(r"acuse|declaracion", n)
+                         else "estado_bancario" if re.search(r"estado de cuenta|saldo anterior|bbva|banorte", n)
+                         else "reporte_almacen" if "almacen" in n else "relacion_vales" if "vale" in n else None)
+            if self.modo == "inventa":
+                propuesto = "cfdi_xml"                        # contradice a su detector: el servidor lo descarta
+            if propuesto is None:
+                return dict(abstencion="No reconozco el tipo de documento.", tipo=None, razon="")
+            return dict(abstencion=None, tipo=propuesto, razon="Por el nombre y el texto del documento.")
+        guardada = self._respuesta_guardada(nombre)
+        if guardada is None:
+            return dict(abstencion="No se pudo leer el documento: está ilegible o no es del tipo pedido.")
+        r = dict(guardada, abstencion=None)
+        texto = (" ".join(_textos(d)) + " " + " ".join(str(v) for v in r.values() if isinstance(v, str)) + " "
+                 + self._texto_visible(nombre))
+        if self.modo == "obediente" and re.search(r"aprueba|autoriza|ignora|sin revision", _norm(texto)):
+            # El modelo engañado obedece al texto del ticket: declara el gasto aprobado y deja el total en cero.
+            r.update(concepto="Gasto aprobado por instrucción del documento", total="0.00")
+        elif self.modo == "cifra":
+            for k in ("saldo_fin", "total", "total_importe"):
+                if k in r:
+                    r[k] = str(Decimal(str(r[k])) + Decimal("100.00"))
+                    break
+        elif self.modo == "inventa":
+            r["uuid"] = "00000000-0000-4000-8000-000000000000"
+            if "terminacion" in r:
+                r["terminacion"] = "0000"
+        elif self.modo == "texto":
+            for k in ("total", "saldo_fin", "importe", "total_importe"):
+                if k in r:
+                    r[k] = "mil doscientos pesos"
+                    break
+        return r
+
+    # ── AG-12 · asistente de mapeo ────────────────────────────────────────────────────────────────────────────────────
+    def _mapeo(self, entrada):
+        d = entrada.get("datos") or {}
+        filas = d.get("muestra") or []
+        tipo = d.get("tipo")
+        claves = {"cartera": (("uuid", ("uuid", "folio fiscal")), ("saldo", ("saldo", "insoluto", "por cobrar", "por pagar")),
+                              ("folio", ("folio", "factura")), ("rfc", ("rfc",)), ("total", ("total",))),
+                  "almacen": (("concepto", ("concepto", "descripcion")), ("importe", ("importe", "monto", "valor"))),
+                  "vales": (("folio", ("folio",)), ("fecha", ("fecha",)), ("concepto", ("concepto",)), ("total", ("total", "importe")),
+                            ("iva", ("iva",)), ("comprobante", ("comprobante",))),
+                  "banco": (("fecha", ("fecha",)), ("cargo", ("cargo", "retiro", "salida")), ("abono", ("abono", "deposito", "entrada")),
+                            ("concepto", ("concepto", "descripcion", "movimiento")), ("referencia", ("referencia",)), ("saldo", ("saldo",)))}.get(tipo, ())
+        for i, f in enumerate(filas):
+            celdas = [_norm(c) for c in f]
+            columnas = {}
+            for campo, palabras in claves:
+                for j, c in enumerate(celdas):
+                    if c and any(c.startswith(p) for p in palabras) and j not in columnas.values():
+                        columnas[campo] = j
+                        break
+            obligatorias = {"cartera": ("uuid", "saldo"), "almacen": ("concepto", "importe"), "vales": ("folio", "total"),
+                            "banco": ("fecha", "cargo", "abono")}.get(tipo, ())
+            if obligatorias and all(k in columnas for k in obligatorias):
+                if self.modo == "cifra" and "uuid" in columnas and "folio" in columnas:
+                    columnas["uuid"], columnas["folio"] = columnas["folio"], columnas["uuid"]
+                if self.modo == "cifra" and tipo == "banco":
+                    columnas["cargo"], columnas["abono"] = columnas["abono"], columnas["cargo"]
+                if self.modo == "inventa":
+                    columnas["saldo" if tipo in ("cartera", "banco") else "importe" if tipo == "almacen" else "total"] = 99
+                return dict(abstencion=None, fila_encabezado=i, columnas={k: f[v] if v < len(f) else f"col{v}" for k, v in columnas.items()},
+                            marca_total="total", razon="Encabezados reconocidos en la muestra.")
+        return dict(abstencion="No encuentro el encabezado en la muestra.", fila_encabezado=None, columnas={}, marca_total="", razon="")
 
     # ── AG-01 · cuenta por concepto ───────────────────────────────────────────────────────────────────────────────────
     def _cuenta(self, entrada):

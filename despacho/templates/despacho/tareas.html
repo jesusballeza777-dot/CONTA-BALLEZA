@@ -1,0 +1,11 @@
+{% extends "despacho/base.html" %}{% block titulo %}Tareas{% endblock %}{% block contenido %}
+<div class="kick">F13.1 · Cola de tareas</div><h1>Tareas en la cola</h1>
+<p><a href="{% url 'portafolio' %}">← Empresas</a></p>
+<p class="small">Modo de la cola: <b id="modo_cola">{{ modo }}</b>. Cada tarea corre como una persona con permiso en su empresa, que se comprueba al empezar y antes de escribir; si el permiso se revocó, la tarea se cancela sin escribir. {% if es_socio %}Ves las tareas de todas las empresas.{% else %}Ves las tareas de las empresas que llevas como contador.{% endif %} Aquí sólo se consultan: ninguna tarea valida, aprueba, firma, cierra ni envía.</p>
+<div class="tabla-scroll"><table id="tareas"><thead><tr><th scope="col">#</th><th scope="col">Tarea</th><th scope="col">Empresa</th><th scope="col">Como</th><th scope="col">Estado</th><th scope="col">Intentos</th><th scope="col">Encolada</th><th scope="col">Duración</th><th scope="col">Resultado</th></tr></thead>
+{% for t in tareas %}<tr><td class="mono">{{ t.id }}</td><td class="mono">{{ t.nombre }}</td><td class="mono">{{ t.rfc }}</td><td>{{ t.usuario }}</td>
+<td>{% if t.estado == "terminada" %}<span class="st ok">terminada</span>{% elif t.estado == "fallida" %}<span class="st blq">fallida</span>{% elif t.estado == "cancelada" %}<span class="st rev">cancelada</span>{% else %}<span class="st rev">{{ t.estado }}</span>{% endif %}</td>
+<td class="num">{{ t.intentos }}/{{ t.max_intentos }}</td><td class="small">{{ t.creada_en|date:"d/m/Y H:i:s" }}</td><td class="num">{% if t.duracion_ms is not None %}{{ t.duracion_ms }} ms{% endif %}</td>
+<td class="small">{% if t.error %}{{ t.error }}{% else %}{{ t.resultado|truncatechars:160 }}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="9">Sin tareas.</td></tr>{% endfor %}</table></div>
+{% endblock %}

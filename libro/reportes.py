@@ -494,6 +494,77 @@ def margen(periodo):
 
 
 # ══════════════════════════════════════════════════════════════════════════════ Catálogo §10.4
+# ═══════════════════════════════════════════════════════════════════════ F14.1 · MA-08 · Cédula de conciliación bancaria
+def cuentas_con_movimiento(periodo):
+    """Las cuentas bancarias con movimiento del banco o pólizas en el periodo (las que llevan cédula en el paquete)."""
+    from .models import MovimientoBancario
+    ini, fin = consultas.limites(periodo)
+    con_mov = set(MovimientoBancario.objects.filter(fecha_op__range=(ini, fin)).values_list("cuenta_bancaria_id", flat=True))
+    con_pol = set(PolizaLinea.objects.filter(poliza__fecha_economica__range=(ini, fin))
+                  .values_list("cuenta_id", flat=True).distinct())
+    return [cb for cb in CuentaBancaria.objects.order_by("cuenta_id") if cb.id in con_mov or cb.cuenta_id in con_pol]
+
+
+def cedula_conciliacion(cb, periodo):
+    """(resumen, detalle, extra): la cédula de una cuenta, calculada de `bancos.conciliar` (las mismas cifras de la pantalla).
+
+    Resumen: saldo del banco − cheques en tránsito + depósitos en tránsito = libros, y la diferencia. Detalle: partidas en
+    tránsito, movimientos sin póliza y movimientos conciliados con su póliza. `extra` lleva cuenta, revisión y huella para el
+    encabezado del Excel y el PDF."""
+    c = bancos.conciliar(cb, periodo)
+    corte = c["al"]
+    unidad = cb.moneda
+    resumen = Reporte(clave=f"conciliacion|{cb.cuenta_id}|resumen", titulo=f"Conciliación {cb.alias} · Resumen", iva="—", periodo=periodo,
+                      corte=corte, columnas=[Col("concepto", "Concepto"), Col("importe", f"Importe ({unidad})", "importe")])
+    faltante = c["saldo_banco"] is None
+
+    def fila(concepto, importe):
+        resumen.filas.append(dict(concepto=concepto, importe=importe))
+    fila(f"Saldo según el banco al {c['fecha_banco']:%d/%m/%Y}" if c["fecha_banco"] else "Saldo según el banco: sin estado (sin datos)",
+         c["saldo_banco"])
+    fila("(−) Cheques y cargos en tránsito", c["cheques"])
+    fila("(+) Depósitos en tránsito", c["depositos"])
+    fila("(=) Saldo conciliado", c["conciliado"])
+    fila(f"Saldo en libros ({cb.cuenta_id}) al {corte:%d/%m/%Y}", c["libros"])
+    fila("Diferencia", c["diferencia"])
+    if faltante:
+        resumen.avisos.append("Sin estado del banco hasta el corte: «sin datos» no es cero; la cédula no está completa.")
+    for h in c["huecos"]:
+        resumen.avisos.append(f"Falta estado entre el {h['desde']:%d/%m/%Y} y el {h['hasta']:%d/%m/%Y}.")
+    if c["sin_poliza"]:
+        resumen.avisos.append(f"{len(c['sin_poliza'])} movimiento(s) del banco sin póliza que lo explique: la diferencia no es 0.00 mientras existan.")
+    if not c["completo"] and not faltante:
+        resumen.avisos.append(f"El estado del banco llega al {c['fecha_banco']:%d/%m/%Y}, antes del cierre del periodo.")
+    # El contraste se calcula aparte, desde las líneas del mayor (no se copia la cifra de la conciliación).
+    if cb.moneda == actual().empresa.moneda_registro:
+        mayor = consultas.saldo(cb.cuenta_id, hasta=corte) * cb.signo
+    else:
+        from .contabilidad import unidades_y_libros
+        mayor = unidades_y_libros(cb.cuenta_id, corte)[0] * cb.signo
+    resumen.contraste.append(dict(texto=f"Saldo en libros contra el mayor de {cb.cuenta_id}", reporte=c["libros"],
+                                  mayor=mayor, cuadra=c["libros"] == mayor))
+    detalle = Reporte(clave=f"conciliacion|{cb.cuenta_id}|detalle", titulo=f"Conciliación {cb.alias} · Detalle", iva="—", periodo=periodo,
+                      corte=corte, columnas=[Col("clase", "Clase"), Col("fecha", "Fecha", "fecha"), Col("referencia", "Referencia"),
+                                             Col("concepto", "Concepto"), Col("poliza", "Póliza"), Col("importe", f"Importe ({unidad})", "importe")])
+    for t in c["transito"]:
+        detalle.filas.append(dict(clase="Cheque o cargo en tránsito" if t["efecto"] < 0 else "Depósito en tránsito", fecha=t["fecha"],
+                                  referencia=str(t["ref"]), concepto=str(t["concepto"])[:120], poliza=t["poliza"].folio, importe=t["importe"]))
+    for x in c["sin_poliza"]:
+        m = x["mov"]
+        detalle.filas.append(dict(clase="Movimiento del banco sin póliza", fecha=m.fecha_op, referencia=m.mov_id, concepto=m.descripcion[:120],
+                                  poliza="", importe=x["falta"]))
+    for x in c["conciliados"]:
+        m = x["mov"]
+        detalle.filas.append(dict(clase="Conciliado", fecha=m.fecha_op, referencia=m.mov_id, concepto=m.descripcion[:120],
+                                  poliza=x["poliza"].folio, importe=m.abono - m.cargo))
+    r = c["revisada"]
+    revision = (f"{r.revisada_por} · {timezone.localtime(r.revisada_en):%d/%m/%Y %H:%M}" + ("" if c["vigente"] else " · las cifras cambiaron después")
+                if r is not None else "Sin revisar")
+    huella = hashlib.sha256(json.dumps([resumen.congelar(), detalle.congelar()], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    extra = (("Cuenta", f"{cb.cuenta_id} · {cb.alias} · {cb.banco}"), ("Revisó", revision), ("Huella", huella))
+    return resumen, detalle, extra
+
+
 @dataclass(frozen=True)
 class Entrada:
     clave: str
@@ -536,7 +607,7 @@ CATALOGO = (
     Entrada("rep", "PPD cobradas sin REP · PUE sin banco", "Aplicaciones sin complemento; contado sin movimiento.", "—",
             "Auxiliar, días 1 a 5 y cierre.", ("ruta", "cierre")),
     Entrada("conciliacion", "Conciliación bancaria", "Banco − cheques en tránsito + depósitos en tránsito = libros.", "—", "Contador, mensual.",
-            ("ruta", "bancos")),
+            ("ruta", "reportes_conciliacion")),
     Entrada("sucursales", "Resultados por sucursal", "Ingresos y gastos por dimensión, con «Por asignar».", SIN_IVA, "Dueño, mensual.",
             ("ruta", "sucursales")),
     Entrada("valuacion", "Valuación cambiaria", "Partida, unidades, valor en libros, tipo de cierre, diferencia.", "—", "Contador, mensual.",

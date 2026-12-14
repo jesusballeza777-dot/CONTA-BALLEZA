@@ -2,7 +2,7 @@ from django.urls import path
 
 from . import (views, views_bancos as b, views_cartera as c, views_consultas as q, views_documentos as d, views_dolares as fx,
                views_activos as af, views_agentes as ag, views_cierre as ci, views_envios as en, views_estados as ef, views_fiscal as fi, views_nucleo as n, views_paralelo as pa,
-               views_reportes as rp, views_sucursales as s)
+               views_reportes as rp, views_sucursales as s, views_buzon as bz, views_muestreo as mu, views_parametros as pm)
 
 app_name = "libro"
 urlpatterns = [
@@ -16,6 +16,16 @@ urlpatterns = [
     path("<str:periodo>/recorrido/iniciar/", q.recorrido_iniciar, name="recorrido_iniciar"),
     path("<str:periodo>/recorrido/abandonar/", q.recorrido_abandonar, name="recorrido_abandonar"),
     path("<str:periodo>/bitacora/", views.bitacora, name="bitacora"),
+    # F13 · buzón de insumos, lectura de documentos (AG-11) y borradores de mensajes
+    path("<str:periodo>/buzon/", bz.inicio, name="buzon"),
+    path("<str:periodo>/buzon/subir/", bz.subir, name="buzon_subir"),
+    path("<str:periodo>/buzon/remitente/", bz.remitente, name="buzon_remitente"),
+    path("<str:periodo>/buzon/responsable/", bz.responsable, name="buzon_responsable"),
+    path("<str:periodo>/buzon/<int:insumo_id>/completar/", bz.completar, name="buzon_completar"),
+    path("<str:periodo>/buzon/<int:insumo_id>/lectura/", bz.lectura, name="buzon_lectura"),
+    path("<str:periodo>/buzon/<int:insumo_id>/lectura/<int:lectura_id>/", bz.lectura_decidir, name="buzon_lectura_decidir"),
+    path("<str:periodo>/borradores/", bz.borradores_vista, name="borradores"),
+    path("<str:periodo>/borradores/accion/", bz.borrador_accion, name="borrador_accion"),
     # F01V / F02 · M04 facturas y cobertura (B-20), hallazgos y M06 bandeja «Por validar»
     path("<str:periodo>/facturas/", d.facturas, name="facturas"),
     path("<str:periodo>/facturas/<int:documento_id>/", d.factura, name="factura"),
@@ -45,6 +55,7 @@ urlpatterns = [
     path("<str:periodo>/terceros/<int:tercero_id>/", n.tercero, name="tercero"),
     # F03A · M21/M22 cartera: antigüedad, estado de cuenta a una fecha (B-22), comparación externa y marcas
     path("<str:periodo>/cartera/documento/<int:documento_id>/disputa/", c.disputa, name="cartera_disputa"),
+    path("<str:periodo>/cartera/rep/", c.seguimientos_rep, name="seguimientos_rep"),
     path("<str:periodo>/cartera/<str:clave>/", c.cartera_general, name="cartera"),
     path("<str:periodo>/cartera/<str:clave>/comparar/", c.comparar, name="cartera_comparar"),
     path("<str:periodo>/cartera/<str:clave>/parametro/", c.definir_parametro, name="cartera_parametro"),
@@ -53,6 +64,7 @@ urlpatterns = [
     # F04 · M07/M23/M27/M28/M29 bancos: estados, layout, rectificación (A36), conciliación (B-24), caja chica y préstamos
     path("<str:periodo>/bancos/", b.inicio, name="bancos"),
     path("<str:periodo>/bancos/alta/", b.cuenta_alta, name="banco_alta"),
+    path("<str:periodo>/bancos/mapeos/", b.mapeos, name="banco_mapeos"),
     path("<str:periodo>/bancos/prestamo/", b.prestamo_alta, name="prestamo_alta"),
     path("<str:periodo>/bancos/caja/", b.caja_chica, name="caja"),
     path("<str:periodo>/bancos/caja/abrir/", b.caja_abrir, name="caja_abrir"),
@@ -70,6 +82,7 @@ urlpatterns = [
     path("<str:periodo>/bancos/<int:cb_id>/importar/", b.importar, name="banco_importar"),
     path("<str:periodo>/bancos/<int:cb_id>/layout/", b.importar_layout, name="banco_layout"),
     path("<str:periodo>/bancos/<int:cb_id>/plantilla.csv", b.plantilla, name="banco_plantilla"),
+    path("<str:periodo>/bancos/<int:cb_id>/plantilla.xlsx", b.plantilla_excel, name="banco_plantilla_excel"),
     path("<str:periodo>/bancos/<int:cb_id>/cheque/", b.cheque, name="banco_cheque"),
     path("<str:periodo>/bancos/<int:cb_id>/conciliacion/", b.conciliacion, name="banco_conciliacion"),
     path("<str:periodo>/bancos/<int:cb_id>/conciliacion/revisar/", b.conciliacion_revisar, name="banco_conciliacion_revisar"),
@@ -115,6 +128,11 @@ urlpatterns = [
     path("<str:periodo>/expediente/accion/", ci.expediente_accion, name="expediente_accion"),
     path("<str:periodo>/expediente/paquete/<int:paquete_id>/", ci.paquete, name="paquete"),
     # F08 · M30 agentes de IA en observación y M08 consulta en español (AG-07)
+    # F14.6 · MA-05 · muestra semanal del contador (V-18)
+    path("<str:periodo>/parametros/", pm.inicio, name="parametros"),
+    path("<str:periodo>/parametros/definir/", pm.definir, name="parametros_definir"),
+    path("<str:periodo>/muestreo/", mu.inicio, name="muestreo"),
+    path("<str:periodo>/muestreo/accion/", mu.accion, name="muestreo_accion"),
     path("<str:periodo>/agentes/", ag.inicio, name="agentes"),
     path("<str:periodo>/agentes/accion/", ag.accion, name="agentes_accion"),
     path("<str:periodo>/agentes/preguntar/", ag.preguntar, name="agentes_preguntar"),
@@ -141,6 +159,7 @@ urlpatterns = [
     path("<str:periodo>/reportes/plantilla/accion/", rp.plantilla_accion, name="reportes_plantilla_accion"),
     path("<str:periodo>/reportes/plantilla/<str:clave>/", rp.plantilla, name="reporte_plantilla"),
     path("<str:periodo>/reportes/ver/<str:clave>/", rp.reporte, name="reporte"),
+    path("<str:periodo>/reportes/conciliacion/", rp.conciliacion, name="reportes_conciliacion"),
     # F11 · M15 documentos del paquete (B-28) y portal del dueño: sólo lo publicado por el portal
     path("<str:periodo>/expediente/paquete/<int:paquete_id>/archivo/<str:clave>.<str:formato>", rp.paquete_archivo, name="paquete_archivo"),
     path("<str:periodo>/dueno/", rp.dueno, name="dueno"),

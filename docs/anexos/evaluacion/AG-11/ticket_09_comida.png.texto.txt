@@ -1,0 +1,7 @@
+FONDA LA ESQUINA
+RFC COM090909QR9
+Fecha 2027-01-25
+Comida con cliente
+Subtotal 560.34
+IVA 89.66
+Total 650.00

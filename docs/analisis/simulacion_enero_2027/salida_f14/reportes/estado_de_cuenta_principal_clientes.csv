@@ -1,0 +1,21 @@
+﻿Empresa,RCN1905153K7,"Refacciones del Centro Norte, S.A. de C.V."
+Cuentas por cobrar,CLIENTE 07 DEL NORTE,CLG220808V07,Saldo al,2027-01-31,MXN
+Saldo total,140894.87,Vencido,0.00,Subcuenta,105-01-003,Mayor,140894.87,Coincide con el mayor,sí
+
+Documento,UUID,Emisión,Vence,Método,Total,Aplicado,Insoluto,IVA,IVA pendiente,Estado financiero,Estado comercial,REP
+V-072,aa977b62-6500-5ccb-ac9e-766e39d9c6b4,2027-01-05,2027-01-05,PUE,93235.72,93235.72,0.00,12860.10,0.00,Pagada,—,No requiere (PUE)
+,V-072 · parcialidad 1,2027-01-05,,MB-0012,,93235.72,,12860.10,,,póliza I-01,
+V-095,221e6e26-3b27-5990-9a10-3f7e8ad86227,2027-01-06,2027-01-06,PUE,53022.71,53022.71,0.00,0.00,0.00,Pagada,—,No requiere (PUE)
+,V-095 · parcialidad 1,2027-01-06,,MB-0020,,53022.71,,0.00,,,póliza I-03,
+V-012,c5990da0-47f4-5183-af9c-eecdd117e1ca,2027-01-08,2027-01-08,PUE,36053.40,36053.40,0.00,4972.88,0.00,Pagada,—,No requiere (PUE)
+,V-012 · parcialidad 1,2027-01-08,,MB-0024,,36053.40,,4972.88,,,póliza I-10,
+V-084,ed65054a-f58d-554a-8222-eba45c184bb6,2027-01-10,2027-02-09,PPD,48046.88,0.00,48046.88,6627.16,6627.16,Pendiente,Por vencer,—
+V-025,625c435b-485c-5f39-bf26-e0c34244e680,2027-01-16,2027-02-15,PPD,48466.08,0.00,48466.08,6684.98,6684.98,Pendiente,Por vencer,—
+V-043,8bcfd159-a28e-57ef-9be9-54f188dd83a8,2027-01-17,2027-02-16,PPD,21295.37,0.00,21295.37,2937.29,2937.29,Pendiente,Por vencer,—
+V-050,c3c77e77-f17e-5122-9ec7-b8fb657ebaae,2027-01-20,2027-01-20,PUE,16383.68,16383.68,0.00,0.00,0.00,Pagada,—,No requiere (PUE)
+,V-050 · parcialidad 1,2027-01-20,,MB-0068,,16383.68,,0.00,,,póliza I-26,
+V-018,1e11a8b8-8351-5be0-969f-2991da9b0136,2027-01-20,2027-01-20,PUE,26242.56,26242.56,0.00,3619.66,0.00,Pagada,—,No requiere (PUE)
+,V-018 · parcialidad 1,2027-01-20,,MB-0067,,26242.56,,3619.66,,,póliza I-23,
+V-001,a3e3d23b-0969-5916-b121-efd717ff4af0,2027-01-25,2027-01-25,PUE,53053.34,53053.34,0.00,7317.70,0.00,Pagada,—,No requiere (PUE)
+,V-001 · parcialidad 1,2027-01-25,,MB-0087,,53053.34,,7317.70,,,póliza I-31,
+V-024,112b4cab-e81a-5a09-a587-e825610d5486,2027-01-27,2027-02-26,PPD,23086.54,0.00,23086.54,3184.35,3184.35,Pendiente,Por vencer,—

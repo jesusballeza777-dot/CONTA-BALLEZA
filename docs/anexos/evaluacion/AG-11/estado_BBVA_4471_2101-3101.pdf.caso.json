@@ -1,0 +1,38 @@
+{
+ "tipo": "estado_bancario",
+ "archivo": "estado_BBVA_4471_2101-3101.pdf",
+ "esperado": {
+  "banco": "BBVA",
+  "terminacion": "4471",
+  "fecha_ini": "2027-01-21",
+  "fecha_fin": "2027-01-31",
+  "saldo_ini": "167058.18",
+  "saldo_fin": "184946.43",
+  "movimientos": [
+   {
+    "fecha": "2027-01-22",
+    "descripcion": "SPEI ENVIADO PROVEEDOR 04",
+    "referencia": "",
+    "cargo": "12523.21",
+    "abono": "0.00"
+   },
+   {
+    "fecha": "2027-01-27",
+    "descripcion": "IVA COMISION",
+    "referencia": "",
+    "cargo": "0.96",
+    "abono": "0.00"
+   },
+   {
+    "fecha": "2027-01-30",
+    "descripcion": "SPEI RECIBIDO CLIENTE 08",
+    "referencia": "",
+    "cargo": "0.00",
+    "abono": "30412.42"
+   }
+  ]
+ },
+ "terminaciones": [
+  "4471"
+ ]
+}

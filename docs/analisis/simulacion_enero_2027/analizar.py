@@ -94,8 +94,9 @@ def etiqueta(r, pue):
         ("MA-06", lambda: (m == "Bancos" and t.startswith("Identificar")) or re.match(r"Abrir (MB|NB)-", t) or
          re.match(r"Validar (MB-9|NB-|TR-)", t)),
         ("MA-07", lambda: t.startswith("Decidir un faltante")),
-        ("MA-08", lambda: t.startswith("Armar en Excel la cédula")),
-        ("MA-09", lambda: t.startswith("Convertir la relación") or t.startswith("Explicar al cliente por correo")),
+        ("MA-08", lambda: t.startswith("Armar en Excel la cédula") or "cédula de conciliación" in t),
+        ("MA-09", lambda: t.startswith("Convertir la relación") or t.startswith("Explicar al cliente por correo")
+         or t.startswith("Revisar el borrador del correo de diferencias") or t.startswith("Marcar enviado el correo")),
         ("MA-10", lambda: t.startswith("Descargar del portal del SAT") or t.startswith("Cargar ZIP y metadatos")),
         ("MA-12", lambda: t.startswith("Preguntar al cliente") or t.startswith("Pedir aclaración") or "por identificar" in t.lower()
          or t.startswith("Revisar la aclaración")),

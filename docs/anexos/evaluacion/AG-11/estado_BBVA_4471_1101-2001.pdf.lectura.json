@@ -1,0 +1,31 @@
+{
+ "banco": "BBVA",
+ "terminacion": "4471",
+ "fecha_ini": "2027-01-11",
+ "fecha_fin": "2027-01-20",
+ "saldo_ini": "122242.36",
+ "saldo_fin": "167058.18",
+ "movimientos": [
+  {
+   "fecha": "2027-01-12",
+   "descripcion": "DEPOSITO EN EFECTIVO",
+   "referencia": "",
+   "cargo": "0.00",
+   "abono": "15000.00"
+  },
+  {
+   "fecha": "2027-01-15",
+   "descripcion": "PAGO DE SERVICIO LUZ",
+   "referencia": "",
+   "cargo": "3480.00",
+   "abono": "0.00"
+  },
+  {
+   "fecha": "2027-01-19",
+   "descripcion": "SPEI RECIBIDO CLIENTE 19",
+   "referencia": "",
+   "cargo": "0.00",
+   "abono": "33295.82"
+  }
+ ]
+}

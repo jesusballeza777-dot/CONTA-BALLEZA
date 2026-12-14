@@ -1,5 +1,6 @@
 /* F03.3 · Bandeja «Por validar» (B-16): una ficha, una decisión, con teclado.
-   Alt+V valida ESTA póliza y abre la siguiente · Alt+E corrige la clasificación · Alt+A pide una aclaración.
+   Alt+V valida ESTA póliza y abre la siguiente · Alt+E corrige la clasificación · Alt+A pide una aclaración ·
+   Alt+D despliega todo lo plegado de la ficha ágil (F14.6: lo igual se pliega, no se oculta).
    Ningún atajo publica más de una póliza: Alt+V envía el único formulario de la ficha, una sola vez. */
 (function () {
   "use strict";
@@ -29,6 +30,11 @@
     aclarar.hidden = false;
     document.getElementById("pregunta").focus();
   }
+  function desplegar() {
+    document.querySelectorAll("details.pliegue").forEach(function (d) { d.open = true; });
+  }
+  var bd = document.getElementById("btn_desplegar");
+  if (bd) bd.addEventListener("click", desplegar);
   if (be) be.addEventListener("click", editar);
   if (ba) ba.addEventListener("click", preguntar);
 
@@ -38,6 +44,7 @@
     if (k === "v") { e.preventDefault(); if (validar && bv && !bv.disabled && !enviado) validar.requestSubmit(bv); }
     if (k === "e") { e.preventDefault(); editar(); }
     if (k === "a") { e.preventDefault(); preguntar(); }
+    if (k === "d") { e.preventDefault(); desplegar(); }
   });
   if (bv && !bv.disabled) bv.focus();
 })();

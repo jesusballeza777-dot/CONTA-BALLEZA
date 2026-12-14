@@ -116,6 +116,43 @@ def reporte(request, rfc, periodo, clave):
         puede_exportar=puede(request.contexto.rol, "exportar"), **_pintar(request, periodo, r), **MENU))
 
 
+# ══════════════════════════════════════════════════════════════════════════════ F14.1 · MA-08 · Cédula de conciliación
+@requiere("ver")
+def conciliacion(request, rfc, periodo):
+    """Las cédulas de conciliación del periodo, una por cuenta con movimiento, exportables en Excel y PDF."""
+    from .models import CuentaBancaria
+    cuentas = reportes.cuentas_con_movimiento(periodo)
+    cb_id = _entero(request.GET.get("cuenta"))
+    formato = request.GET.get("formato")
+    if cb_id is not None:
+        cb = CuentaBancaria.objects.filter(pk=cb_id).first()
+        if cb is None:
+            raise Http404("Esa cuenta no existe en esta empresa.")
+        if formato in ("xlsx", "pdf"):
+            return _exportar_cedula(request, cb, periodo, formato)
+    filas = []
+    for cb in cuentas:
+        resumen, detalle, extra = reportes.cedula_conciliacion(cb, periodo)
+        filas.append(dict(cb=cb, resumen=_pintar(request, periodo, resumen), detalle=len(detalle.filas), extra=extra,
+                          avisos=resumen.avisos))
+    return render(request, "libro/reporte_conciliacion.html", _base(
+        request, periodo_nombre=nombre_periodo(periodo), filas=filas, puede_exportar=puede(request.contexto.rol, "exportar"), **MENU))
+
+
+def _exportar_cedula(request, cb, periodo, formato):
+    if not puede(request.contexto.rol, "exportar"):
+        registrar("PERMISO_DENEGADO", {"permiso": "exportar", "ruta": request.path})
+        return render(request, "despacho/sin_permiso.html", {"permiso": "exportar"}, status=403)
+    empresa = request.contexto.empresa
+    resumen, detalle, extra = reportes.cedula_conciliacion(cb, periodo)
+    datos = (exportar.excel if formato == "xlsx" else exportar.pdf)([resumen, detalle], empresa, extra=extra)
+    registrar("REPORTE_EXPORTADO", {"reporte": f"conciliacion|{cb.cuenta_id}", "periodo": periodo, "formato": formato,
+                                    "huella": dict(extra)["Huella"], "renglones": len(detalle.filas)})
+    resp = HttpResponse(datos, content_type=exportar.XLSX if formato == "xlsx" else exportar.PDF)
+    resp["Content-Disposition"] = f'attachment; filename="{empresa.rfc}_{periodo}_conciliacion_{cb.cuenta_id}.{formato}"'
+    return resp
+
+
 # ══════════════════════════════════════════════════════════════════════════════ Generador: diseñador y plantillas
 def _definicion_del_formulario(P):
     """La definición tal como la armó la persona en el diseñador. Lo que venga se valida después contra la lista cerrada."""

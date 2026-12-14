@@ -345,7 +345,9 @@ class Command(F07):
             ev = Evaluacion.objects.get()
             modo = agentes.modo_de("AG-09")
         r2 = con.post(f"{M}/agentes/accion/", dict(accion="activar", agente="AG-09"), follow=True)
-        self.ok((ev.casos, ev.aciertos, ev.aprobada, ev.umbrales) == (2, 1, False, dict(casos_minimos=20, acierto_minimo=80)) and modo == "observacion"
+        # F13.8 · la evaluación también registra el umbral de descarte del verificador.
+        self.ok((ev.casos, ev.aciertos, ev.aprobada, ev.umbrales) == (2, 1, False, dict(casos_minimos=20, acierto_minimo=80, descarte_maximo=20))
+                and modo == "observacion"
                 and "AGE-3 ·" in plano(r2),
                 "Evaluación de AG-09 contra lo que el contador ya dictaminó: 1 de 2 (50.0 %). No alcanza 20 casos ni 80 %: sigue en observación",
                 "los umbrales son parámetros de la empresa, con fuente y vigencia")

@@ -1,0 +1,15 @@
+<div class="tabla-scroll" id="filas_buzon"><table id="insumos"><thead><tr><th scope="col">#</th><th scope="col">Archivo</th><th scope="col">Canal</th><th scope="col">Tipo</th><th scope="col">Estado</th><th scope="col">Código y motivo</th><th scope="col">Destino</th>{% if puede_buzon %}<th scope="col">Completar</th>{% endif %}</tr></thead>
+{% for i in filas %}<tr id="insumo_{{ i.id }}"><td class="mono">{{ i.id }}</td>
+<td><a href="{% url 'libro:original' empresa.rfc ctx.periodo i.fuente_id %}">{{ i.fuente.nombre }}</a><div class="small mono">{{ i.fuente.huella|slice:":12" }}{% if i.remitente %} · {{ i.remitente }}{% endif %}</div></td>
+<td>{{ i.canal }}</td><td>{% if i.tipo %}{{ i.tipo }}<div class="small">por {{ i.tipo_por }}</div>{% else %}—{% endif %}</td>
+<td>{% if i.estado == "procesado" %}<span class="st ok">procesado</span>{% elif i.estado == "rechazado" %}<span class="st blq">rechazado</span>{% elif i.estado == "duplicado" %}<span class="st">duplicado</span>{% else %}<span class="st rev">{{ i.get_estado_display|default:i.estado }}</span>{% endif %}</td>
+<td class="small">{% if i.codigo %}<b>{{ i.codigo }}</b> {{ i.motivo }}{% endif %}</td>
+<td class="small">{{ i.destino }}{% if i.lectura %} · <a href="{% url 'libro:buzon_lectura' empresa.rfc ctx.periodo i.id %}">lectura {{ i.lectura.id }} ({{ i.lectura.estado }})</a>{% endif %}
+{% if i.resultado %}<div class="mono">{% for k, v in i.resultado.items %}{% if forloop.counter <= 6 %}{{ k }}={{ v|truncatechars:24 }} {% endif %}{% endfor %}</div>{% endif %}</td>
+{% if puede_buzon %}<td>{% if i.estado == "en_espera" or i.estado == "rechazado" or i.estado == "clasificado" %}<form method="post" action="{% url 'libro:buzon_completar' empresa.rfc ctx.periodo i.id %}" class="inline">{% csrf_token %}
+<select name="tipo" aria-label="Tipo del insumo {{ i.id }}"><option value="">{% if i.tipo %}{{ i.tipo }}{% else %}Tipo…{% endif %}</option>{% for k, v in tipos.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+{% if i.codigo == "BUZ-CUENTA" or i.tipo == "estado_bancario" %}<select name="cuenta" aria-label="Cuenta"><option value="">Cuenta…</option>{% for c in cuentas %}<option value="{{ c.cuenta_id }}">{{ c.banco }} {{ c.terminacion }}</option>{% endfor %}</select>{% endif %}
+{% if i.tipo == "cartera" %}<select name="tipo_cartera" aria-label="Cartera"><option value="CXC">Clientes</option><option value="CXP">Proveedores</option></select> <input type="date" name="corte" aria-label="Corte">{% endif %}
+{% if i.tipo == "metadatos" %}<input type="date" name="desde" aria-label="Desde"> <input type="date" name="hasta" aria-label="Hasta">{% endif %}
+<button>Procesar</button></form>{% endif %}</td>{% endif %}</tr>
+{% empty %}<tr><td colspan="8">El buzón está vacío en este periodo.</td></tr>{% endfor %}</table></div>

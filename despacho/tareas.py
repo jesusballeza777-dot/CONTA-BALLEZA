@@ -12,7 +12,10 @@ class TareaCancelada(Exception):
     pass
 
 
-def ejecutar_tarea(rfc, usuario, nombre, funcion, atomica=True):
+CANCELADA = object()       # lo que devuelve `ejecutar_tarea(..., senal_cancelada=True)` si el permiso ya no estaba vigente
+
+
+def ejecutar_tarea(rfc, usuario, nombre, funcion, atomica=True, senal_cancelada=False):
     """Ejecuta `funcion(ctx)` como `usuario` en la empresa `rfc`. La función llama `ctx.verificar()` antes de escribir.
 
     Si el permiso se revocó, la tarea se cancela sin escribir (todo en una transacción) y queda en bitácora.
@@ -45,4 +48,4 @@ def ejecutar_tarea(rfc, usuario, nombre, funcion, atomica=True):
                 return funcion(ctx)
     except TareaCancelada as e:
         registrar_despacho("TAREA_CANCELADA", {"tarea": nombre, "rfc": rfc, "motivo": str(e)}, usuario=usuario.username)
-        return None
+        return CANCELADA if senal_cancelada else None

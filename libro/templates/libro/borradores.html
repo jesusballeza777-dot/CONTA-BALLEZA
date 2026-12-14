@@ -1,0 +1,18 @@
+{% extends "despacho/base.html" %}{% block titulo %}Borradores · {{ empresa.rfc }}{% endblock %}{% block m_bor %}on{% endblock %}{% block contenido %}
+<div class="kick">F13.7 · Borradores de mensajes</div><h1>Borradores de mensajes</h1>
+<p class="small">El sistema redacta con plantillas (y con AG-10 cuando está activo); cada cifra del cuerpo se verifica contra las del borrador. Ningún mensaje sale solo: lo copias o lo abres en tu correo y lo marcas como enviado{% if correo_saliente %}, o lo envías con el botón «Enviar» (correo del despacho){% else %}; el envío desde el sistema está apagado por el socio{% endif %}.</p>
+{% if puede_redactar %}<form method="post" action="{% url 'libro:borrador_accion' empresa.rfc ctx.periodo %}" class="inline">{% csrf_token %}<button name="accion" value="preparar">Preparar los borradores pendientes</button></form>{% endif %}
+{% for b in borradores %}<div class="box" id="borrador_{{ b.id }}"><b>{{ b.asunto }}</b> · {{ b.tipo }} · origen {{ b.origen }} · <span class="st {% if b.estado == 'enviado' %}ok{% elif b.estado == 'descartado' %}blq{% else %}rev{% endif %}">{{ b.estado }}</span>{% if b.medio %} · por {{ b.medio }} ({{ b.enviado_por }} {{ b.enviado_en|date:"d/m/Y H:i" }}){% endif %}
+{% if puede_redactar and b.estado == "borrador" or puede_redactar and b.estado == "editado" %}
+<form method="post" action="{% url 'libro:borrador_accion' empresa.rfc ctx.periodo %}">{% csrf_token %}<input type="hidden" name="borrador" value="{{ b.id }}"><input type="hidden" name="huella" value="{{ b.huella_actual }}">
+<label>Para <input type="text" name="destinatario" value="{{ b.destinatario }}" size="40" maxlength="200"></label><br>
+<label>Asunto <input type="text" name="asunto" value="{{ b.asunto }}" size="80" maxlength="200" required></label><br>
+<textarea name="cuerpo" rows="8" cols="90" aria-label="Cuerpo" id="cuerpo_{{ b.id }}">{{ b.cuerpo }}</textarea><br>
+<button name="accion" value="editar">Guardar</button> <button type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('cuerpo_{{ b.id }}').value)">Copiar</button>
+<a class="btn" href="mailto:{{ b.destinatario|urlencode }}?subject={{ b.asunto|urlencode }}&amp;body={{ b.cuerpo|urlencode }}">Abrir en el correo</a>
+<select name="medio" aria-label="Medio"><option value="copiado">copiado</option><option value="mailto">mailto</option></select> <button name="accion" value="enviado">Marcar como enviado</button>
+{% if correo_saliente %}<button name="accion" value="enviar" class="p">Enviar</button>{% endif %}
+<label>Motivo <input type="text" name="motivo" maxlength="300" placeholder="Para descartar"></label> <button name="accion" value="descartar">Descartar</button></form>
+{% else %}<pre class="small">{{ b.cuerpo }}</pre>{% endif %}</div>
+{% empty %}<p>Sin borradores.</p>{% endfor %}
+{% endblock %}

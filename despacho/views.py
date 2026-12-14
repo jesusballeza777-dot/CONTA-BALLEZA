@@ -221,3 +221,36 @@ def descargar_respaldo(request, nombre):
             registrar_despacho("RESPALDO_DESCARGADO", {"rfc": e.rfc, "archivo": nombre}, usuario=request.user.username)
             return FileResponse(open(Path(settings.RESPALDOS_DIR) / nombre, "rb"), as_attachment=True, filename=nombre)
     return render(request, "despacho/no_existe.html", status=404)
+
+
+@login_required
+def capacidades_vista(request):
+    """F13.3 · Interruptores por capacidad: lo que toca a terceros nace apagado. Lo ve el despacho; sólo el socio lo mueve,
+    con motivo, y cada movimiento queda en la bitácora del despacho."""
+    from . import capacidades
+    if es_externo(request.user):
+        return render(request, "despacho/sin_permiso.html", {"permiso": "ver las capacidades"}, status=403)
+    if request.method == "POST":
+        try:
+            capacidades.mover(request.user, request.POST.get("clave", ""), request.POST.get("accion") == "encender",
+                              request.POST.get("motivo", ""))
+            messages.success(request, "Capacidad movida; queda en la bitácora del despacho.")
+        except capacidades.ErrorCapacidad as e:
+            messages.error(request, f"{e.codigo} · {e.mensaje}")
+        return redirect("capacidades")
+    return render(request, "despacho/capacidades.html", {"filas": capacidades.estado(), "es_socio": es_socio(request.user)})
+
+
+@login_required
+def tareas_vista(request):
+    """F13.1 · Las últimas 200 tareas de la cola: el socio, todas; un contador, las de sus empresas. Sólo se consultan:
+    ninguna tarea se aprueba ni se valida desde aquí."""
+    from . import cola
+    hoy = timezone.localdate()
+    contador = any(a.vigente(hoy) for a in Asignacion.objects.filter(usuario=request.user, rol="contador"))
+    if not (es_socio(request.user) or contador):
+        registrar_despacho("PERMISO_DENEGADO", {"permiso": "ver_tareas", "ruta": request.path}, usuario=request.user.username)
+        return render(request, "despacho/sin_permiso.html", {"permiso": "ver las tareas"}, status=403)
+    return render(request, "despacho/tareas.html", {"tareas": cola.recientes(request.user), "modo": cola.modo(),
+                                                    "es_socio": es_socio(request.user)})
+

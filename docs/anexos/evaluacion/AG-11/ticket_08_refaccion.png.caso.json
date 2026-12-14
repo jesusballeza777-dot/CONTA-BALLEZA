@@ -1,0 +1,14 @@
+{
+ "tipo": "ticket",
+ "archivo": "ticket_08_refaccion.png",
+ "esperado": {
+  "fecha": "2027-01-22",
+  "rfc_emisor": "REF080808OP8",
+  "emisor": "REFACCIONES EXPRESS",
+  "concepto": "Refaccion menor",
+  "subtotal": "350.00",
+  "iva": "56.00",
+  "total": "406.00",
+  "uuid": null
+ }
+}

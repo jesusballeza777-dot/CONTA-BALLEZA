@@ -1,0 +1,7 @@
+CAFETERIA EL GRANO
+RFC CAF040404GH4
+Fecha 2027-01-12
+Cafe para juntas
+Subtotal 120.00
+IVA 19.20
+Total 139.20

@@ -1,0 +1,14 @@
+{
+ "tipo": "ticket",
+ "archivo": "ticket_07_limpieza.png",
+ "esperado": {
+  "fecha": "2027-01-19",
+  "rfc_emisor": "LIM070707MN7",
+  "emisor": "LIMPIEZA INTEGRAL",
+  "concepto": "Articulos de limpieza",
+  "subtotal": "431.03",
+  "iva": "68.97",
+  "total": "500.00",
+  "uuid": null
+ }
+}

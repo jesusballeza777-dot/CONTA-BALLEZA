@@ -1,0 +1,13 @@
+{% extends "despacho/base.html" %}{% block titulo %}Capacidades{% endblock %}{% block contenido %}
+<div class="kick">F13.3 · Interruptores por capacidad</div><h1>Capacidades del despacho</h1>
+<p><a href="{% url 'portafolio' %}">← Empresas</a></p>
+<p class="small">Lo que toca a terceros (correo, carpetas compartidas, el SAT, los bancos, el portal del cliente) nace apagado. Sólo el socio lo mueve, con motivo, y cada movimiento queda en la bitácora del despacho. Con una capacidad apagada, su ruta responde «apagado por el socio» y sus tareas no corren.</p>
+<div class="tabla-scroll"><table id="capacidades"><thead><tr><th scope="col">Capacidad</th><th scope="col">Estado</th><th scope="col">Último movimiento</th>{% if es_socio %}<th scope="col">Mover</th>{% endif %}</tr></thead>
+{% for c in filas %}<tr id="cap_{{ c.clave }}"><td><b>{{ c.nombre }}</b><div class="small mono">{{ c.clave }}</div></td>
+<td>{% if c.encendida %}<span class="st rev">encendida</span>{% else %}<span class="st ok">apagada</span>{% endif %}</td>
+<td class="small">{% if c.por %}{{ c.por }} · {{ c.en|date:"d/m/Y H:i" }} · «{{ c.motivo }}»{% else %}{{ c.motivo }}{% endif %}</td>
+{% if es_socio %}<td><form method="post" class="inline">{% csrf_token %}<input type="hidden" name="clave" value="{{ c.clave }}"><input type="text" name="motivo" required minlength="5" maxlength="300" placeholder="Motivo" aria-label="Motivo para {{ c.nombre }}" size="28">
+{% if c.encendida %}<button name="accion" value="apagar">Apagar</button>{% else %}<button name="accion" value="encender">Encender</button>{% endif %}</form></td>{% endif %}</tr>
+{% endfor %}</table></div>
+{% if not es_socio %}<p class="small" id="solo_socio">Las capacidades las mueve el socio.</p>{% endif %}
+{% endblock %}

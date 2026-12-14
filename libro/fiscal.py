@@ -486,7 +486,9 @@ def _rep_del_periodo(cobros, en_rep, ini, fin, unidades=None, al_flujo=None):
     return dict(aplicado=aplicado, sin_rep=sin_rep, conflicto=conflicto)
 
 
-def papel_iva(periodo):
+def papel_iva(periodo, rep=None):
+    """El papel de IVA por flujo. Si se da `rep` (una lista), se le agregan los documentos con REP pendiente o en conflicto tal
+    como los ve el papel (F14.5 · seguimiento de REP); el papel, sus cifras y su huella no cambian."""
     ini, fin = _periodo(periodo)
     faltantes, usados = [], []
     _perfil(fin, usados, faltantes)
@@ -533,6 +535,10 @@ def papel_iva(periodo):
         iva_periodo = sum((Decimal(x["iva"]) for x in propias), CERO)
         del_periodo = sum((unidades(a) for a in cobros if (al_flujo(a) or date.max) >= ini and (al_flujo(a) or date.max) <= fin), CERO)
         proporcion = lambda importe: iva_periodo if importe == del_periodo else (_dos(importe * d.iva / total_doc) if total_doc else CERO)
+        if rep is not None:
+            rep.append(dict(doc_id=d.id, tipo=d.tipo, tercero_id=d.tercero_id, folio=d.folio, clase="conflicto" if r["conflicto"] else "sin_rep",
+                            iva=str(_dos(r["conflicto"] * d.iva / total_doc) if r["conflicto"] and total_doc else proporcion(r["sin_rep"])),
+                            aplicado=str(r["aplicado"]), en_rep=str(en_rep), moneda=d.moneda if extranjera else registro))
         if r["conflicto"]:
             iva_dif = _dos(r["conflicto"] * d.iva / total_doc) if total_doc else CERO
             disputa += iva_dif

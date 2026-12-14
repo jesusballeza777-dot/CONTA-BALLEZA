@@ -1,0 +1,10 @@
+{
+ "fecha": "2027-01-25",
+ "rfc_emisor": "COM090909QR9",
+ "emisor": "FONDA LA ESQUINA",
+ "concepto": "Comida con cliente",
+ "subtotal": "560.34",
+ "iva": "89.66",
+ "total": "650.00",
+ "uuid": null
+}

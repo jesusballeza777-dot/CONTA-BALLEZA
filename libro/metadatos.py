@@ -338,6 +338,79 @@ def cargar_archivo(nombre, contenido: bytes, *, sentido, desde, hasta):
     return resultados
 
 
+# ── F13.2 · MA-10 paso 1: emitidos y recibidos juntos en una sola carga ───────────────────────────────
+def _textos(nombre, contenido):
+    """[(nombre interno, bytes)] de un .txt o de un ZIP de .txt. Lanza ErrorMeta si el ZIP no sirve."""
+    if not zipfile.is_zipfile(io.BytesIO(contenido)):
+        return [(_nombre(nombre), contenido)], False
+    try:
+        with zipfile.ZipFile(io.BytesIO(contenido)) as z:
+            textos = [i for i in z.infolist() if not i.is_dir() and i.filename.lower().endswith(".txt")
+                      and not i.filename.startswith("__MACOSX/") and not i.filename.rsplit("/", 1)[-1].startswith("._")]
+            if not textos:
+                raise ErrorMeta("ING-META", "El ZIP no trae ningún archivo .txt de metadatos.")
+            if len(textos) > MAX_TEXTOS_ZIP or any(i.flag_bits & 0x1 for i in textos) or sum(i.file_size for i in textos) > MAX_BYTES:
+                raise ErrorMeta("ING-ZIP", "El ZIP de metadatos está cifrado, excede 50 MB descomprimido o trae demasiados archivos.")
+            leidos = []
+            for i in textos:
+                with z.open(i) as fh:
+                    leidos.append((_nombre(i.filename), fh.read(MAX_BYTES + 1)))
+            return leidos, True
+    except ErrorMeta:
+        raise
+    except Exception:
+        raise ErrorMeta("ING-ZIP", "El ZIP de metadatos está dañado y no se puede abrir.")
+
+
+def cargar_mixto(nombre, contenido: bytes, *, desde, hasta, sentidos=None):
+    """Metadatos con emitidos y recibidos juntos (MA-10 paso 1). El sentido de cada renglón sale del RFC de la ruta:
+    emisor = la empresa → emitido; receptor = la empresa → recibido; ninguno → BUZ-AJENO para ese comprobante, sin efectos.
+
+    Devuelve (resultados, ajenos). Cada sentido con renglones es una carga con el rango declarado; `sentidos` declara además
+    un sentido sin renglones («sin movimientos»). El archivo se acepta completo o no se acepta (salvo los ajenos)."""
+    ctx = actual()
+    if not puede(ctx.rol, "subir_original"):
+        raise PermissionError("Tu función no permite cargar metadatos.")
+    nombre = _nombre(nombre)
+    declarados = set(sentidos or ()) & set(SENTIDOS)
+    try:
+        leidos, es_zip = _textos(nombre, contenido)
+        hoy = hoy_operativo()
+        if desde is None or hasta is None or hasta < desde or hasta >= hoy or (hasta - desde).days + 1 > MAX_DIAS_RANGO:
+            raise ErrorMeta("ING-RANGO", "El rango declarado no es válido: desde ≤ hasta, sólo días terminados y a lo más un año.")
+        if len(contenido) > MAX_BYTES:
+            raise ErrorMeta("ING-META", "El archivo excede 50 MB; divídelo por rango de fechas.")
+        grupos, ajenos = [], []
+        for interno, datos in leidos:
+            por_sentido = {}
+            for f in leer_metadatos(datos):
+                roles = [r for r, rfc in (("emitido", f.emisor_rfc), ("recibido", f.receptor_rfc)) if rfc == ctx.rfc]
+                if not roles:
+                    ajenos.append({"archivo": interno, "renglon": f.renglon, "uuid": f"…{str(f.uuid)[-4:].upper()}", "codigo": "BUZ-AJENO"})
+                    continue
+                if not (desde <= f.dia <= hasta):
+                    raise ErrorMeta("ING-RANGO", f"{interno}, renglón {f.renglon}: el comprobante …{str(f.uuid)[-4:].upper()} es del "
+                                                 f"{f.dia:%d/%m/%Y}, fuera del rango declarado ({desde:%d/%m/%Y} a {hasta:%d/%m/%Y}).")
+                for r in roles:
+                    por_sentido.setdefault(r, []).append(f)
+            for r in declarados - set(por_sentido):
+                por_sentido[r] = []
+            grupos.append((interno, datos, por_sentido))
+        if not any(por for _, _, por in grupos):
+            raise ErrorMeta("BUZ-DATO", "Los metadatos no traen comprobantes de la empresa: indica de qué sentido son para declararlos "
+                                        "«sin movimientos».")
+    except ErrorMeta as e:
+        return [_rechazar(nombre, contenido, e.codigo, e.mensaje)], []
+    with transaction.atomic():
+        candado("metadatos")
+        contenedor = guardar_original(nombre, contenido, origen="metadatos_zip")[0].id if es_zip else None
+        resultados = [_registrar_carga(interno, datos, filas, sentido, desde, hasta, contenedor=contenedor)
+                      for interno, datos, por in grupos for sentido, filas in sorted(por.items())]
+        if any(r.estado == "nuevo" for r in resultados):
+            cobertura.actualizar(desde, hasta)
+    return resultados, ajenos
+
+
 # ── Anulación de una carga: el rango declarado fue un error ─────────────────────────────────────────────
 @transaccion_empresa
 def anular_carga(carga_id, motivo):

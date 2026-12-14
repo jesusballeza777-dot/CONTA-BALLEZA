@@ -1,0 +1,25 @@
+{% extends "despacho/base.html" %}{% block titulo %}Parámetros · {{ empresa.rfc }}{% endblock %}{% block m_prm %}on{% endblock %}{% block contenido %}
+<div class="kick">Regla 9 · Plazos, políticas y decisiones con fuente y vigencia</div><h1>Parámetros</h1>
+<p class="small">Ningún plazo, tasa ni decisión vive en el código. Cambiar un valor no reescribe el pasado: el anterior conserva su vigencia y lo cerrado se calculó con él. Valores al {{ hoy|date:"d/m/Y" }}.</p>
+<h2 id="decisiones">Decisiones del contador</h2>
+<p class="small">Mientras una decisión siga «pendiente», lo que depende de ella se detiene con su código o se queda en lo conservador (ficha completa, sin muestra, layout sin aplicar confirmaciones, diferencias sin rótulo de redondeo).</p>
+<div class="tabla-scroll"><table id="tabla_decisiones"><thead><tr><th scope="col">Decisión</th><th scope="col">Parámetro</th><th scope="col">Valor vigente</th><th scope="col">Desde · quién</th><th scope="col">Fuente</th></tr></thead>
+{% for f in decisiones %}<tr id="decision_{{ f.clave|slugify }}"><td>{{ f.referencia }}</td><td>{{ f.nombre }} <span class="small mono">{{ f.clave }}</span></td>
+<td>{% if f.pendiente %}<span class="st blq">pendiente</span>{% else %}<b class="mono">{{ f.p.valor }}</b>{% endif %}</td>
+<td>{% if f.p %}{{ f.p.vigente_desde|date:"d/m/Y" }} · {{ f.p.definido_por }}{% endif %}</td><td class="small">{% if f.p %}{{ f.p.fuente }}{% endif %}</td></tr>{% endfor %}</table></div>
+{% if puede_definir %}{% for f in decisiones %}<details class="panel"><summary>Decidir «{{ f.clave }}»</summary>
+<form method="post" action="{% url 'libro:parametros_definir' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:8px">{% csrf_token %}<input type="hidden" name="parametro" value="{{ f.clave }}">
+<label class="campo">Valor {% if f.opciones %}<select name="valor" aria-label="Valor de {{ f.clave }}">{% for o in f.opciones %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select>{% else %}<input type="text" name="valor" required inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,6})?" placeholder="{% if f.tope %}0 a {{ f.tope }}{% else %}valor{% endif %}" size="10" aria-label="Valor de {{ f.clave }}">{% endif %}</label>
+<label>desde <input type="date" name="desde" required aria-label="Desde"></label>
+<label class="campo">Fuente <input type="text" name="fuente" required minlength="5" maxlength="300" placeholder="Acta, política del despacho, contrato" size="34" aria-label="Fuente"></label> <button>Guardar con vigencia</button></form></details>{% endfor %}{% endif %}
+<h2 id="todos">Plazos y políticas</h2>
+<div class="tabla-scroll"><table id="tabla_parametros"><thead><tr><th scope="col">Parámetro</th><th scope="col" class="r">Valor vigente</th><th scope="col">Desde · quién</th><th scope="col">Fuente</th></tr></thead>
+{% for f in otros %}<tr><td>{{ f.nombre }} <span class="small mono">{{ f.clave }}</span></td><td class="r mono">{% if f.p %}<b>{{ f.p.valor }}</b>{% else %}<span class="st blq">✕ sin definir</span>{% endif %}</td>
+<td>{% if f.p %}{{ f.p.vigente_desde|date:"d/m/Y" }} · {{ f.p.definido_por }}{% endif %}</td><td class="small">{% if f.p %}{{ f.p.fuente }}{% endif %}</td></tr>{% endfor %}</table></div>
+{% if puede_definir %}<details class="panel"><summary>Cambiar un plazo o una política</summary>
+<form method="post" action="{% url 'libro:parametros_definir' empresa.rfc ctx.periodo %}" class="inline" style="margin-top:8px">{% csrf_token %}
+<label class="campo">Parámetro <select name="parametro" aria-label="Parámetro">{% for f in otros %}<option value="{{ f.clave }}">{{ f.clave }}</option>{% endfor %}</select></label>
+<label class="campo">Valor <input type="text" name="valor" required maxlength="150" size="12" aria-label="Valor"></label> <label>desde <input type="date" name="desde" required aria-label="Desde"></label>
+<label class="campo">Fuente <input type="text" name="fuente" required minlength="5" maxlength="300" placeholder="Fuente: contrato, política, disposición" size="34" aria-label="Fuente"></label> <button>Guardar con vigencia</button></form></details>
+{% else %}<p class="small">Los parámetros los define el contador, con fuente y vigencia.</p>{% endif %}
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "despacho/base.html" %}{% block titulo %}Lectura · insumo {{ insumo.id }}{% endblock %}{% block m_buz %}on{% endblock %}{% block contenido %}
+<div class="kick">F13.5 · Lector de documentos (AG-11)</div><h1>Lectura del insumo {{ insumo.id }}</h1>
+<p><a href="{% url 'libro:buzon' empresa.rfc ctx.periodo %}">← Buzón</a> · Original: <a href="{% url 'libro:original' empresa.rfc ctx.periodo insumo.fuente_id %}" id="ver_original">{{ insumo.fuente.nombre }}</a> <span class="mono small">{{ insumo.fuente.huella|slice:":16" }}</span></p>
+<p class="small">El asistente sólo propone lo que leyó; el servidor recalcula las sumas, las fechas y la cuenta antes de mostrarlo. Compara cada dato contra el original y decide: aceptar, corregir (lo corregido debe cuadrar) o descartar. Tu decisión queda con tu usuario, la hora y la huella de lo que viste.</p>
+{% for f in filas %}<div class="box{% if f.l.estado == 'descartada' %} warn{% endif %}" id="lectura_{{ f.l.id }}"><b>Lectura {{ f.l.id }}</b> · {{ f.l.tipo }} · <span class="st {% if f.l.estado == 'propuesta' %}rev{% elif f.l.estado == 'descartada' %}blq{% else %}ok{% endif %}">{{ f.l.estado }}</span>
+{% if f.l.motivo %}<div class="small" id="motivo_{{ f.l.id }}">{{ f.l.motivo }}</div>{% endif %}
+{% if f.l.decidida_por %}<div class="small">Decidió {{ f.l.decidida_por }} el {{ f.l.decidida_en|date:"d/m/Y H:i" }}</div>{% endif %}
+{% if f.escalares or f.listas %}<form method="post" action="{% url 'libro:buzon_lectura_decidir' empresa.rfc ctx.periodo insumo.id f.l.id %}">{% csrf_token %}<input type="hidden" name="huella" value="{{ f.huella }}">
+<table><tbody>{% for k, v in f.escalares %}<tr><th scope="row">{{ k }}</th><td>{% if f.l.estado == "propuesta" and puede_buzon %}<input type="text" name="campo_{{ k }}" value="{{ v }}" aria-label="{{ k }}">{% else %}{{ v }}{% endif %}</td></tr>{% endfor %}
+{% for k, v in f.listas %}<tr><th scope="row">{{ k }}</th><td>{% if f.l.estado == "propuesta" and puede_buzon %}<textarea name="lista_{{ k }}" rows="6" cols="70" aria-label="{{ k }}">{{ v }}</textarea>{% else %}<pre class="small">{{ v }}</pre>{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% if f.l.estado == "propuesta" and puede_buzon %}<button name="accion" value="aceptar" class="p">Aceptar tal cual</button> <button name="accion" value="corregir">Guardar mi corrección</button>
+<label>Motivo <input type="text" name="motivo" maxlength="300" placeholder="Para descartar"></label> <button name="accion" value="descartar">Descartar</button>{% endif %}</form>{% endif %}</div>
+{% empty %}<p>Sin lecturas: {% if insumo.codigo %}{{ insumo.codigo }} · {{ insumo.motivo }}{% else %}el documento se captura a mano.{% endif %}</p>{% endfor %}
+{% endblock %}

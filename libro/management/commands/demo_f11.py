@@ -332,11 +332,16 @@ class Command(F08):
         for m in p1.manifiesto:
             w(f"      {m['documento']:<50}{m['version']:<5}{m['formato']:<20}{m['hash'][:16]}…")
         vc = p1.contenido["reportes"]["ventas_cobros"]["totales"]
-        self.ok("Borrador del paquete v1 listo" in plano(r) and p1.nota_origen == {"origen": "plantilla", "editada": True} and len(p1.manifiesto) == 8
-                and sorted(p1.contenido["reportes"]) == ["antiguedad_clientes", "antiguedad_proveedores", "compras_pagos", "concentracion_clientes",
-                                                         "concentracion_proveedores", "ventas_cobros"]
+        # F14.1 · MA-08: las cédulas de conciliación de cada cuenta con movimiento entran solas al paquete (un renglón más en el manifiesto).
+        with self.con(self.mic, DIC):
+            cedulas = sorted(f"conciliacion|{cb.cuenta_id}|{parte}" for cb in reportes.cuentas_con_movimiento(DIC) for parte in ("detalle", "resumen"))
+        self.ok("Borrador del paquete v1 listo" in plano(r) and p1.nota_origen == {"origen": "plantilla", "editada": True} and len(p1.manifiesto) == 9
+                and bool(cedulas)
+                and sorted(p1.contenido["reportes"]) == sorted(["antiguedad_clientes", "antiguedad_proveedores", "compras_pagos", "concentracion_clientes",
+                                                                "concentracion_proveedores", "ventas_cobros"] + cedulas)
                 and (vc["facturado"], vc["por_cobrar"]) == (p1.contenido["ventas_y_cobros"]["facturado"], p1.contenido["ventas_y_cobros"]["por_cobrar"]),
-                "Paquete v1 (borrador): lleva copia congelada de seis reportes y dos renglones más en el manifiesto; la nota, «del sistema, con cambios»")
+                "Paquete v1 (borrador): lleva copia congelada de seis reportes y de las cédulas de conciliación, tres renglones más en el manifiesto; "
+                "la nota, «del sistema, con cambios»", f"{len(cedulas) // 2} cédula(s)")
         r = aux.post(f"{M}/expediente/accion/", dict(accion="aprobar", paquete=p1.id, huella_vista=p1.hash), follow=True)
         r2 = con.post(f"{M}/expediente/accion/", dict(accion="aprobar", paquete=p1.id, huella_vista=p1.hash), follow=True)
         with self.con(self.mic, DIC):
@@ -437,7 +442,9 @@ class Command(F08):
         r = con.post(f"{M}/agentes/accion/", dict(accion="evaluar", agente="AG-08"), follow=True)
         with self.con(self.mic, DIC):
             ev1 = agentes.Evaluacion.objects.filter(agente="AG-08").order_by("-id").first()
-        self.ok(ev1 is not None and (ev1.casos, ev1.aciertos, ev1.aprobada) == (1, 1, False) and ev1.umbrales == dict(casos_minimos=20, acierto_minimo=80),
+        # F13.8 · la evaluación también registra el umbral de descarte del verificador.
+        self.ok(ev1 is not None and (ev1.casos, ev1.aciertos, ev1.aprobada) == (1, 1, False)
+                and ev1.umbrales == dict(casos_minimos=20, acierto_minimo=80, descarte_maximo=20),
                 "El contador dictamina su nota («procede») y lo evalúa: 1 de 1, pero el umbral del despacho pide 20 casos → sigue en observación")
         with self.con(self.mic, ENE):
             parametros.definir("ia.evaluacion.casos_minimos", 1, "Piloto de la nota ejecutiva acordado con el socio el 15/01/2027", date(2027, 1, 1))

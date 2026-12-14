@@ -7,11 +7,13 @@ ordinal, se confirma el layout de cada movimiento y se prepara UNA propuesta por
 diario. La corrección de un folio ya publicado sigue el recorrido de rectificación (A36, DEC-31).
 """
 import csv
+import difflib
 import hashlib
 import io
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from itertools import combinations
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -50,7 +52,14 @@ SOLO_ABONO, SOLO_CARGO = ("cobro", "anticipo"), ("pago", "comision", "nomina", "
 META = {"saldo_ini": ("saldo_ini", "saldo inicial", "saldo anterior"), "saldo_fin": ("saldo_fin", "saldo final"),
         "fecha_ini": ("fecha_ini", "fecha inicial", "desde"), "fecha_fin": ("fecha_fin", "fecha final", "hasta"),
         "cuenta": ("cuenta",), "rfc": ("rfc",), "banco": ("banco",), "moneda": ("moneda",), "preparo": ("preparo",), "confirmo": ("confirmo",),
-        "corte_id": ("corte_id",), "origen": ("origen",), "version_mapeo": ("version_mapeo",), "hash_archivo": ("hash_archivo",)}
+        "corte_id": ("corte_id",), "origen": ("origen",), "version_mapeo": ("version_mapeo",), "hash_archivo": ("hash_archivo",),
+        "titular": ("titular", "nombre del titular", "cliente")}
+# F14.2 · MA-01 · Los renglones que el banco pone arriba del encabezado se leen con expresiones tolerantes (en cualquier columna).
+MAX_PREVIOS = 40                                   # el encabezado se busca en los primeros 40 renglones no vacíos
+_RX_PERIODO = re.compile(r"(?i)\bdel\s+(\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})\s+al\s+(\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})")
+_RX_SALDO = re.compile(r"(?i)\bsaldo\s+(anterior|inicial|final)\b\D{0,12}?(-?\$?\s*[\d,]+(?:\.\d{1,2})?)\s*$")
+_RX_CUENTA = re.compile(r"(?i)\b(?:no\.?\s*de\s*)?(?:cuenta|clabe|contrato)\b\D{0,12}?([\d\s*·-]{4,30}\d)")
+_RX_TITULAR = re.compile(r"(?i)^\s*(?:titular|cliente|nombre del titular)\s*[:\-]?\s*(.+)$")
 COLUMNAS_APLICACION = ("mov_id", "linea", "rfc_tercero", "uuid", "folio", "importe_aplicado", "moneda_doc", "equivalencia", "saldo_anterior",
                        "saldo_posterior", "origen", "autor", "version", "evidencia")
 
@@ -162,6 +171,46 @@ def definir_mapeo(clave, definicion, fuente):
     return m
 
 
+# ══════════════════════════════════════════════════════════════════ F14.2 · MA-01 · Pantalla de mapeos: probar, proponer, aprobar
+def probar_mapeo(cb, nombre, contenido, definicion=None):
+    """«Probar con un archivo»: lee el estado con el mapeo de la cuenta (o con `definicion`) y dice si cuadra. No importa ni escribe."""
+    definicion = definicion or mapeo_vigente(cb.mapeo_clave).definicion
+    lectura = leer_estado(nombre, contenido, definicion)
+    renglones = _renglones(cb, lectura, definicion)
+    abonos = sum((r["abono"] for r in renglones), CERO)
+    cargos = sum((r["cargo"] for r in renglones), CERO)
+    meta = lectura.meta
+    s_ini = _dec(meta.get("saldo_ini"), "el saldo inicial", vacio=None) if meta.get("saldo_ini") not in (None, "") else None
+    s_fin = _dec(meta.get("saldo_fin"), "el saldo final", vacio=None) if meta.get("saldo_fin") not in (None, "") else None
+    calculado = None if s_ini is None else s_ini + cb.signo * (abonos - cargos)
+    cuenta_ok = not _texto(meta.get("cuenta")) or _misma_cuenta(cb, meta.get("cuenta"))
+    return dict(origen=lectura.origen, renglones=renglones[:30], total=len(renglones), abonos=abonos, cargos=cargos, saldo_ini=s_ini,
+                saldo_fin=s_fin, calculado=calculado, cuadra=calculado is not None and calculado == s_fin and cuenta_ok,
+                cuenta=_texto(meta.get("cuenta")), cuenta_ok=cuenta_ok, titular=_texto(meta.get("titular")),
+                sin_leer=list(meta.get("sin_leer", [])), periodo=meta.get("periodo_leido"))
+
+
+@transaccion_empresa
+def aprobar_mapeo_propuesto(cb, clave, fuente, definicion, nombre, contenido, propuesta_ia=None, usar_en_cuenta=True):
+    """El contador aprueba la definición propuesta (por alias o por AG-12) como versión nueva de un mapeo bancario. Antes se prueba
+    de nuevo contra el mismo archivo: sólo se aprueba lo que cuadra. Si se pide, la cuenta pasa a leerse con ese mapeo."""
+    _exigir("mantener_bancos", "Los mapeos de columnas los aprueba el contador.")
+    prueba = probar_mapeo(cb, nombre, contenido, definicion)
+    if not prueba["cuadra"]:
+        raise ErrorBanco("BAN-MAPEO", "Con esa definición el archivo no cuadra (saldo inicial + abonos − cargos ≠ saldo final o la cuenta no "
+                                      "es ésta): no se aprueba.")
+    m = definir_mapeo(clave, definicion, fuente)
+    if usar_en_cuenta and cb.mapeo_clave != m.clave:
+        anterior = cb.mapeo_clave
+        CuentaBancaria.objects.filter(pk=cb.pk).update(mapeo_clave=m.clave)
+        cb.mapeo_clave = m.clave
+        registrar("CUENTA_BANCARIA_MAPEO", {"cuenta": cb.cuenta_id, "de": anterior, "a": m.clave, "version": m.version})
+    registrar("MAPEO_BANCARIO_APROBADO", {"clave": m.clave, "version": m.version, "cuenta": cb.cuenta_id, "archivo": str(nombre)[:200],
+                                          "huella": hashlib.sha256(contenido).hexdigest(), "propuesta_ia": propuesta_ia,
+                                          "renglones": prueba["total"]})
+    return m
+
+
 # ══════════════════════════════════════════════════════════════════ F04.1 · Lectura: CSV, Excel y PDF
 @dataclass
 class Lectura:
@@ -176,31 +225,71 @@ def _clave_meta(celda):
     return next((k for k, alias in META.items() if n in [_normal(a) for a in alias]), None)
 
 
+def _fecha_texto(t):
+    """«07/01/2027» o «2027-01-07» → «2027-01-07» (el periodo que el banco escribe arriba de sus movimientos)."""
+    m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", t)
+    return f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}" if m else t
+
+
+def _meta_tolerante(celdas, meta):
+    """F14.2 · Un renglón previo al encabezado, en cualquier columna: titular, cuenta o CLABE, periodo «del … al …», saldo
+    anterior o inicial y saldo final. Devuelve True si entendió algo. Lo leído nunca contradice lo que ya se leyó."""
+    llenas = [_texto(c) for c in celdas if _texto(c)]
+    entendido = False
+    k = _clave_meta(llenas[0]) if llenas else None
+    if k is not None and len(llenas) >= 2:                  # «Saldo anterior | 1500000» en cualquier par de columnas
+        meta.setdefault(k, next(c for c in celdas if _texto(c) and _texto(c) != llenas[0]))
+        return True
+    texto = " ".join(llenas)
+    m = _RX_PERIODO.search(texto)
+    if m:
+        meta.setdefault("periodo_leido", (_fecha_texto(m.group(1)), _fecha_texto(m.group(2))))
+        entendido = True
+    m = _RX_SALDO.search(texto)
+    if m:
+        meta.setdefault("saldo_fin" if m.group(1).lower() == "final" else "saldo_ini", m.group(2).replace("$", "").replace(",", "").strip())
+        entendido = True
+    m = _RX_CUENTA.search(texto)
+    if m and not entendido:
+        meta.setdefault("cuenta", re.sub(r"[^\d]", "", m.group(1)) or m.group(1))
+        entendido = True
+    m = _RX_TITULAR.match(texto)
+    if m and not entendido:
+        meta.setdefault("titular", m.group(1)[:120])
+        entendido = True
+    return entendido
+
+
 def _tabla(filas, mapeo, donde):
-    """Filas crudas → (meta, renglones). Antes del encabezado admite renglones «saldo_ini, 30000.00» del corte."""
+    """Filas crudas → (meta, renglones). El encabezado se busca en los primeros 40 renglones no vacíos (F14.2 · MA-01): lo de
+    arriba se lee como metadatos con expresiones tolerantes y lo que no se entiende se conserva en `meta["sin_leer"]`, sin
+    rechazar. Así entra el estado tal como lo exporta el banco."""
     alias = {_normal(a): campo for campo, lista in mapeo["columnas"].items() for a in lista}
     alias["naturaleza"] = "naturaleza"
-    meta, encabezado, renglones = {}, None, []
+    meta, encabezado, renglones, previos, sin_leer = {}, None, [], 0, []
     for fila in filas:
         celdas = [c for c in fila]
         if not any(_texto(c) for c in celdas):
             continue
         if encabezado is None:
-            llenas = [c for c in celdas if _texto(c)]
-            k = _clave_meta(celdas[0])
             campos = [alias.get(_normal(c)) for c in celdas]
             if "fecha_op" in campos and ("cargo" in campos or "abono" in campos):
                 encabezado = campos
-            elif k is not None and len(llenas) == 2:
-                meta[k] = llenas[1]
-            else:
-                raise ErrorBanco("BAN-FORMATO", f"No se reconoce el encabezado de {donde}: se esperan las columnas del mapeo (fecha, cargo, abono…).")
+                continue
+            previos += 1
+            if previos > MAX_PREVIOS:
+                break
+            if not _meta_tolerante(celdas, meta):
+                sin_leer.append(" · ".join(_texto(c) for c in celdas if _texto(c))[:200])
             continue
         if len(renglones) >= MAX_RENGLONES:
             raise ErrorBanco("BAN-FORMATO", f"{donde} trae más de {MAX_RENGLONES:,} renglones: divídelo por periodo.")
         renglones.append({campo: celdas[i] for i, campo in enumerate(encabezado) if campo and i < len(celdas)})
     if encabezado is None:
-        raise ErrorBanco("BAN-FORMATO", f"{donde} no trae el encabezado de movimientos.")
+        raise ErrorBanco("BAN-FORMATO", f"No se reconoce el encabezado de {donde} en sus primeros {MAX_PREVIOS} renglones: se esperan las "
+                                        "columnas del mapeo (fecha, cargo, abono…). Prueba el archivo en «Mapeos» o pide uno nuevo.")
+    if sin_leer:
+        meta["sin_leer"] = sin_leer[:MAX_PREVIOS]
     return meta, renglones
 
 
@@ -376,6 +465,15 @@ def importar_corte(cb, nombre, contenido: bytes, *, clase="corte", saldo_ini=Non
         raise
 
 
+def _misma_cuenta(cb, leida):
+    """La cuenta que el estado dice ser: su clave, su alias, su terminación o un número (cuenta o CLABE) que termina en ella."""
+    t = _normal(leida)
+    if t in {_normal(cb.cuenta_id), _normal(cb.alias), _normal(cb.terminacion)}:
+        return True
+    digitos = re.sub(r"\D", "", str(leida or ""))
+    return bool(cb.terminacion) and len(digitos) >= len(cb.terminacion) and digitos.endswith(re.sub(r"\D", "", cb.terminacion) or "\0")
+
+
 @transaccion_empresa
 def _registrar_rechazo(evento, detalle):
     registrar(evento, detalle)
@@ -414,8 +512,23 @@ def _importar_corte(cb, nombre, contenido, clase, saldo_ini, saldo_fin, fecha_in
     # La cuenta debe pertenecer al RFC de la ruta (contrato §8.1): un estado de otra empresa o de otra cuenta no entra.
     if _texto(meta.get("rfc")) and _texto(meta.get("rfc")).upper() != ctx.rfc:
         raise ErrorBanco("BAN-RFC", f"El corte es de {_texto(meta.get('rfc')).upper()[:13]} y estás en {ctx.rfc}: no se importó.")
-    if _texto(meta.get("cuenta")) and _normal(meta.get("cuenta")) not in {_normal(cb.cuenta_id), _normal(cb.alias), _normal(cb.terminacion)}:
-        raise ErrorBanco("BAN-CUENTA", f"El corte dice ser de la cuenta «{_texto(meta.get('cuenta'))[:40]}» y lo estás cargando en {cb.alias}.")
+    if _texto(meta.get("cuenta")) and not _misma_cuenta(cb, meta.get("cuenta")):
+        raise ErrorBanco("BAN-CUENTA", f"El corte dice ser de la cuenta «{_texto(meta.get('cuenta'))[:40]}» y lo estás cargando en {cb.alias}"
+                                       + (f" (terminación {cb.terminacion})." if cb.terminacion else "."))
+    # F14.2 · El periodo que el banco escribe arriba («del … al …») debe ser el de la carga.
+    if meta.get("periodo_leido"):
+        p_ini, p_fin = (_fecha(x, ["%Y-%m-%d"], "el periodo del estado") for x in meta["periodo_leido"])
+        c_ini = _fecha(meta["fecha_ini"], ["%Y-%m-%d"] + list(formatos), "la fecha inicial") if meta.get("fecha_ini") not in (None, "") else p_ini
+        c_fin = _fecha(meta["fecha_fin"], ["%Y-%m-%d"] + list(formatos), "la fecha final") if meta.get("fecha_fin") not in (None, "") else p_fin
+        if (p_ini, p_fin) != (c_ini, c_fin):
+            raise ErrorBanco("BAN-PERIODO", f"El estado dice cubrir del {p_ini:%d/%m/%Y} al {p_fin:%d/%m/%Y} y la carga es del {c_ini:%d/%m/%Y} al "
+                                            f"{c_fin:%d/%m/%Y}: no se importó nada.")
+        meta.setdefault("fecha_ini", p_ini.isoformat())
+        meta.setdefault("fecha_fin", p_fin.isoformat())
+        if meta.get("fecha_ini") in (None, ""):
+            meta["fecha_ini"] = p_ini.isoformat()
+        if meta.get("fecha_fin") in (None, ""):
+            meta["fecha_fin"] = p_fin.isoformat()
     renglones = _renglones(cb, lectura, definicion)
     if meta.get("saldo_ini") in (None, "") or meta.get("saldo_fin") in (None, ""):
         raise ErrorBanco("BAN-SALDO", "El corte no trae saldo inicial y saldo final: sin ellos no se puede cotejar (V-38).")
@@ -989,6 +1102,8 @@ def _preparar(h, lay):
         nueva.estado = estado
     registrar("PROPUESTA_LISTA", {"propuesta": nueva.id, "documento": origen, "version": nueva.version, "huella": huella, "regla": regla,
                                   "pendiente": pendiente, "nivel": "N1", "movimiento": h.clave})
+    from . import senales
+    senales.al_nacer(nueva)                          # F14.6 · AG-09 si carga gastos sin CFDI (con IA)
     return nueva
 
 
@@ -1235,12 +1350,15 @@ def aclaraciones(estado="abierta"):
 
 
 # ══════════════════════════════════════════════════════════════════ Importar el layout del cliente (hoja Aplicaciones)
-def importar_layout(lectura, fuente=None):
+def importar_layout(lectura, fuente=None, canal=None):
     """Contrato §8.1 · Cada movimiento con renglones en la hoja «Aplicaciones» se confirma si es resoluble sin elegir.
 
     Devuelve un renglón por movimiento: confirmado, aclaración (ACL), rechazado (con el motivo) o sin cambios. Un
     movimiento rechazado no detiene a los demás: cada layout es una confirmación independiente.
+    La plantilla con candidatos (F14.3, columna «confirma») sigue sus propias reglas: `_importar_confirmaciones`.
     """
+    if (lectura.meta or {}).get("plantilla"):
+        return _importar_confirmaciones(lectura, fuente, canal)
     por_mov = {}
     for a in lectura.aplicaciones:
         mov_id = _texto(a.get("mov_id")).lstrip("'")
@@ -1295,33 +1413,286 @@ def _leer_layout(nombre, contenido):
         raise ErrorBanco("BAN-FORMATO", "El layout necesita al menos las columnas mov_id e importe_aplicado del contrato (§8.1).")
     if len(filas) - 1 > MAX_RENGLONES:
         raise ErrorBanco("BAN-FORMATO", f"El layout trae más de {MAX_RENGLONES:,} renglones: divídelo.")
-    return Lectura(origen, {}, [], [{c: f[i] for i, c in enumerate(campos) if c in COLUMNAS_APLICACION and i < len(f)} for f in filas[1:]])
+    # F14.3 · La plantilla con candidatos trae la columna «confirma»: entonces sólo cuenta el renglón confirmado.
+    plantilla = "confirma" in campos
+    leidas = COLUMNAS_APLICACION + (COLUMNAS_CONFIRMACION if plantilla else ())
+    return Lectura(origen, {"plantilla": plantilla} if plantilla else {}, [],
+                   [{c: f[i] for i, c in enumerate(campos) if c in leidas and i < len(f)} for f in filas[1:]])
 
 
-def importar_archivo_layout(nombre, contenido):
-    """El layout que manda el cliente: se conserva el original y cada movimiento se confirma, se pregunta o se rechaza por separado."""
+def importar_archivo_layout(nombre, contenido, canal=None):
+    """El layout que manda el cliente: se conserva el original y cada movimiento se confirma, se pregunta o se rechaza por separado.
+    `canal` es el del buzón por el que llegó (la evidencia «correo» de la plantilla lo exige)."""
     _exigir("identificar_banco", "Tu función consulta: el layout lo confirma el auxiliar o el contador.")
     lectura = leer_layout(nombre, contenido)
     fa, _ = guardar_original(nombre, contenido, origen="layout")
-    return importar_layout(lectura, fuente=fa)
+    return importar_layout(lectura, fuente=fa, canal=canal)
 
 
 def plantilla_layout(cb, periodo):
     """M23 · Plantilla prellenada: un renglón por movimiento aún sin layout, con lo que el banco dijo. El cliente llena
-    folio o UUID y devuelve el archivo; el sistema nunca elige la factura por él. Devuelve (texto CSV, renglones)."""
+    folio o UUID y devuelve el archivo; el sistema nunca elige la factura por él. Devuelve (texto CSV, renglones).
+    F14.3 · Al final van, sólo como información, la marca, el puntaje, el motivo y el candidato (columnas que el lector del
+    contrato ignora: en el CSV el cliente sigue escribiendo él mismo el folio). La plantilla con «confirma» es la de Excel."""
     salida = io.StringIO()
     w = csv.writer(salida, lineterminator="\r\n")
     w.writerow(["# RFC", actual().rfc, "cuenta", cb.alias, "periodo", periodo])
-    w.writerow(list(COLUMNAS_APLICACION) + ["fecha_op", "descripcion", "sentido", "importe_movimiento"])
+    w.writerow(list(COLUMNAS_APLICACION) + ["fecha_op", "descripcion", "sentido", "importe_movimiento"] + list(COLUMNAS_INFORMATIVAS))
     n = 0
     for f in movimientos(cb, periodo):
         if f["estado"] not in ("sin_identificar", "aclaracion"):
             continue
         m = f["mov"]
+        p = puntaje_candidatos(m)
+        c = p["candidatos"][0] if len(p["candidatos"]) == 1 else None
         w.writerow([celda_csv(m.mov_id), 1, "", "", "", "", m.moneda, "", "", "", "cliente", "", 1, "", m.fecha_op.isoformat(),
-                    celda_csv(m.descripcion), "abono" if m.es_abono else "cargo", f"{m.importe:.2f}"])
+                    celda_csv(m.descripcion), "abono" if m.es_abono else "cargo", f"{m.importe:.2f}", p["marca"], p["puntaje"],
+                    celda_csv(p["motivo"]), celda_csv(c["doc"].folio) if c else "", c["doc"].uuid_cfdi or "" if c else "",
+                    c["doc"].tercero.rfc if c else "", f"{c['doc'].insoluto:.2f}" if c else ""])
         n += 1
     return salida.getvalue(), n
+
+
+# ══════════════════════════════════════════════════════════════════ F14.3 · MA-02 · Candidatos con puntaje y confirmación del cliente
+COLUMNAS_INFORMATIVAS = ("marca", "puntaje", "motivo", "candidato_folio", "candidato_uuid", "candidato_rfc", "candidato_saldo")
+COLUMNAS_CONFIRMACION = ("confirma", "importe_movimiento") + COLUMNAS_INFORMATIVAS
+COLUMNAS_PLANTILLA = ("mov_id", "linea", "fecha_op", "descripcion", "sentido", "importe_movimiento", "marca", "puntaje", "motivo",
+                      "candidato_folio", "candidato_uuid", "candidato_rfc", "candidato_saldo", "confirma", "folio", "uuid", "rfc_tercero",
+                      "importe_aplicado", "evidencia", "autor")
+MARCAS = ("empate", "sin_candidato", "unico")                     # orden de la plantilla: lo que pide atención primero
+COMBINACION_MAXIMA = 3                                              # parcialidades: hasta 3 facturas del mismo tercero
+DOCUMENTOS_COMBINABLES = 12                                         # por tercero, para que la búsqueda no explote
+SI = {"si", "sí", "s", "x", "ok", "confirmo", "confirmado", "correcto"}
+NO = {"no", "n"}
+EVIDENCIAS = {"columna": "la columna «confirma» de la plantilla devuelta", "correo": "la plantilla devuelta por el correo autorizado del cliente"}
+
+
+def _similitud(nombre, descripcion):
+    """Qué tanto aparece el nombre del tercero en la descripción del banco: 1 si está literal; si no, la mejor razón de
+    difflib contra las ventanas de palabras del mismo largo (un banco trunca o abrevia)."""
+    n, d = _normal(nombre), _normal(descripcion)
+    if not n or not d:
+        return Decimal(0)
+    if n in d:
+        return Decimal(1)
+    pn, pd = n.split(), d.split()
+    mejor = 0.0
+    for largo in {len(pn), max(1, len(pn) - 1)}:
+        for i in range(max(1, len(pd) - largo + 1)):
+            mejor = max(mejor, difflib.SequenceMatcher(None, n, " ".join(pd[i:i + largo])).ratio())
+    return Decimal(str(round(mejor, 4)))
+
+
+def puntaje_candidatos(h, fecha=None):
+    """AG-02 determinista (sin modelo) · A qué factura podría aplicarse el movimiento, con marca, puntaje y motivo en palabras.
+
+    Señales: importe exacto contra el insoluto; RFC o nombre del tercero en la descripción del SPEI (similitud con difflib,
+    umbral en el parámetro `layout.similitud_nombre`; sin él sólo cuenta el nombre literal); folio en la referencia o la
+    descripción; combinaciones de hasta 3 facturas del mismo tercero nombrado que suman el importe. `unico` sólo si queda
+    uno; `empate` no propone; `sin_candidato` dice por qué. Nunca aplica: lo hace el cliente al confirmar (M23)."""
+    from despacho import reloj
+    h = hecho_de(h)
+    tipo = "CXC" if h.es_abono else "CXP"
+    umbral = parametros.decimal("layout.similitud_nombre", fecha or reloj.hoy())
+    umbral = umbral if umbral is not None else Decimal(1)
+    desc = _normal(h.descripcion)
+    ref = _normal(h.mov.referencia if h.mov is not None else "")
+    palabras = set(desc.split()) | set(ref.split())
+    filas = []
+    for d in (DocumentoCartera.objects.filter(tipo=tipo, insoluto__gt=0, fecha__lte=h.fecha).select_related("tercero").order_by("fecha", "id")):
+        rfc = bool(d.tercero.rfc) and d.tercero.rfc.lower() in f"{desc} {ref}"
+        sim = _similitud(d.tercero.nombre, h.descripcion)
+        folio = bool(d.folio) and _normal(d.folio) in palabras
+        exacto = d.insoluto == h.importe
+        senal = rfc or sim >= umbral or folio
+        # La misma escala que la pista de AG-02 en pantalla (F08): 60 por el saldo, 30 por estar nombrado, 10 por cercanía.
+        puntos = (60 if exacto else 0) + (30 if senal else 0) + (10 if abs((h.fecha - d.fecha).days) <= 45 else 0)
+        filas.append(dict(doc=d, exacto=exacto, rfc=rfc, similitud=sim, folio=folio, senal=senal, puntos=puntos))
+
+    def por_que(f):
+        r = (["saldo igual al importe"] if f["exacto"] else []) + (["RFC en el SPEI"] if f["rfc"] else [])
+        r += ([f"nombre en el SPEI ({f['similitud'] * 100:.0f} %)"] if f["similitud"] >= umbral and not f["rfc"] else [])
+        return r + (["folio en la referencia"] if f["folio"] else [])
+
+    def unico(cands, motivo):
+        return dict(marca="unico", candidatos=[dict(doc=f["doc"], importe=f["doc"].insoluto) for f in cands],
+                    puntaje=min(100, max(f["puntos"] for f in cands)), motivo=motivo, filas=filas)
+
+    exactos = [f for f in filas if f["exacto"]]
+    senalados = [f for f in filas if f["senal"]]
+    if len(exactos) == 1:
+        f = exactos[0]
+        return unico([f], f"{f['doc'].folio} de {f['doc'].tercero.nombre}: {', '.join(por_que(f))}.")
+    if len(exactos) > 1:
+        # Desempate sólo por una señal que distinga a una sola: primero el folio, luego el RFC o el nombre.
+        por_folio = [f for f in exactos if f["folio"]]
+        fuertes = por_folio if len(por_folio) == 1 else [f for f in exactos if f["senal"]]
+        if len(fuertes) == 1:
+            f = fuertes[0]
+            return unico([f], f"{len(exactos)} facturas con saldo {fm(h.importe)}; sólo {f['doc'].folio} de {f['doc'].tercero.nombre} "
+                              f"coincide además en {', '.join(por_que(f)[1:])}.")
+        lista = fuertes or exactos
+        return dict(marca="empate", candidatos=[], puntaje=0, filas=filas,
+                    motivo=f"Empate: {len(lista)} facturas con saldo {fm(h.importe)} "
+                           f"({', '.join(f['doc'].folio for f in lista[:5])}{'…' if len(lista) > 5 else ''}). No se propone: lo dice el cliente.")
+    # Sin importe exacto: ¿varias facturas del mismo tercero nombrado suman el importe? (parcialidades)
+    combos = []
+    for tercero in dict.fromkeys(f["doc"].tercero_id for f in senalados):
+        del_tercero = [f for f in filas if f["doc"].tercero_id == tercero][:DOCUMENTOS_COMBINABLES]
+        for k in range(2, COMBINACION_MAXIMA + 1):
+            combos += [c for c in combinations(del_tercero, k) if sum((f["doc"].insoluto for f in c), CERO) == h.importe]
+    if len(combos) == 1:
+        c = combos[0]
+        partes = " + ".join(f"{x['doc'].folio} ({fm(x['doc'].insoluto)})" for x in c)
+        return unico(list(c), f"{len(c)} facturas de {c[0]['doc'].tercero.nombre} suman {fm(h.importe)}: {partes}.")
+    if len(combos) > 1:
+        return dict(marca="empate", candidatos=[], puntaje=0, filas=filas,
+                    motivo=f"Empate: {len(combos)} combinaciones de facturas del tercero suman {fm(h.importe)}. No se propone: lo dice el cliente.")
+    if len(senalados) == 1:
+        d = senalados[0]["doc"]
+        return dict(marca="sin_candidato", candidatos=[], puntaje=0, filas=filas,
+                    motivo=f"La única factura abierta de {d.tercero.nombre} es {d.folio} con saldo {fm(d.insoluto)}, distinto del importe "
+                           f"(diferencia {fm(abs(d.insoluto - h.importe))}): no se propone; ¿anticipo, parcialidad o descuento?")
+    if senalados:
+        return dict(marca="sin_candidato", candidatos=[], puntaje=0, filas=filas,
+                    motivo=f"{len(senalados)} facturas abiertas del tercero nombrado, ninguna ni su suma coincide con {fm(h.importe)}.")
+    return dict(marca="sin_candidato", candidatos=[], puntaje=0, filas=filas,
+                motivo="Ninguna factura abierta coincide en saldo ni su tercero aparece en la descripción del banco.")
+
+
+def plantilla_layout_excel(cb, periodo):
+    """F14.3 · La plantilla en Excel: hoja «Aplicaciones» (empates y sin candidato primero, luego los únicos) con el candidato,
+    la marca, el puntaje, el motivo y la columna «confirma» vacía; hoja «Instrucciones». Devuelve (bytes, renglones, conteo)."""
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from collections import Counter
+    ctx = actual()
+    filas, conteo = [], Counter()
+    for f in movimientos(cb, periodo):
+        if f["estado"] not in ("sin_identificar", "aclaracion"):
+            continue
+        m = f["mov"]
+        p = puntaje_candidatos(m)
+        conteo[p["marca"]] += 1
+        base = [m.mov_id, None, m.fecha_op, m.descripcion, "abono" if m.es_abono else "cargo", m.importe, p["marca"], p["puntaje"], p["motivo"]]
+        cands = p["candidatos"] or [None]
+        for i, c in enumerate(cands, start=1):
+            d = c["doc"] if c else None
+            fila = list(base)
+            fila[1] = i
+            fila += [d.folio if d else "", str(d.uuid_cfdi or "") if d else "", d.tercero.rfc if d else "", c["importe"] if c else None,
+                     "", "", "", "", None, "", ""]
+            filas.append((MARCAS.index(p["marca"]), m.fecha_op, m.id, i, fila))
+    filas.sort(key=lambda x: x[:4])
+    wb = openpyxl.Workbook()
+    hoja = wb.active
+    hoja.title = "Aplicaciones"
+    hoja.append(["# RFC", ctx.rfc, "cuenta", cb.alias, "periodo", periodo])
+    hoja.append(list(COLUMNAS_PLANTILLA))
+    for c in hoja[2]:
+        c.font = Font(bold=True)
+    amarillo = PatternFill("solid", fgColor="FFFF00")
+    for *_, fila in filas:
+        hoja.append([celda_csv(v) if isinstance(v, str) else v for v in fila])
+        r = hoja.max_row
+        for col in ("F", "M"):
+            hoja[f"{col}{r}"].number_format = "#,##0.00"
+        hoja[f"C{r}"].number_format = "dd/mm/yyyy"
+        hoja[f"N{r}"].fill = amarillo
+    for col, ancho in zip("ABCDEFGHIJKLMNOPQRST", (12, 6, 11, 40, 8, 14, 14, 8, 60, 14, 38, 15, 14, 10, 14, 38, 15, 14, 30, 18)):
+        hoja.column_dimensions[col].width = ancho
+    hoja.freeze_panes = "B3"
+    inst = wb.create_sheet("Instrucciones")
+    for linea in (
+            f"Plantilla del layout · {ctx.rfc} · cuenta {cb.alias} · periodo {periodo}",
+            "",
+            "Cada renglón de «Aplicaciones» es un movimiento del banco que el despacho todavía no identifica.",
+            "Las columnas «candidato_…» son una sugerencia del sistema (importe, nombre o RFC en el SPEI, folio). No se aplica nada sin usted.",
+            "marca «unico»: hay un solo candidato. «empate»: varias facturas podrían ser; el sistema no elige. «sin_candidato»: no hay sugerencia.",
+            "",
+            "Qué escribir en la columna «confirma» (celda amarilla):",
+            "  • «sí» si el candidato es correcto: se aplica la factura del candidato por el importe del candidato.",
+            "  • «sí» y, en «folio» o «uuid», la factura correcta si el candidato está mal o no hay candidato (manda lo que usted escriba).",
+            "    Si es otra cantidad, escríbala en «importe_aplicado». Para varias facturas, copie el renglón y cambie «linea».",
+            "  • «no» si el candidato no es correcto y no sabe cuál es: el movimiento queda «por identificar».",
+            "  • Vacía si no lo sabe: el movimiento queda «por identificar»; nada se aplica.",
+            "En «autor» escriba quién confirma y en «evidencia», si quiere, la referencia de su soporte.",
+            "Devuelva el archivo por el buzón del despacho. Un renglón confirmado dos veces no se aplica dos veces."):
+        inst.append([linea])
+    inst.column_dimensions["A"].width = 120
+    inst["A1"].font = Font(bold=True)
+    for r in inst.iter_rows():
+        r[0].alignment = Alignment(wrap_text=False)
+    salida = io.BytesIO()
+    wb.save(salida)
+    return salida.getvalue(), len({x[2] for x in filas}), dict(conteo)
+
+
+def _importar_confirmaciones(lectura, fuente, canal):
+    """F14.3 · La plantilla devuelta: sólo el renglón con «confirma» se aplica, y sólo con la evidencia mínima decidida por el
+    contador (pregunta 9 · `layout.evidencia_confirmacion`). Sin decisión, nada se aplica (LAY-EVIDENCIA). Un renglón sin
+    confirmar deja el movimiento «por identificar». Una confirmación que contradice al candidato vale: manda el cliente."""
+    from despacho import reloj
+    por_mov = {}
+    for a in lectura.aplicaciones:
+        mov_id = _texto(a.get("mov_id")).lstrip("'")
+        if mov_id:
+            por_mov.setdefault(mov_id, []).append(a)
+    evidencia = parametros.decision("layout.evidencia_confirmacion", reloj.hoy())
+    resultados = []
+    for mov_id, filas in por_mov.items():
+        marcas = [_normal(f.get("confirma")) for f in filas]
+        if not any(marcas):
+            resultados.append(dict(mov_id=mov_id, estado="sin_confirmar", mensaje="Sin «confirma»: sigue por identificar."))
+            continue
+        try:
+            raras = [m for m in marcas if m and m not in SI and m not in NO]
+            if raras:
+                raise ErrorBanco("LAY-DATOS", f"{mov_id}: en «confirma» escribe «sí», «no» o déjala vacía (llegó «{raras[0][:20]}»).")
+            if all(m in NO or not m for m in marcas):
+                resultados.append(dict(mov_id=mov_id, estado="no_confirmado", mensaje="El cliente dijo que el candidato no es: sigue por identificar."))
+                continue
+            if evidencia == parametros.PENDIENTE:
+                raise ErrorBanco("LAY-EVIDENCIA", "La evidencia mínima de la confirmación del cliente no está decidida (pregunta 9 · "
+                                                  "parámetro «layout.evidencia_confirmacion»): no se aplica nada hasta que el contador la defina.")
+            if evidencia == "correo" and canal != "correo":
+                raise ErrorBanco("LAY-EVIDENCIA", "La evidencia decidida es la plantilla devuelta por el correo autorizado del cliente: "
+                                                  "este archivo no llegó por el buzón de correo.")
+            contrato = [_fila_confirmada(mov_id, f, len(filas), evidencia, fuente) for f, m in zip(filas, marcas) if m in SI]
+            r = _layout_de_archivo(mov_id, contrato, None, fuente)
+            contradice = [x for x in contrato if x.pop("_contradice", None)]
+            if contradice and r.get("estado") in ("confirmado", "rectificacion"):
+                r["mensaje"] += " El cliente indicó otra factura que la del candidato: manda el cliente."
+            resultados.append(r)
+        except ErrorBanco as e:
+            _registrar_rechazo("LAYOUT_RECHAZADO", {"mov": mov_id, "codigo": e.codigo, "mensaje": e.mensaje})
+            resultados.append(dict(mov_id=mov_id, estado="rechazado", mensaje=f"{e.codigo} · {e.mensaje}"))
+    return resultados
+
+
+def _fila_confirmada(mov_id, f, renglones, evidencia, fuente):
+    """Un renglón confirmado de la plantilla en la forma del contrato (§8.1). Lo que el cliente escribió manda sobre el candidato."""
+    folio, uuid = _texto(f.get("folio")), _texto(f.get("uuid"))
+    c_folio, c_uuid, c_rfc = _texto(f.get("candidato_folio")), _texto(f.get("candidato_uuid")), _texto(f.get("candidato_rfc"))
+    propio = bool(folio or uuid)
+    if not propio and not (c_folio or c_uuid):
+        raise ErrorBanco("LAY-DATOS", f"{mov_id}: se confirmó un renglón sin candidato; escribe el folio o el UUID de la factura.")
+    importe = _texto(f.get("importe_aplicado"))
+    if not importe:
+        if not propio:
+            importe = _texto(f.get("candidato_saldo"))
+        elif renglones == 1:
+            importe = _texto(f.get("importe_movimiento"))
+    if not importe:
+        raise ErrorBanco("LAY-DATOS", f"{mov_id}: indica el importe aplicado a {folio or uuid}.")
+    autor = _texto(f.get("autor"))
+    texto = _texto(f.get("evidencia"))
+    soporte = f"Confirmado por {autor or 'el cliente'} en {EVIDENCIAS[evidencia]}" + (f" (original {fuente.huella[:12]})" if fuente else "")
+    contradice = propio and (c_folio or c_uuid) and (uuid or folio).lower() not in (c_uuid.lower(), c_folio.lower())
+    return {"mov_id": mov_id, "linea": f.get("linea"), "uuid": uuid if propio else c_uuid,
+            "folio": folio if propio else (c_folio if not c_uuid else ""), "rfc_tercero": _texto(f.get("rfc_tercero")) if propio else c_rfc,
+            "importe_aplicado": importe, "origen": "cliente", "autor": autor, "evidencia": " · ".join(x for x in (texto, soporte) if x),
+            "_contradice": bool(contradice)}
 
 
 def _layout_de_archivo(mov_id, filas, naturaleza, fuente):

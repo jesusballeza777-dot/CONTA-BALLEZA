@@ -16,7 +16,7 @@ from despacho.permisos import puede, requiere
 
 from . import cartera, consultas, parametros
 from .catalogo import ErrorCatalogo
-from .models import DocumentoCartera, Tercero
+from .models import DocumentoCartera, SeguimientoRep, Tercero
 from .originales import MAX_BYTES, leer_carga
 from .views import _base
 
@@ -126,6 +126,18 @@ def comparar(request, rfc, periodo, clave):
     texto = (f"Comparación al {corte:%d/%m/%Y}: {comp.coinciden} coinciden, {comp.diferentes} con diferencia, "
              f"{comp.solo_despacho} que ellos no traen y {comp.solo_externo} que el despacho no tiene. El libro no cambia.")
     (messages.success if nueva else messages.info)(request, texto if nueva else f"Esa relación ya se había comparado con ese corte; 0 efectos. {texto}")
+    if "sin total de control" in getattr(comp, "lectura", ""):
+        messages.warning(request, f"Leída {comp.lectura}.")
+    # F14.4 · Con diferencias que preguntar, el borrador del correo queda listo (idempotente por comparación). No sale solo: lo revisa
+    # y lo envía una persona desde «Borradores». Quien sólo consulta no redacta (BOR-PERMISO), y la comparación vale igual.
+    if puede(request.contexto.rol, "redactar_borrador") and any(f.get("clase") not in ("coincide", "en_transito") for f in comp.detalle):
+        from . import borradores
+        try:
+            b, nuevo = borradores.preparar_diferencias(comp.id)
+            messages.info(request, f"Borrador del correo de diferencias {'listo' if nuevo else 'ya estaba listo'} en «Borradores»: "
+                                   f"«{b.asunto}». Revísalo y envíalo tú; el sistema no lo manda.")
+        except borradores.ErrorBorrador as e:
+            messages.warning(request, f"{e.codigo} · {e.mensaje}")
     destino["Location"] += f"?corte={corte.isoformat()}&comparacion={comp.id}#comparacion"
     return destino
 
@@ -167,8 +179,44 @@ def definir_parametro(request, rfc, periodo, clave):
     else:
         try:
             p = parametros.definir(request.POST.get("parametro"), request.POST.get("valor"), request.POST.get("fuente"), desde)
-            messages.success(request, f"{parametros.NOMBRES[p.clave]}: {p.valor} desde el {p.vigente_desde:%d/%m/%Y}. "
+            messages.success(request, f"{parametros.nombre_de(p.clave)}: {p.valor} desde el {p.vigente_desde:%d/%m/%Y}. "
                                       "Los documentos ya publicados conservan su vencimiento.")
         except ErrorCatalogo as e:
             messages.error(request, f"{e.codigo} · {e.mensaje}")
     return redirect("libro:cartera", rfc=rfc, periodo=periodo, clave=clave)
+
+
+# ══════════════════════════════════════════════════════════════════ F14.5 · Seguimiento de REP pendientes (MA-20)
+@requiere("ver")
+def seguimientos_rep(request, rfc, periodo):
+    """Los REP pendientes por tercero del periodo: documentos, IVA detenido y estado. Actualizar y preparar el recordatorio es del
+    auxiliar o el contador; cerrar, del fiscalista. Nada de esto cambia el papel de IVA."""
+    from . import seguimiento_rep as sr
+    ctx = request.contexto
+    if request.method == "POST":
+        accion = request.POST.get("accion")
+        try:
+            if accion == "actualizar":
+                segs = sr.actualizar(periodo)
+                messages.success(request, f"{sum(1 for s in segs if s.estado in sr.VIVOS)} seguimiento(s) vivo(s) de {len(segs)}.")
+            elif accion == "recordatorios":
+                nuevos = sr.preparar_recordatorios(periodo, f"{reloj.hoy():%Y-%m}")
+                messages.success(request, f"{len(nuevos)} borrador(es) nuevo(s): revísalos y envíalos desde «Borradores».")
+            elif accion == "cerrar":
+                sid = str(request.POST.get("seguimiento") or "")
+                if not sid.isdigit() or not SeguimientoRep.objects.filter(pk=int(sid)).exists():
+                    raise Http404("El seguimiento no existe en esta empresa.")
+                s = sr.cerrar(int(sid), request.POST.get("motivo"))
+                messages.success(request, f"Seguimiento {s.id} cerrado por el fiscalista.")
+            else:
+                messages.error(request, "Acción desconocida.")
+        except sr.ErrorSeguimiento as e:
+            if e.codigo == "SEG-PERMISO":
+                return render(request, "despacho/sin_permiso.html", {"permiso": "seguimiento de REP"}, status=403)
+            messages.error(request, f"{e.codigo} · {e.mensaje}")
+        return redirect("libro:seguimientos_rep", rfc=rfc, periodo=periodo)
+    filas = sr.lista(periodo)
+    return render(request, "libro/seguimiento_rep.html", _base(
+        request, filas=filas, estados=sr.ESTADOS, vivos=sr.VIVOS, puede_seguir=puede(ctx.rol, "seguir_rep"),
+        puede_cerrar=puede(ctx.rol, "cerrar_seguimiento_rep"), **_menu("CXC")))
+

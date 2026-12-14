@@ -1,6 +1,6 @@
 # Hoja de ruta para Claude Code
 
-Diecisiete fases, en este orden. Cada ficha (`Fxx.md`) es el prompt completo de
+Veintiuna fases, en este orden (F13 a F16: automatización e IA, ver `docs/analisis/PROMPT_MAESTRO.md`). Cada ficha (`Fxx.md`) es el prompt completo de
 su fase: objetivo, entregas, pruebas con cifras exactas, demostración y
 definición de terminado. Las reglas generales están en `/CLAUDE.md`.
 
@@ -23,6 +23,10 @@ definición de terminado. Las reglas generales están en `/CLAUDE.md`.
 | 15 | **F10** DIOT y XML | Archivos validados para presentación humana | F09 |
 | 16 | **F11** Reportes | Paquete mensual del dueño | F06 |
 | 17 | **F12** Paralelo | Seis cierres contra CONTPAQi | F10, F11 |
+| 18 | **F13** Cimientos de automatización | Buzón por RFC, cola, capacidades apagadas, AG-11 y AG-12 con el cuadre como juez | F12 |
+| 19 | **F14** Las siete P1 | Bancos sin limpieza, layout con candidatos, cartera en Excel, REP, ficha ágil y muestreo | F13 |
+| 20 | **F15** Ola 2 | PUE combinada, reglas bancarias, comisiones y vales, acuse, N5, DIOT, «Mi día» | F14 |
+| 21 | **F16** Con decisión previa | SAT, bancos, portal del cliente y altas por lote: sólo lo decidido; lo demás apagado | F15 |
 
 ## Prompt para arrancar cada fase
 Copia esto en Claude Code, cambiando la fase:

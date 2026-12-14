@@ -1,0 +1,848 @@
+{
+ "medidas": {
+  "decisiones_f14": {
+   "ficha.agil": "plegada",
+   "muestreo.porcentaje": "5",
+   "muestreo.criterio": "ponderado",
+   "layout.evidencia_confirmacion": "pendiente",
+   "redondeo.tolerancia": "pendiente",
+   "rotulo": "Supuesto de la simulación F14 · decisión pendiente del contador (docs/analisis/decisiones_automatizacion.md)"
+  },
+  "ia_sim": "simulado",
+  "fichas": {
+   "venta · completa": 34,
+   "cfdi_n3 · completa": 85,
+   "venta · plegada": 66,
+   "cfdi_n3 · plegada": 61,
+   "cfdi_manual · completa": 3,
+   "cfdi_regla · completa": 5,
+   "banco_layout · completa": 65,
+   "banco_layout · plegada": 55,
+   "cfdi_regla · plegada": 4,
+   "banco_manual · completa": 10,
+   "caja · completa": 1
+  },
+  "buzon_bancos": [
+   {
+    "semana": 1,
+    "archivo": "BBVA_4471_0101-0701.xlsx",
+    "estado": "procesado",
+    "tipo": "estado_bancario",
+    "codigo": "",
+    "movimientos": 22,
+    "esperados": 22
+   },
+   {
+    "semana": 2,
+    "archivo": "BBVA_4471_0801-1401.xlsx",
+    "estado": "procesado",
+    "tipo": "estado_bancario",
+    "codigo": "",
+    "movimientos": 21,
+    "esperados": 21
+   },
+   {
+    "semana": 3,
+    "archivo": "BBVA_4471_1501-2101.xlsx",
+    "estado": "procesado",
+    "tipo": "estado_bancario",
+    "codigo": "",
+    "movimientos": 33,
+    "esperados": 33
+   },
+   {
+    "semana": 4,
+    "archivo": "BBVA_4471_2201-3101.xlsx",
+    "estado": "procesado",
+    "tipo": "estado_bancario",
+    "codigo": "",
+    "movimientos": 51,
+    "esperados": 51
+   }
+  ],
+  "candidatos": {
+   "total": {
+    "unico y correcto": 112,
+    "empate": 4,
+    "sin_candidato": 4
+   },
+   "semanas": [
+    {
+     "semana": 1,
+     "unico y correcto": 21
+    },
+    {
+     "semana": 2,
+     "unico y correcto": 20
+    },
+    {
+     "semana": 3,
+     "unico y correcto": 31,
+     "empate": 2
+    },
+    {
+     "semana": 4,
+     "unico y correcto": 40,
+     "sin_candidato": 4,
+     "empate": 2
+    }
+   ],
+   "detalle": [
+    {
+     "mov": "MB-0142",
+     "categoria": "empate",
+     "motivo": "Empate: 2 facturas con saldo 5,800.00 (C-141, C-142). No se propone: lo dice el cliente.",
+     "correcto": [
+      "C-141"
+     ]
+    },
+    {
+     "mov": "MB-0143",
+     "categoria": "empate",
+     "motivo": "Empate: 2 facturas con saldo 5,800.00 (C-141, C-142). No se propone: lo dice el cliente.",
+     "correcto": [
+      "C-142"
+     ]
+    },
+    {
+     "mov": "MB-0095",
+     "categoria": "sin_candidato",
+     "motivo": "3 facturas abiertas del tercero nombrado, ninguna ni su suma coincide con 9,498.09.",
+     "correcto": [
+      "V-017"
+     ]
+    },
+    {
+     "mov": "MB-0110",
+     "categoria": "sin_candidato",
+     "motivo": "La única factura abierta de CLIENTE 18 DEL NORTE es V-027 con saldo 27,980.42, distinto del importe (diferencia 13,990.21): no se propone; ¿anticipo, parcialidad o descuento?",
+     "correcto": [
+      "V-027"
+     ]
+    },
+    {
+     "mov": "MB-0201",
+     "categoria": "empate",
+     "motivo": "Empate: 2 facturas con saldo 11,600.00 (V-061, V-062). No se propone: lo dice el cliente.",
+     "correcto": [
+      "V-062"
+     ]
+    },
+    {
+     "mov": "MB-0230",
+     "categoria": "sin_candidato",
+     "motivo": "2 facturas abiertas del tercero nombrado, ninguna ni su suma coincide con 8,000.00.",
+     "correcto": [
+      "V-080"
+     ]
+    },
+    {
+     "mov": "MB-0300",
+     "categoria": "empate",
+     "motivo": "Empate: 3 facturas con saldo 11,600.00 (V-090, V-061, V-062). No se propone: lo dice el cliente.",
+     "correcto": [
+      "V-073"
+     ]
+    },
+    {
+     "mov": "MB-0301",
+     "categoria": "sin_candidato",
+     "motivo": "2 facturas abiertas del tercero nombrado, ninguna ni su suma coincide con 5,800.00.",
+     "correcto": [
+      "V-090"
+     ]
+    }
+   ]
+  },
+  "layouts": [
+   {
+    "semana": 1,
+    "renglones": 21,
+    "mensaje": "Layout: 21 confirmado(s), 0 a aclaración, 0 a rectificación, 0 rechazado(s), 0 sin cambio."
+   },
+   {
+    "semana": 2,
+    "renglones": 20,
+    "mensaje": "Layout: 20 confirmado(s), 0 a aclaración, 0 a rectificación, 0 rechazado(s), 0 sin cambio."
+   },
+   {
+    "semana": 3,
+    "renglones": 33,
+    "mensaje": "Layout: 33 confirmado(s), 0 a aclaración, 0 a rectificación, 0 rechazado(s), 0 sin cambio."
+   },
+   {
+    "semana": 4,
+    "renglones": 46,
+    "mensaje": "Layout: 46 confirmado(s), 0 a aclaración, 0 a rectificación, 0 rechazado(s), 0 sin cambio."
+   }
+  ],
+  "senales": [
+   {
+    "referencia": "C-049",
+    "propuesta": 288,
+    "documento": 157,
+    "agentes": [
+     "AG-05"
+    ],
+    "plegada": false,
+    "ve_contador": true,
+    "ve_quien_valida": false,
+    "valida": "auxiliar"
+   },
+   {
+    "referencia": "MB-9004",
+    "propuesta": 495,
+    "documento": null,
+    "agentes": [
+     "AG-09"
+    ],
+    "plegada": false,
+    "ve_contador": true,
+    "ve_quien_valida": false,
+    "valida": "auxiliar"
+   },
+   {
+    "referencia": "MB-9006",
+    "propuesta": 497,
+    "documento": null,
+    "agentes": [
+     "AG-09"
+    ],
+    "plegada": false,
+    "ve_contador": true,
+    "ve_quien_valida": false,
+    "valida": "auxiliar"
+   },
+   {
+    "referencia": "NB-0003",
+    "propuesta": 500,
+    "documento": null,
+    "agentes": [
+     "AG-09"
+    ],
+    "plegada": false,
+    "ve_contador": true,
+    "ve_quien_valida": false,
+    "valida": "auxiliar"
+   },
+   {
+    "referencia": "DC-0001",
+    "propuesta": 502,
+    "documento": null,
+    "agentes": [
+     "AG-09"
+    ],
+    "plegada": false,
+    "ve_contador": true,
+    "ve_quien_valida": false,
+    "valida": "auxiliar"
+   }
+  ],
+  "mb0201": {
+   "marca": "empate",
+   "candidatos": [],
+   "motivo": "Empate: 2 facturas con saldo 11,600.00 (V-061, V-062). No se propone: lo dice el cliente."
+  },
+  "muestreo": {
+   "semanas": [
+    {
+     "semana": "2026-W53",
+     "universo": 13,
+     "elegidas": 1,
+     "porcentaje": "5.00",
+     "criterio": "ponderado"
+    },
+    {
+     "semana": "2027-W01",
+     "universo": 118,
+     "elegidas": 6,
+     "porcentaje": "5.00",
+     "criterio": "ponderado"
+    },
+    {
+     "semana": "2027-W02",
+     "universo": 65,
+     "elegidas": 4,
+     "porcentaje": "5.00",
+     "criterio": "ponderado"
+    },
+    {
+     "semana": "2027-W03",
+     "universo": 109,
+     "elegidas": 6,
+     "porcentaje": "5.00",
+     "criterio": "ponderado"
+    },
+    {
+     "semana": "2027-W04",
+     "universo": 84,
+     "elegidas": 5,
+     "porcentaje": "5.00",
+     "criterio": "ponderado"
+    }
+   ],
+   "revisadas": 22,
+   "ajustes": 0,
+   "por_100": "0.0",
+   "antes": {
+    "revisadas": 0,
+    "ajustes": 0,
+    "por_100": null
+   },
+   "elegidas_con_marca_ag05": 0
+  },
+  "conciliacion_102-01-001": {
+   "saldo_banco": "1639624.10",
+   "libros": "1639624.10",
+   "diferencia": "0.00",
+   "cuadra": true,
+   "completo": true,
+   "cheques": "0.00",
+   "depositos": "0.00",
+   "sin_poliza": 0,
+   "revisada": true
+  },
+  "conciliacion_102-01-002": {
+   "saldo_banco": "202769.16",
+   "libros": "202769.16",
+   "diferencia": "0.00",
+   "cuadra": true,
+   "completo": true,
+   "cheques": "0.00",
+   "depositos": "0.00",
+   "sin_poliza": 0,
+   "revisada": true
+  },
+  "comparacion_clientes": "Comparación al 31/01/2027: 54 coinciden, 2 con diferencia, 0 que ellos no traen y 1 que el despacho no tiene. El libro no cambia. | Leída Excel · alias · sin total de control: el renglón 62 de total no trae valor en «saldo» (si es una fórmula, el archivo se guardó sin calcularla: ábrelo y guárdalo e",
+  "diferencias_clientes": [
+   [
+    "V-005",
+    "importe_distinto",
+    "Importe distinto por 42,585.15 (tolerancia pendiente: decisión 10)"
+   ],
+   [
+    "V-073",
+    "importe_distinto",
+    "Importe distinto por 0.01 (tolerancia pendiente: decisión 10)"
+   ],
+   [
+    "V-101",
+    "no_registrada_por_nosotros",
+    ""
+   ]
+  ],
+  "comparacion_proveedores": "Comparación al 31/01/2027: 85 coinciden, 0 con diferencia, 2 que ellos no traen y 0 que el despacho no tiene. El libro no cambia. | Leída Excel · alias · sin total de control: el renglón 90 de total no trae valor en «saldo» (si es una fórmula, el archivo se guardó sin calcularla: ábrelo y guárdalo e",
+  "diferencias_proveedores": [
+   [
+    "X-007",
+    "no_registrada_por_ellos",
+    ""
+   ],
+   [
+    "X-008",
+    "no_registrada_por_ellos",
+    ""
+   ]
+  ],
+  "cifras": {
+   "polizas_enero": 389,
+   "renglones": 1275,
+   "debe": "9718517.65",
+   "haber": "9718517.65",
+   "documentos_fiscales": 287,
+   "propuestas": {
+    "obsoleta": 115,
+    "validada": 389
+   },
+   "bbva": "1639624.10",
+   "banorte": "202769.16",
+   "caja": "5000.00",
+   "cxc": "2044754.49",
+   "cxp": "1206643.86",
+   "cxc_laboratorio": "2044754.49",
+   "cxp_laboratorio": "1185357.86",
+   "inventario": "1182794.74",
+   "v073": "0.01",
+   "por_identificar": "-3000.00"
+  },
+  "costo_ventas": {
+   "inventario_inicial": "1600000.00",
+   "entradas": "1182794.74",
+   "costo": "2176000.00",
+   "inventario_final": "606794.74",
+   "ventas_netas": "3200000.00",
+   "mensaje": "Póliza D-262 publicada."
+  },
+  "lista_cierre": {
+   "controles": [
+    {
+     "clave": "vencidas|CXP",
+     "control": "Facturas por pagar vencidas",
+     "resultado": "8 documento(s) vencido(s) por 21,286.00: X-001 3,248.00 (26 día(s)), X-002 5,220.00 (25 día(s)), X-003 1,392.00 (19 día(s)), X-004 2,146.00 (18 día(s)) y 4 más.",
+     "categoria": "seguimiento"
+    },
+    {
+     "clave": "por_identificar",
+     "control": "Depósitos por identificar",
+     "resultado": "Saldo de 3,000.00 en 205-99-000: depósitos que el cliente aún no identifica.",
+     "categoria": "seguimiento"
+    },
+    {
+     "clave": "rep",
+     "control": "REP de cobros a plazo",
+     "resultado": "1 cobro(s) a plazo sin su REP (0 con el plazo vencido): V-090.",
+     "categoria": "fiscal"
+    },
+    {
+     "clave": "perfil",
+     "control": "Perfil fiscal",
+     "resultado": "El perfil fiscal vigente al 31/01/2027 es preliminar: lo fiscal del periodo queda «preliminar» hasta que se confirme.",
+     "categoria": "fiscal"
+    },
+    {
+     "clave": "fiscal|rep_conflicto",
+     "control": "REP en conflicto",
+     "resultado": "1 documento(s) con REP distinto de lo aplicado: 110.34 de IVA en disputa; el papel de IVA queda preliminar hasta que el fiscalista resuelva.",
+     "categoria": "fiscal"
+    },
+    {
+     "clave": "balanza",
+     "control": "Balanza",
+     "resultado": "Cuadra: cargos = abonos = 11,894,517.65 en 390 póliza(s); saldos finales 8,012,310.53.",
+     "categoria": "ok"
+    },
+    {
+     "clave": "cartera",
+     "control": "Cartera = mayor",
+     "resultado": "Coincide en 67 subcuenta(s): por cobrar 2,044,754.49, por pagar 1,206,643.86.",
+     "categoria": "ok"
+    },
+    {
+     "clave": "layout",
+     "control": "Aplicación = layout",
+     "resultado": "Toda aplicación publicada coincide con su renglón del layout vigente.",
+     "categoria": "ok"
+    },
+    {
+     "clave": "banco|102-01-001",
+     "control": "Banco · BBVA ···4471",
+     "resultado": "Conciliada y revisada por contador: banco 1,639,624.10 − cheques 0.00 + depósitos 0.00 = libros 1,639,624.10.",
+     "categoria": "ok"
+    },
+    {
+     "clave": "banco|102-01-002",
+     "control": "Banco · Banorte ···5521",
+     "resultado": "Conciliada y revisada por contador: banco 202,769.16 − cheques 0.00 + depósitos 0.00 = libros 202,769.16.",
+     "categoria": "ok"
+    },
+    {
+     "clave": "cobertura|emitido",
+     "control": "CFDI emitidos",
+     "resultado": "Cobertura completa: los metadatos del SAT cubren el mes y todo lo vigente está registrado.",
+     "categoria": "ok"
+    },
+    {
+     "clave": "cobertura|recibido",
+     "control": "CFDI recibidos",
+     "resultado": "Cobertura completa: los metadatos del SAT cubren el mes y todo lo vigente está registrado.",
+     "categoria": "ok"
+    },
+    {
+     "clave": "estados|emision",
+     "control": "Estados financieros",
+     "resultado": "Emitidos v1 por contador; coinciden con el libro.",
+     "categoria": "ok"
+    },
+    {
+     "clave": "activos",
+     "control": "Activos fijos",
+     "resultado": "Sin activos fijos: La empresa no adquirió ni dio de baja activos en enero (declaró contador desde enero 2027).",
+     "categoria": "ok"
+    }
+   ],
+   "bloqueos": [],
+   "por_documentar": [
+    [
+     "vencidas|CXP",
+     "Facturas por pagar vencidas",
+     "8 documento(s) vencido(s) por 21,286.00: X-001 3,248.00 (26 día(s)), X-002 5,220.00 (25 día(s)), X-003 1,392.00 (19 día(s)), X-004 2,146.00 (18 día(s)) y 4 más."
+    ],
+    [
+     "por_identificar",
+     "Depósitos por identificar",
+     "Saldo de 3,000.00 en 205-99-000: depósitos que el cliente aún no identifica."
+    ]
+   ]
+  },
+  "cierre": {
+   "seguimientos": 2,
+   "bloqueos": 0,
+   "mensaje": "Enero 2027 cerrado · cierre v1 · balanza congelada 1e69846b9c15… · lo fiscal queda «preliminar».",
+   "estado": "cerrado"
+  },
+  "fiscal": {
+   "iva": {
+    "faltantes": [
+     [
+      "rep|V-090",
+      "detiene el papel REP en conflicto en V-090 de CLIENTE 13 DEL NORTE: el layout aplica 5,800.00 y el REP ampara 5,000.00. Se publicó la aplicación del layout (car",
+      [
+       "Falta un REP por la diferencia: se pide al área que factura del cliente",
+       "Sobra cobro aplicado: el contador rectifica la aplicación con el cliente"
+      ]
+     ],
+     [
+      "dec11",
+      "por atender IVA pagado a plazo sin REP recibido: C-141 (800.00), C-142 (800.00). Por decisión firmada se difiere hasta recibir el REP (DEC-11). 1,600.00 · ir a ",
+      []
+     ],
+     [
+      "sin_comprobante",
+      "por atender 4 póliza(s) llevan IVA al flujo sin comprobante enlazado: D-260 (216.00), E-76 (96.00), E-77 (56.00), E-78 (31.84). Requisitos de acreditamiento por",
+      []
+     ]
+    ],
+    "restan": [],
+    "marca": "Preliminar",
+    "mensaje": "Papel de IVA por flujo revisado: versión 1 congelada con su huella. La presentación la hace una persona fuera de la aplicación; aquí sólo se registra su acuse."
+   },
+   "retenciones": {
+    "faltantes": [],
+    "restan": [],
+    "marca": "Preliminar",
+    "mensaje": "Papel de Retenciones revisado: versión 1 congelada con su huella. La presentación la hace una persona fuera de la aplicación; aquí sólo se registra su acuse."
+   },
+   "isr": {
+    "faltantes": [
+     [
+      "ingresos_previos",
+      "por atender Los libros de esta empresa empiezan con la apertura del 31/12/2026: los ingresos anteriores no están en el sistema y el acumulado de los últimos 12 ",
+      []
+     ]
+    ],
+    "restan": [],
+    "marca": "Preliminar",
+    "mensaje": "Papel de ISR provisional revisado: versión 1 congelada con su huella. La presentación la hace una persona fuera de la aplicación; aquí sólo se registra su acuse."
+   }
+  },
+  "diot": {
+   "terceros_clasificados": 29,
+   "faltantes": [
+    [
+     "sin_tercero",
+     "detiene la DIOT 4 renglón(es) del papel llevan IVA pagado sin un tercero identificado (D-260 caja chica, E-76 comisión bancaria, E-77 comisión bancaria, E-78 co"
+    ]
+   ],
+   "mensaje": "DIOT v1 generado: «DIOT_RCN1905153K7_202701.txt», huella 5296bb87a27e…. La aplicación no lo envía: una persona lo descarga y lo presenta en el portal del SAT; después se registra su acuse."
+  },
+  "xml_catalogo": "Catálogo de cuentas v1 generado: «RCN1905153K7202701CT.xml», huella 6510fde333ea…. La aplicación no lo envía: una persona lo descarga y lo presenta en el portal del SAT; después se registra su acuse.",
+  "xml_balanza": "Balanza de comprobación v1 generado: «RCN1905153K7202701BN.xml», huella c36fb75da4d6…. La aplicación no lo envía: una persona lo descarga y lo presenta en el portal del SAT; después se registra su acuse.",
+  "seguimiento_rep": {
+   "tarea": {
+    "RCN1905153K7": "terminada"
+   },
+   "seguimientos": [
+    {
+     "tipo": "CXC",
+     "estado": "en_disputa",
+     "iva": "110.34",
+     "folios": [
+      "V-090"
+     ]
+    },
+    {
+     "tipo": "CXP",
+     "estado": "abierto",
+     "iva": "1600.00",
+     "folios": [
+      "C-141",
+      "C-142"
+     ]
+    }
+   ],
+   "borradores": 2
+  },
+  "paquete": {
+   "paquetes": 1,
+   "recibido": true
+  },
+  "conciliacion_cartera_clientes": {
+   "Diferencia": 2,
+   "Coincide": 54,
+   "Sólo en el cliente · sin CFDI": 1
+  },
+  "conciliacion_cartera_proveedores": {
+   "Coincide": 85,
+   "Sólo en el despacho": 2
+  },
+  "decisiones": {
+   "validaciones": 390,
+   "en_bandeja": 389,
+   "capturas_manuales": 1,
+   "propuestas_validadas": 389,
+   "polizas": 390,
+   "polizas_sin_propuesta": 1,
+   "plegadas": 186
+  },
+  "ia": {
+   "mensaje": "Análisis de enero 2027: 12 caso(s) revisados por 8 agente(s). Son observaciones: nada se contabilizó ni se envió.",
+   "por_agente": {
+    "AG-05": {
+     "mostrada": 6
+    },
+    "AG-09": {
+     "determinista": 9
+    },
+    "AG-04": {
+     "abstencion": 1
+    },
+    "AG-08": {
+     "mostrada": 1
+    }
+   },
+   "ejemplos": {
+    "AG-05": [
+     "mostrada · AG-05|propuesta|288|0 · Cuenta atípica: 601-06-000 Combustibles (lo habitual de PROVEEDOR 01 REGIOMONTANO es 115-01-000 Inventario)",
+     "mostrada · AG-05|atipica|157|0 · Cuenta atípica: un concepto de PROVEEDOR 01 REGIOMONTANO fue a 601-06-000 Combustibles (lo habitual es 115-01-000 Inventario)",
+     "mostrada · AG-05|atipica|41|0 · Cuenta atípica: un concepto de PROVEEDOR 04 REGIOMONTANO fue a 601-07-000 Papelería (lo habitual es 115-01-000 Inventario)",
+     "mostrada · AG-05|atipica|113|0 · Cuenta atípica: un concepto de PROVEEDOR 08 REGIOMONTANO fue a 601-02-000 Renta (lo habitual es 115-01-000 Inventario)"
+    ],
+    "AG-09": [
+     "determinista · AG-09|propuesta|495 · Sin CFDI: MB-9004 carga 600.00 a gastos sin comprobante enlazado",
+     "determinista · AG-09|propuesta|497 · Sin CFDI: MB-9006 carga 350.00 a gastos sin comprobante enlazado",
+     "determinista · AG-09|propuesta|500 · Sin CFDI: NB-0003 carga 199.00 a gastos sin comprobante enlazado",
+     "determinista · AG-09|propuesta|502 · Sin CFDI: DC-0001 carga 3,328.00 a gastos sin comprobante enlazado"
+    ],
+    "AG-04": [
+     "abstencion · AG-04|2027-01 · Menos de 6 meses de historia antes de enero 2027 (hay 0): no opina de variaciones."
+    ],
+    "AG-08": [
+     "mostrada · AG-08|2027-01|v1 · En enero 2027 el resultado del mes fue de 33,967.74. Al cierre hay 2,044,754.49 por cobrar a clientes y 1,206,643.86 por pagar a proveedores."
+    ]
+   }
+  },
+  "ag05_cotejo": {
+   "despues_del_cierre": [
+    41,
+    113,
+    154,
+    157,
+    160
+   ],
+   "antes_de_validar": [
+    157
+   ],
+   "no_marcadas_antes": [
+    41,
+    113,
+    154,
+    160
+   ],
+   "solo_antes": [],
+   "minimo": 5,
+   "historial_al_validar": {
+    "41": {
+     "referencia": "C-058",
+     "poliza": 25,
+     "conceptos_previos": 0
+    },
+    "113": {
+     "referencia": "C-111",
+     "poliza": 93,
+     "conceptos_previos": 0
+    },
+    "154": {
+     "referencia": "C-024",
+     "poliza": 192,
+     "conceptos_previos": 2
+    },
+    "157": {
+     "referencia": "C-049",
+     "poliza": 177,
+     "conceptos_previos": 7
+    },
+    "160": {
+     "referencia": "C-060",
+     "poliza": 180,
+     "conceptos_previos": 2
+    }
+   },
+   "con_historial_suficiente": [
+    157
+   ]
+  }
+ },
+ "comprobaciones": [
+  {
+   "ok": true,
+   "que": "Dos cuentas bancarias dadas de alta desde la pantalla",
+   "dato": ""
+  },
+  {
+   "ok": true,
+   "que": "F5 · Rectificación de MB-0201 aprobada por el contador",
+   "dato": ""
+  },
+  {
+   "ok": true,
+   "que": "F14.6 · La muestra semanal del contador se elige y se revisa completa (supuesto: 5 % ponderado)",
+   "dato": "22 pólizas en 5 semanas"
+  },
+  {
+   "ok": true,
+   "que": "F14.1 · La cédula exportada de BBVA ···4471 trae las cifras de la pantalla",
+   "dato": "banco 1639624.10 · libros 1639624.10"
+  },
+  {
+   "ok": true,
+   "que": "Conciliación de BBVA ···4471 cuadra y queda revisada",
+   "dato": "diferencia 0.00"
+  },
+  {
+   "ok": true,
+   "que": "F14.1 · La cédula exportada de Banorte ···5521 trae las cifras de la pantalla",
+   "dato": "banco 202769.16 · libros 202769.16"
+  },
+  {
+   "ok": true,
+   "que": "Conciliación de Banorte ···5521 cuadra y queda revisada",
+   "dato": "diferencia 0.00"
+  },
+  {
+   "ok": true,
+   "que": "F14.4 · La relación de clientes desde su Excel da las diferencias del papel de la línea base",
+   "dato": "V-005 importe_distinto 42585.15 · Importe distinto por 42,585.15 (tolerancia pendiente: decisión 10); V-073 importe_distinto 0.01 · Importe distinto por 0.01 (tolerancia pendiente: decisión 10); V-101 no_registrada_por_nosotros -4640.00"
+  },
+  {
+   "ok": true,
+   "que": "F14.4 · El borrador de diferencias de clientes lo envía una persona y queda con su huella",
+   "dato": "Diferencias en la relación de cartera al 31/01/2027"
+  },
+  {
+   "ok": true,
+   "que": "F14.4 · La relación de proveedores desde su Excel da las diferencias del papel de la línea base",
+   "dato": "X-007 no_registrada_por_ellos 1102.00; X-008 no_registrada_por_ellos 2563.60"
+  },
+  {
+   "ok": true,
+   "que": "F14.4 · El borrador de diferencias de proveedores lo envía una persona y queda con su huella",
+   "dato": "Diferencias en la relación de cartera al 31/01/2027"
+  },
+  {
+   "ok": true,
+   "que": "Debe = Haber en enero",
+   "dato": "9718517.65"
+  },
+  {
+   "ok": true,
+   "que": "CxC de los documentos del laboratorio = resultados_esperados.json (2,044,754.49)",
+   "dato": "2044754.49"
+  },
+  {
+   "ok": true,
+   "que": "CxP de los documentos del laboratorio = resultados_esperados.json (1,185,357.86)",
+   "dato": "1185357.86"
+  },
+  {
+   "ok": true,
+   "que": "Inventario (compras de mercancía) = 1,182,794.74 del laboratorio",
+   "dato": "1182794.74"
+  },
+  {
+   "ok": true,
+   "que": "F6 · V-073 conserva 0.01 de saldo: no se cancela solo",
+   "dato": "0.01"
+  },
+  {
+   "ok": true,
+   "que": "Saldo de BBVA en libros = saldo final del estado del banco",
+   "dato": "1639624.10 vs 1639624.10"
+  },
+  {
+   "ok": true,
+   "que": "Saldo de Banorte en libros = saldo final del estado del banco",
+   "dato": "202769.16 vs 202769.16"
+  },
+  {
+   "ok": true,
+   "que": "Caja chica repuesta: el fondo vuelve a 5,000.00",
+   "dato": "5000.00"
+  },
+  {
+   "ok": true,
+   "que": "Cierre de enero liberado por el contador",
+   "dato": "cerrado"
+  },
+  {
+   "ok": true,
+   "que": "F14.5 · C-141 y C-142 abren seguimiento de REP con 1,600.00 de IVA detenido",
+   "dato": "['C-141', 'C-142'] 1600.00"
+  },
+  {
+   "ok": true,
+   "que": "F14.5 · V-090 queda en disputa con 110.34 (REP por 5,000.00 contra 5,800.00 aplicados)",
+   "dato": "['V-090'] en_disputa 110.34"
+  },
+  {
+   "ok": true,
+   "que": "F14.5 · La tarea de seguimiento no cambia el papel de IVA",
+   "dato": "50c52d310c43"
+  },
+  {
+   "ok": true,
+   "que": "El dueño acusó de recibido el paquete en su portal",
+   "dato": ""
+  },
+  {
+   "ok": true,
+   "que": "La cédula de BBVA ···4471 reproduce con fórmulas la conciliación del sistema",
+   "dato": "0.00"
+  },
+  {
+   "ok": true,
+   "que": "La cédula de Banorte ···5521 reproduce con fórmulas la conciliación del sistema",
+   "dato": "0.00"
+  },
+  {
+   "ok": true,
+   "que": "F14.6 · Cada póliza sale de una decisión individual (una petición por póliza, sin lotes)",
+   "dato": "390 validaciones (389 en «Por validar» · 1 captura manual) · 389 propuestas validadas · 390 pólizas"
+  },
+  {
+   "ok": true,
+   "que": "F14.6 · Toda cuenta atípica cuyo proveedor ya tenía historial al validarla estaba marcada en su ficha antes de validar",
+   "dato": "1 de 1 con historial ≥ 5; 1 de 5 del análisis posterior al cierre"
+  }
+ ],
+ "hallazgos": [
+  {
+   "clave": "cfdi_rechazo",
+   "texto": "Semana 3 recibidos: el lote trae rechazos que la persona debe leer",
+   "dato": "CFDI_recibidos_1501-2101.zip: lote de 51 archivos: 50 nuevos · 0 reconocidos sin efecto · 1 aislado. | CFDI_recibidos_1501-2101.zip › Z-9.xml: ING-RFC · El XML (UUID …23E3) no es de RCN1905153K7 ni para RCN1905153K7: no pertenece a esta empresa. | metadatos_recibidos.txt: 50 comprobantes recibidos s"
+  },
+  {
+   "clave": "AG05-SIN-HISTORIAL",
+   "texto": "4 de 5 cuentas atípicas que AG-05 ve después del cierre no podían marcarse antes de validar: su proveedor tenía menos de 5 conceptos validados en ese momento (el sistema arranca en enero sin historial previo; el análisis posterior ya ve el mes completo). La meta de F14.6 «las 5 marcadas antes» no se alcanza en el primer mes.",
+   "dato": "C-058: 0 previos; C-111: 0 previos; C-024: 2 previos; C-060: 2 previos"
+  }
+ ],
+ "tiempos": {
+  "pantalla": 2.5,
+  "clic": 1.3,
+  "corto": 4.0,
+  "texto": 12.0,
+  "lista": 3.0,
+  "archivo": 10.0,
+  "descarga": 6.0
+ },
+ "lectura": {
+  "venta": 15.0,
+  "cfdi_regla": 18.0,
+  "cfdi_n3": 25.0,
+  "cfdi_manual": 45.0,
+  "banco_layout": 20.0,
+  "banco_manual": 25.0,
+  "caja": 40.0,
+  "otra": 25.0
+ }
+}

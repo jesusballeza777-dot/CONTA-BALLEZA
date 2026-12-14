@@ -108,6 +108,18 @@ PERMISOS = {
     "decidir_transicion": {"socio"},
     "ver_nomina": {"contador", "socio"},
     "registrar_nomina": {"contador"},
+    # F13 · buzón de insumos: lo usan el auxiliar y el contador (subir, elegir el tipo, completar el dato que falta, aceptar
+    # o corregir una lectura); remitentes y responsable los mantiene el contador. Los mapeos de archivos los aprueba el
+    # contador. Un borrador lo redacta y lo envía una persona; ninguna tarea ni agente envía.
+    "usar_buzon": {"auxiliar", "contador"},
+    "mantener_buzon": {"contador"},
+    "aprobar_mapeo": {"contador"},
+    "redactar_borrador": {"auxiliar", "contador"},
+    # F14 · seguimiento de REP: lo actualizan y piden el auxiliar o el contador; lo cierra el fiscalista (o el REP recibido).
+    # La muestra semanal de lo validado (V-18) la revisa el contador.
+    "seguir_rep": {"auxiliar", "contador"},
+    "cerrar_seguimiento_rep": {"fiscalista"},
+    "revisar_muestra": {"contador"},
 }
 
 # Quién puede entrar según el estado de la empresa.
@@ -125,6 +137,18 @@ def rol_vigente(usuario, empresa, fecha=None):
         return None
     fecha = fecha or timezone.localdate()
     roles = [a.rol for a in Asignacion.objects.filter(usuario=usuario, empresa=empresa) if a.vigente(fecha)]
+    for r in ("contador", "socio", "fiscalista", "auxiliar", "dueno"):
+        if r in roles:
+            return r
+    return None
+
+
+def rol_vigente_id(usuario_id, empresa, fecha=None):
+    """Como `rol_vigente`, pero con el id del usuario: sirve dentro de una empresa, cuyo rol no lee auth_user."""
+    if usuario_id is None or empresa is None:
+        return None
+    fecha = fecha or timezone.localdate()
+    roles = [a.rol for a in Asignacion.objects.filter(usuario_id=usuario_id, empresa=empresa) if a.vigente(fecha)]
     for r in ("contador", "socio", "fiscalista", "auxiliar", "dueno"):
         if r in roles:
             return r

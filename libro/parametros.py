@@ -3,6 +3,7 @@
 Un parámetro se lee a una fecha: vale el renglón cuya vigencia la contiene. Cambiarlo no reescribe el pasado: se
 cierra la vigencia anterior y nace una nueva, con quién, cuándo y con qué fuente. Si falta, se dice («lo que falta se ve»).
 """
+import re
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -58,7 +59,45 @@ NOMBRES = {"cartera.dias_credito": "Días de crédito de un documento a plazo (P
            "reportes.concentracion_aviso": "Por ciento de las ventas o compras del mes en un solo tercero desde el cual el reporte de "
                                            "concentración avisa",
            # F12 · paralelo con CONTPAQi
-           "paralelo.cierres_conciliados": "Cierres mensuales conciliados y firmados que exige la transición desde CONTPAQi (DEC-01)"}
+           "paralelo.cierres_conciliados": "Cierres mensuales conciliados y firmados que exige la transición desde CONTPAQi (DEC-01)",
+           # F13 · buzón e IA (costo, presupuesto y umbral de suspensión)
+           "buzon.responsable": "Usuario con que corren la carpeta y el correo del buzón (debe poder subir originales)",
+           "ia.presupuesto_mensual": "Presupuesto mensual de IA de la empresa, en dólares (lo decide el socio; sin él no se llama "
+                                     "a un modelo con costo)",
+           "ia.evaluacion.descarte_maximo": "Por ciento máximo de salidas descartadas por la verificación antes de suspender a un agente",
+           # F14 · decisiones del contador (docs/analisis/decisiones_automatizacion.md). Sin decisión rigen como «pendiente»
+           # y lo que dependen de ellas se detiene con su código; nunca se inventa un valor por omisión.
+           "layout.evidencia_confirmacion": "Evidencia mínima con que se aplica un renglón confirmado de la plantilla del layout "
+                                            "(pregunta 9): columna | correo | pendiente",
+           "layout.similitud_nombre": "Similitud mínima (0 a 1) entre el nombre del tercero y la descripción del banco para "
+                                      "contarlo como nombrado en el puntaje de candidatos (AG-02)",
+           "muestreo.porcentaje": "Por ciento de lo validado en la semana que el contador revisa en la muestra (V-18)",
+           "muestreo.criterio": "Criterio de la muestra del contador (V-18): ponderado | uniforme | pendiente",
+           "redondeo.tolerancia": "Diferencia en pesos por documento que la comparación de cartera rotula como redondeo "
+                                  "(decisión 10; se rotula, nunca se absorbe)",
+           "ficha.agil": "Diseño de la ficha en «Por validar» (MA-04): plegada | completa | pendiente"}
+
+# Parámetros cuyo valor no es un entero. Lo que no aparece aquí es entero (PAR-3).
+TIPOS = {"buzon.responsable": "usuario", "ia.presupuesto_mensual": "decimal",
+         "layout.evidencia_confirmacion": "opcion", "layout.similitud_nombre": "decimal", "muestreo.porcentaje": "decimal",
+         "muestreo.criterio": "opcion", "redondeo.tolerancia": "decimal", "ficha.agil": "opcion"}
+# Valores permitidos de un parámetro «opción». «pendiente» dice que la decisión no está tomada.
+OPCIONES = {"layout.evidencia_confirmacion": ("pendiente", "columna", "correo"),
+            "muestreo.criterio": ("pendiente", "ponderado", "uniforme"),
+            "ficha.agil": ("pendiente", "plegada", "completa")}
+# Tope de un decimal acotado (además de no negativo).
+TOPES = {"layout.similitud_nombre": Decimal("1"), "muestreo.porcentaje": Decimal("100"), "redondeo.tolerancia": Decimal("100")}
+PENDIENTE = "pendiente"
+# Decisiones del contador que F14 deja como mecanismo (docs/analisis/decisiones_automatizacion.md): sin valor, quien depende de
+# ellas se detiene con su código o se queda en lo conservador. La pantalla «Parámetros» las muestra primero, con su referencia.
+DECISIONES = (("ficha.agil", "MA-04 · diseño de la ficha ágil"),
+              ("muestreo.porcentaje", "V-18 · por ciento de la muestra"),
+              ("muestreo.criterio", "V-18 · criterio de la muestra"),
+              ("layout.evidencia_confirmacion", "pregunta 9 · evidencia de la confirmación del cliente"),
+              ("redondeo.tolerancia", "decisión 10 · tolerancia de redondeo por documento"))
+# Claves con forma fija y nombre variable: el precio de cada modelo (F13.4), en dólares por millón de tokens.
+PATRONES = ((re.compile(r"^ia\.precio\.[a-z0-9_]+\.(entrada|salida|cache)$"), "decimal",
+             "Precio del modelo en dólares por millón de tokens ({parte})"),)
 
 
 def vigente(clave, fecha):
@@ -84,8 +123,79 @@ def decimal(clave, fecha):
         return None
 
 
+def nombre_de(clave):
+    """Descripción de un parámetro permitido, o None si la clave no existe."""
+    if clave in NOMBRES:
+        return NOMBRES[clave]
+    for patron, _, texto in PATRONES:
+        m = patron.match(clave or "")
+        if m:
+            return texto.format(parte=m.group(1))
+    return None
+
+
+def tipo_de(clave):
+    for patron, tipo, _ in PATRONES:
+        if patron.match(clave or ""):
+            return tipo
+    return TIPOS.get(clave, "entero")
+
+
+def clave_modelo(modelo):
+    """`claude-haiku-5-5` → `claude_haiku_5_5`: la parte variable de `ia.precio.<modelo>.*`."""
+    return re.sub(r"[^a-z0-9_]", "_", str(modelo or "").lower())[:80] or "sin_modelo"
+
+
+def texto(clave, fecha):
+    p = vigente(clave, fecha)
+    return p.valor if p is not None else None
+
+
+def decision(clave, fecha):
+    """Una decisión del contador: el valor vigente, o «pendiente» si no está definida (quien la usa se detiene con su código)."""
+    valor = texto(clave, fecha)
+    if valor is None or valor == PENDIENTE:
+        return PENDIENTE
+    return valor
+
+
 def todos(fecha):
-    return [(clave, NOMBRES[clave], vigente(clave, fecha)) for clave in sorted(NOMBRES)]
+    extras = sorted({p.clave for p in Parametro.objects.filter(clave__startswith="ia.precio.")} - set(NOMBRES))
+    return [(clave, nombre_de(clave), vigente(clave, fecha)) for clave in sorted(NOMBRES) + extras]
+
+
+def _validar_valor(clave, valor, ctx):
+    tipo = tipo_de(clave)
+    if tipo == "opcion":
+        permitidos = OPCIONES.get(clave, ())
+        if valor not in permitidos:
+            raise ErrorCatalogo("PAR-3", f"Valores permitidos de «{clave}»: {', '.join(permitidos)}.")
+        return valor
+    if tipo == "entero":
+        if not valor.isdigit():
+            raise ErrorCatalogo("PAR-3", "Indica un valor entero y la fuente (contrato, política del despacho, disposición).")
+        return valor
+    if tipo == "decimal":
+        try:
+            d = Decimal(valor)
+        except InvalidOperation:
+            d = None
+        if d is None or not d.is_finite() or d < 0 or d.as_tuple().exponent < -6 or d > Decimal("999999999"):
+            raise ErrorCatalogo("PAR-3", "Indica un importe no negativo, con punto decimal y a lo más seis decimales, y la fuente.")
+        if clave in TOPES and d > TOPES[clave]:
+            raise ErrorCatalogo("PAR-3", f"«{clave}» va de 0 a {TOPES[clave]}.")
+        return str(d)
+    # usuario: debe estar asignado a la empresa con una función que suba originales (F13.2 · responsable del buzón)
+    # El rol de la empresa no lee auth_user: pregunta sólo el id de un usuario activo (función estrecha, despacho 0008).
+    from django.db import connection
+    from despacho.permisos import rol_vigente_id
+    with connection.cursor() as c:
+        c.execute("SELECT public.despacho_usuario_activo(%s)", [valor])
+        uid = c.fetchone()[0]
+    rol = rol_vigente_id(uid, ctx.empresa) if uid is not None else None
+    if rol is None or not puede(rol, "subir_original"):
+        raise ErrorCatalogo("PAR-6", f"«{valor[:40]}» no es un usuario vigente de {ctx.rfc} que pueda subir originales.")
+    return valor
 
 
 @transaccion_empresa
@@ -95,10 +205,11 @@ def definir(clave, valor, fuente, desde):
     if not puede(ctx.rol, "definir_parametro"):
         raise ErrorCatalogo("PAR-1", "Los parámetros de la empresa los define el contador.")
     valor, fuente = str(valor or "").strip(), str(fuente or "").strip()
-    if clave not in NOMBRES:
+    if nombre_de(clave) is None:
         raise ErrorCatalogo("PAR-2", f"Parámetro «{clave}» desconocido.")
-    if not valor.isdigit() or not fuente:
-        raise ErrorCatalogo("PAR-3", "Indica un valor entero y la fuente (contrato, política del despacho, disposición).")
+    if not fuente:
+        raise ErrorCatalogo("PAR-3", "Indica el valor y la fuente (contrato, política del despacho, disposición).")
+    valor = _validar_valor(clave, valor, ctx)
     # Regla 9 · Un parámetro no cambia hacia atrás lo que ya se cerró con el valor anterior.
     cerrado = Periodo.objects.filter(anio_mes__gte=f"{desde:%Y-%m}").exclude(estado="abierto").order_by("anio_mes").first()
     if cerrado is not None:
@@ -115,6 +226,7 @@ def definir(clave, valor, fuente, desde):
     registrar("PARAMETRO_DEFINIDO", {"clave": clave, "valor": valor, "fuente": fuente, "desde": desde.isoformat(),
                                     "anterior": anterior.valor if anterior else None})
     # Regla 9 · El plazo entra en lo que la persona valida (vencimiento): las propuestas vivas se preparan de nuevo con él.
-    from . import preparacion
-    preparacion.actualizar_propuestas()
+    if not clave.startswith(("ia.", "buzon.")):            # el buzón y la IA no entran en lo que se valida
+        from . import preparacion
+        preparacion.actualizar_propuestas()
     return vigente(clave, desde)

@@ -164,12 +164,14 @@ class SoloLectura(Nucleo, TestCase):
         usan = sorted(str(f.relative_to(raiz)) for d in ("libro", "despacho") for f in (raiz / d).rglob("*.py")
                       if "tests" not in f.parts and not f.name.startswith("demo_")       # la demostración enseña que escribir ahí falla
                       and "como_agente(" in f.read_text(encoding="utf-8"))
-        self.assertEqual(usan, ["despacho/contexto.py", "libro/agentes.py"])
-        fuente = (raiz / "libro" / "agentes.py").read_text(encoding="utf-8") + (raiz / "despacho" / "ia.py").read_text(encoding="utf-8")
+        # F14.6 · `senales.py` arma los casos de AG-05 y AG-09 sobre UNA propuesta con el mismo rol de lectura (y luego llama al orquestador).
+        self.assertEqual(usan, ["despacho/contexto.py", "libro/agentes.py", "libro/senales.py"])
+        fuente = "".join((raiz / r).read_text(encoding="utf-8") for r in ("libro/agentes.py", "despacho/ia.py", "libro/senales.py"))
         for prohibido in ("contabilizar(", "como_servicio_contable", "cerrar_periodo", "liberar(", "Asignacion", "send_mail", ".delete("):
             self.assertNotIn(prohibido, fuente, f"Los agentes no usan «{prohibido}»")
-        self.assertEqual(set(agentes.LECTORES), {"AG-01", "AG-02", "AG-03", "AG-04", "AG-05", "AG-08", "AG-09", "AG-10"})
-        self.assertEqual(sorted(agentes.AGENTES), [f"AG-{n:02d}" for n in range(1, 11)], "Los diez agentes de §13.1")
+        # F13 agrega AG-11 (lector de documentos, con lector de casos propio) y AG-12 (asistente de mapeo, a pedido).
+        self.assertEqual(set(agentes.LECTORES), {"AG-01", "AG-02", "AG-03", "AG-04", "AG-05", "AG-08", "AG-09", "AG-10", "AG-11", "AG-12"})
+        self.assertEqual(sorted(agentes.AGENTES), [f"AG-{n:02d}" for n in range(1, 13)], "Los diez agentes de §13.1, AG-11 y AG-12 (F13)")
 
 
 # ══════════════════════════════════════════════════════════════════════════════ M30 · Interruptor global
@@ -324,7 +326,9 @@ class Orquestador(Encendida, Nucleo, TestCase):
             self.assertEqual(p.entrada, llamada["datos"])
             self.assertEqual((p.prompt_version, p.reglas_version, p.modo, p.disparador, p.creado_por), ("p1", "r1", "observacion", "manual", "contador"))
             b = Bitacora.objects.filter(evento="IA_PROPUESTA").get()
-            self.assertEqual(b.detalle, dict(propuesta=p.id, agente="AG-05", clave=p.clave, modelo="simulado-1", resultado="mostrada", verificada=True, alerta=False))
+            # F13.4 · el registro lleva también el costo estimado de la consulta (el simulado no cuesta: 0)
+            self.assertEqual(b.detalle, dict(propuesta=p.id, agente="AG-05", clave=p.clave, modelo="simulado-1", resultado="mostrada", verificada=True, alerta=False,
+                                             costo="0"))
 
     def test_idempotencia_repetir_no_duplica_ni_vuelve_a_consultar_al_modelo(self):
         with self.ctx(rol="contador"):
@@ -518,7 +522,7 @@ class Orquestador(Encendida, Nucleo, TestCase):
             agentes.decidir(ps[2].id, False, "Sí tiene CFDI: falta enlazarlo")
             ev = agentes.evaluar("AG-09")
             self.assertEqual((ev.casos, ev.respondidos, ev.aciertos, ev.aprobada, ev.modelo, ev.prompt_version), (3, 3, 2, False, "sin modelo", "p1/r1"))
-            self.assertEqual((ev.resultado["acierto"], ev.resultado["falsas_alarmas_por_100"], ev.umbrales), ("66.7", "33.3", dict(casos_minimos=20, acierto_minimo=80)))
+            self.assertEqual((ev.resultado["acierto"], ev.resultado["falsas_alarmas_por_100"], ev.umbrales), ("66.7", "33.3", dict(casos_minimos=20, acierto_minimo=80, descarte_maximo=20)))  # F13.8 · umbral de descarte
             self.assertAge("AGE-3", agentes.activar, "AG-09")
             # Los umbrales son parámetros de la empresa con fuente y vigencia; con otros, la misma medición aprueba.
             parametros.definir("ia.evaluacion.casos_minimos", 3, "Piloto: tres casos dictaminados bastan para la prueba", date(2027, 1, 1))
@@ -582,7 +586,8 @@ class Orquestador(Encendida, Nucleo, TestCase):
                 (ins.format(c="", v="false", x=""), ["k4", "abstencion", " "]),
                 (ins.format(c=", decision, decidida_por, decidida_en", v="false", x=", 'aceptada', 'x', now()"), ["k5", "descartada", "no cuadra"]),
                 (ins.format(c=", decision, decidida_por, decidida_en", v="true", x=", 'rechazada', 'x', now()"), ["k6", "mostrada", ""]),
-                (ins.format(c="", v="true", x="").replace("'AG-05'", "'AG-11'"), ["k7", "mostrada", ""]),
+                # Un agente fuera del catálogo (AG-01 a AG-12 desde F13) no cabe en la tabla.
+                (ins.format(c="", v="true", x="").replace("'AG-05'", "'AG-13'"), ["k7", "mostrada", ""]),
                 ("INSERT INTO @.propuesta_ia (agente, clave, entrada_hash, disparador, modo, modelo, prompt_version, reglas_version, entrada, verificada, "
                  "resultado, creado_por) SELECT agente, clave, entrada_hash, 'x', modo, modelo, 'p1', 'r1', '{}', true, 'mostrada', 'x' FROM @.propuesta_ia", None),
                 ("UPDATE @.evaluacion SET aprobada = true", None), ("DELETE FROM @.evaluacion", None),

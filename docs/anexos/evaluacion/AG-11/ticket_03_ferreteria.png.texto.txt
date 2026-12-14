@@ -1,0 +1,7 @@
+FERRETERIA LA LLAVE
+RFC FER030303EF3
+Fecha 2027-01-10
+Tornillos y pintura
+Subtotal 250.00
+IVA 40.00
+Total 290.00

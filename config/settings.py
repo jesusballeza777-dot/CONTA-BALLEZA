@@ -1,4 +1,5 @@
 """Ajustes del sistema contable del despacho (F00)."""
+import json
 import os
 from pathlib import Path
 
@@ -28,6 +29,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "procrastinate.contrib.django",          # F13.1 · cola de tareas; sus tablas viven en el esquema común
     "despacho",
     "libro",
 ]
@@ -98,3 +100,34 @@ IA_FALLBACKS = os.environ.get("DESPACHO_IA_FALLBACKS", "1") == "1"       # respa
 IA_TIEMPO_MAXIMO = int(os.environ.get("DESPACHO_IA_TIEMPO_MAXIMO", "120"))  # segundos que se espera una respuesta del modelo
 IA_REINTENTOS = int(os.environ.get("DESPACHO_IA_REINTENTOS", "0"))        # reintentos del SDK (el orquestador ya hace dos intentos)
 IA_MAX_CASOS = int(os.environ.get("DESPACHO_IA_MAX_CASOS", "200"))        # consultas al modelo por agente y corrida
+
+
+# F13.1 · Cola de tareas (N-01). «inmediata» corre la tarea en el acto (pruebas, demostraciones, Windows sin trabajador);
+# «procrastinate» la deja en la cola y la corre el trabajador (`make worker`). Quien encola no cambia con el modo.
+DESPACHO_COLA = os.environ.get("DESPACHO_COLA", "inmediata")
+PROCRASTINATE_AUTODISCOVER_MODULE_NAME = ""
+PROCRASTINATE_IMPORT_PATHS = ["despacho.cola_tareas"]
+DESPACHO_ZONA = "America/Monterrey"
+
+# F13.4 · Modelo por agente (JSON: {"AG-11": "claude-haiku-5-5"}); sin entrada, IA_MODELO. Los precios viven en `parametro`.
+try:
+    IA_MODELO_POR_AGENTE = json.loads(os.environ.get("DESPACHO_IA_MODELO_POR_AGENTE", "") or "{}")
+except ValueError:
+    IA_MODELO_POR_AGENTE = {}
+
+# F13.2 · Buzón por correo (IMAP). Sólo corre con la capacidad «buzon_correo» encendida por el socio.
+DESPACHO_BUZON_IMAP_HOST = os.environ.get("DESPACHO_BUZON_IMAP_HOST", "")
+DESPACHO_BUZON_IMAP_PUERTO = int(os.environ.get("DESPACHO_BUZON_IMAP_PUERTO", "993") or 993)
+DESPACHO_BUZON_IMAP_USUARIO = os.environ.get("DESPACHO_BUZON_IMAP_USUARIO", "")
+DESPACHO_BUZON_IMAP_CLAVE = os.environ.get("DESPACHO_BUZON_IMAP_CLAVE", "")
+DESPACHO_BUZON_IMAP_CARPETA = os.environ.get("DESPACHO_BUZON_IMAP_CARPETA", "INBOX")
+DESPACHO_BUZON_DIRECCION = os.environ.get("DESPACHO_BUZON_DIRECCION", "insumos@despacho.invalid")
+
+# F13.7 · Correo saliente del despacho (sólo el botón «Enviar» de una persona, con la capacidad «correo_saliente»).
+EMAIL_BACKEND = os.environ.get("DESPACHO_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
+EMAIL_HOST = os.environ.get("DESPACHO_EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.environ.get("DESPACHO_EMAIL_PUERTO", "25") or 25)
+EMAIL_HOST_USER = os.environ.get("DESPACHO_EMAIL_USUARIO", "")
+EMAIL_HOST_PASSWORD = os.environ.get("DESPACHO_EMAIL_CLAVE", "")
+EMAIL_USE_TLS = os.environ.get("DESPACHO_EMAIL_TLS", "0") == "1"
+DEFAULT_FROM_EMAIL = os.environ.get("DESPACHO_EMAIL_REMITENTE", "despacho@despacho.invalid")

@@ -96,20 +96,38 @@ class ProveedorAnthropic:
     Una sola petición por caso, sin herramientas: el modelo recibe el prompt del agente y un JSON con los datos mínimos de
     la tarea, y responde un JSON con el esquema pedido (salida estructurada). Si declina o se corta, es un fallo del
     proveedor y el orquestador publica la versión determinista.
+
+    F13.4 · Adjuntos (PDF o imagen, en base64) van como bloques de documento o de imagen ANTES del JSON de datos, en el
+    mensaje del usuario: son dato, nunca parte del prompt del sistema. El prompt del sistema es estable por agente y se pide
+    en caché. Devuelve también el uso (tokens de entrada, salida y caché) para estimar el costo con los precios del parámetro.
     """
     nombre = "anthropic"
+    costo_cero = False
 
-    def __init__(self):
+    def __init__(self, modelo=None):
         import anthropic                                     # se importa aquí: el sistema corre sin el paquete instalado
         self._sdk = anthropic
         # Un caso no espera más que esto: sin tope, el SDK espera diez minutos y reintenta dos veces por llamada.
         self.cliente = anthropic.Anthropic(timeout=float(settings.IA_TIEMPO_MAXIMO), max_retries=int(settings.IA_REINTENTOS))
-        self.modelo = settings.IA_MODELO
+        self.modelo = modelo or settings.IA_MODELO
 
-    def completar(self, sistema, datos, esquema):
+    @staticmethod
+    def bloque(adjunto):
+        """{'clase': 'pdf'|'imagen', 'media_type': ..., 'datos': base64} → bloque de contenido del mensaje del usuario."""
+        clase, media, datos = adjunto.get("clase"), adjunto.get("media_type"), adjunto.get("datos")
+        if clase == "pdf" and media == "application/pdf":
+            return {"type": "document", "source": {"type": "base64", "media_type": media, "data": datos}}
+        if clase == "imagen" and media in ("image/jpeg", "image/png", "image/gif", "image/webp"):
+            return {"type": "image", "source": {"type": "base64", "media_type": media, "data": datos}}
+        raise ErrorProveedor(f"adjunto no admitido: {str(clase)[:20]} {str(media)[:40]}")
+
+    def completar(self, sistema, datos, esquema, adjuntos=()):
         sdk = self._sdk
-        parametros = dict(model=self.modelo, max_tokens=16000, system=sistema,
-                          messages=[{"role": "user", "content": json.dumps(datos, ensure_ascii=False, sort_keys=True)}],
+        contenido = [self.bloque(a) for a in adjuntos]
+        contenido.append({"type": "text", "text": json.dumps(datos, ensure_ascii=False, sort_keys=True)})
+        parametros = dict(model=self.modelo, max_tokens=16000,
+                          system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
+                          messages=[{"role": "user", "content": contenido}],
                           output_config={"effort": settings.IA_ESFUERZO, "format": {"type": "json_schema", "schema": esquema}})
         try:
             if settings.IA_FALLBACKS:
@@ -127,11 +145,22 @@ class ProveedorAnthropic:
         if r.stop_reason == "max_tokens":
             raise ErrorProveedor("la respuesta quedó incompleta")
         texto = next((b.text for b in r.content if b.type == "text"), "")
-        return texto, r.model
+        u = r.usage
+        uso = dict(entrada=int(getattr(u, "input_tokens", 0) or 0), salida=int(getattr(u, "output_tokens", 0) or 0),
+                   cache=int(getattr(u, "cache_read_input_tokens", 0) or 0) + int(getattr(u, "cache_creation_input_tokens", 0) or 0))
+        return texto, r.model, uso
 
 
-def proveedor():
-    """El proveedor configurado, o None. Las pruebas y la demostración fuerzan uno con `usar()`."""
+def modelo_para(agente):
+    """F13.4 · El modelo de un agente: `IA_MODELO_POR_AGENTE` (JSON del entorno) o, sin entrada, `IA_MODELO`."""
+    por_agente = getattr(settings, "IA_MODELO_POR_AGENTE", None) or {}
+    return str(por_agente.get(agente) or settings.IA_MODELO)
+
+
+def proveedor(agente=None):
+    """El proveedor configurado, o None. Las pruebas y la demostración fuerzan uno con `usar()`.
+
+    Con `agente`, el proveedor real usa el modelo que le toca a ese agente (`modelo_para`)."""
     p = _forzado.get()
     if p is not None:
         return p
@@ -143,7 +172,7 @@ def proveedor():
         return ProveedorSimulado()
     if nombre == "anthropic":
         try:
-            return ProveedorAnthropic()
+            return ProveedorAnthropic(modelo_para(agente) if agente else None)
         except ImportError as e:
             raise ErrorProveedor("falta el paquete «anthropic» (pip install anthropic)") from e
     raise ErrorIA("IA-PROVEEDOR", f"Proveedor de IA desconocido: «{nombre}» (ninguno, simulado o anthropic).")

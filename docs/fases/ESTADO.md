@@ -25,6 +25,8 @@
 | Auditoría F06A–F12 | ✅ Aprobada con correcciones (12/12/2026) | `make test`: 694 pruebas en verde (635 anteriores + 59 de regresión de la auditoría) · las diecisiete demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51 · barreras nuevas en `0021_auditoria_4.sql` |
 | Rediseño visual recibido | ✅ Integrado (13/12/2026) | Plantillas, `app.css`, `marco.js` y `test_presentacion.py` tal como llegaron (commit `baa0266`) · `make test`: 701 pruebas en verde (694 anteriores + 7 de presentación), ejecutadas en una base desechable |
 | Mejoras M01–M08 de la simulación | ✅ Terminadas (13/12/2026) · **experimento «Volver a pendientes» pendiente de la prueba con personas** | `make test`: 728 pruebas en verde (701 anteriores + 27 de `test_mejoras`) · las diecisiete demostraciones sin cambio de cifras: 33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51 (817 de 817) · ciclo de diciembre repetido: 19 movimientos, 31 pólizas, 93 renglones, Debe = Haber = 181,397.04, resultado v1 11,650.00 y v2 9,650.00, proveedores 7,080.00 · informe en `docs/entrega/Informe_mejoras_M01-M08.md` |
+| F13 · Cimientos de automatización e IA | ✅ Terminada (14/12/2026) · **D-01, D-02, D-03, D-14 y D-15 pendientes: lo que dependen de ellas queda apagado o en «pendiente»** | `make test`: 775 pruebas en verde (728 anteriores + 47 de `test_f13`; 4 de `test_agentes` ajustadas por F13.4 y F13.8) · `make demo-f13`: 31 de 31 comprobaciones (el paso 3 cambió con F14.2: el estado crudo ya no se rechaza, se procesa) · las diecisiete demostraciones anteriores sin cambio de cifras (33/33 · 42/42 · 45/45 · 51/51 · 39/39 · 55/55 · 45/45 · 35/35 · 57/57 · 54/54 · 42/42 · 65/65 · 46/46 · 51/51 · 48/48 · 58/58 · 51/51) |
+| F14 · Las siete P1 (Ola 1) | ✅ Terminada (14/12/2026) · **pregunta 9 y decisión 10 pendientes; ficha ágil y muestreo con supuestos sólo en la simulación y la demo** | `make test`: 819 pruebas en verde (775 anteriores + 44 de `test_f14`; `test_reportes` y `test_agentes` ajustadas por F14.1 y F14.6) · `make demo-f14`: 27 de 27 · `make demo-f13`: 31/31 · `make demo-f11`: 58/58 (el paquete trae ahora las cédulas) · `make demo-f07`: 65/65 · simulación de enero: 28 de 28 con IA simulada y 27 de 27 con IA apagada, cifras idénticas a la línea base · auxiliar 362.35 → 275.66 min estables (−86.7) · contador 46.27 → 65.55 (+19.3, la muestra V-18) |
 
 ## F00 · Qué quedó construido
 - **F00.1** Esquema `e_<rfc>` y rol de base de datos `r_<base>_<rfc>` por empresa. `EmpresaMiddleware` toma la empresa de `/e/<RFC>/<AAAA-MM>/`, verifica la asignación vigente y fija `search_path` + `SET ROLE` con `contexto_empresa()`. Empresa ajena e inexistente responden igual; `ACCESO_DENEGADO` en la bitácora del despacho.
@@ -1864,3 +1866,73 @@ evidencia por versión, cómo revertir y los límites están en `docs/entrega/In
   validar) y la cobertura diaria de CFDI (ZIP y metadatos). Bancos, reportes y cierre llegan en las fases siguientes.»
 - **Experimento** «Volver a pendientes de [cuenta]»: no se incorporó. La simulación automatizada ahorra un clic (3 → 2); falta
   medir errores y tiempo con personas antes de adoptarlo.
+
+## F13 · Cimientos de automatización e IA (14/12/2026)
+- **F13.1** `despacho/cola.py` (único punto de entrada: `tarea_empresa`, `encolar`, `ejecutar_tarea` dentro de `contexto_empresa()`),
+  `DESPACHO_COLA=inmediata|procrastinate` (por omisión inmediata: pruebas, demos y Windows sin trabajador), periódicas en
+  `despacho/cola_tareas.py` con zona de Monterrey y días hábiles, bitácora `TAREA_ENCOLADA/TERMINADA/FALLIDA`, pantalla
+  `/despacho/tareas/` sin botones que validen, `make worker`.
+- **F13.2** Buzón por RFC (`libro/buzon.py`, SQL `0022`): todo insumo se guarda tal cual con `guardar_original()` antes de leerse;
+  reglas de tipo, despacho al importador que ya existía, duplicado por huella = 0 efectos, `BUZ-*` a la vista.
+- **F13.3** Capacidades (`despacho/capacidades.py`, migración `0007`): todo lo que toca a terceros nace apagado; sólo el socio lo
+  mueve, con motivo.
+- **F13.4** Proveedor multimodal con costo y presupuesto (SQL `0023`): sin precio → IA-PRECIO; sin presupuesto → IA-PRESUPUESTO;
+  el simulado cuesta 0.
+- **F13.5** AG-11 lee tickets y PDF (`libro/lector.py`, SQL `0024`): el cuadre es el juez; lo que no cuadra se descarta con motivo
+  y pide captura manual; el texto del documento es dato (V-41).
+- **F13.6** AG-12 propone el mapeo de un Excel que ninguna regla reconoce (`libro/mapeos.py`, SQL `0025`); regla primero, modelo
+  después; lo aprueba una persona.
+- **F13.7** Borradores (`libro/borradores.py`, SQL `0026`): cifras verificadas contra el sistema (BOR-CIFRA); nada sale solo
+  (capacidad `correo_saliente` apagada); se marca «enviado» con quién y cómo.
+- **F13.8** Evaluación continua con umbral de descarte (`descarte_maximo`).
+- **Pruebas cambiadas en `test_agentes`** (4): el costo del simulado es «0» (F13.4), la evaluación registra `descarte_maximo=20`
+  (F13.8), `LECTORES` incluye AG-12 y el caso k7 trae AG-13. Ninguna se debilitó. Por la misma razón (F13.8) `demo_f08` y
+  `demo_f11` esperan ahora `descarte_maximo=20` en los umbrales de la evaluación.
+- **Fuera y qué lo destraba:** modelo por agente (D-01), presupuesto y precios reales (D-02, D-03), envío de correo (D-14) y lectura
+  automática de correo y carpeta (D-15): el mecanismo está, la capacidad apagada y la decisión «pendiente».
+
+## F14 · Las siete P1 (14/12/2026)
+- **F14.1 · MA-08** La cédula de conciliación es un reporte exportable (Excel con hojas «Resumen» y «Detalle», y PDF) y entra sola
+  al paquete del cierre por cada cuenta con movimiento (`reportes.cedula_conciliacion`, `cuentas_con_movimiento`).
+- **F14.2 · MA-01** Lector bancario tolerante: encabezado en los primeros 40 renglones, metadatos en cualquier columna, lo que no se
+  entiende va a `meta["sin_leer"]`; `BAN-CUENTA` y `BAN-PERIODO`; pantalla `/bancos/mapeos/` (probar, proponer con AG-12, aprobar).
+- **F14.3 · MA-02** Plantilla del layout en Excel con candidato, marca (`unico`/`empate`/`sin_candidato`), puntaje y motivo
+  (`bancos.puntaje_candidatos`, determinista); «confirma» sólo aplica con la evidencia decidida (pregunta 9) → hoy LAY-EVIDENCIA.
+- **F14.4 · MA-09** Cartera del cliente desde Excel (también un total con fórmula sin calcular: se lee sin cuadre de control y se
+  dice), clases de §8.6, rótulo de tolerancia (decisión 10), tarea de los lunes y borrador `diferencias_cartera`; comparar en
+  pantalla también deja el borrador (hallazgo de la simulación, corregido).
+- **F14.5 · MA-20** Seguimiento de REP por tercero (`libro/seguimiento_rep.py`, SQL `0027`) con recordatorio en días hábiles 1–5.
+- **F14.6 · MA-04 + MA-05** Ficha ágil (`libro/ficha_agil.py`: lo igual se pliega, no se oculta; la huella incluye lo plegado), señales
+  de AG-05 y AG-09 antes de validar (`libro/senales.py`, SQL `0028`; una ficha marcada nunca se pliega y sube en la cola de quien
+  ve la marca) y muestreo del contador (`libro/muestreo.py`, `views_muestreo.py`). Pantalla nueva «Parámetros»
+  (`views_parametros.py`) para tomar las decisiones de tipo opción con fuente y vigencia.
+- **Corrección de la auditoría interna de F14.6:** una propuesta nacida antes de que su proveedor tuviera historial nunca recibía
+  la marca; ahora `senales.al_cambiar_historial()` la vuelve a mirar cada vez que se valida una compra de ese proveedor (clave con el
+  tamaño del historial: repetir no duplica).
+- **F14.7** `simular.py` usa el buzón, el estado crudo, la plantilla, el Excel de cartera, la ficha ágil, la muestra y el seguimiento
+  REP; la corrida queda en `docs/analisis/simulacion_enero_2027/salida_f14/` (la línea base `salida/` no se tocó).
+
+### F14 · Resultados de aceptación
+| Criterio | Resultado |
+|---|---|
+| Cédula MIC dic-2026 BBVA | 16,334.00 − 4,640.00 (CH-0012) = 11,694.00 ✓ |
+| Cédulas RCN ene-2027 | BBVA 1,639,624.10 y Banorte 202,769.16, diferencia 0.00 ✓ |
+| Crudos = limpios | los cuatro `BBVA_4471_*.xlsx` crudos: mismos movimientos, saldos y huellas de renglón ✓ |
+| Candidatos antes del layout | 112 de 120 «único y correcto» ✓ · 4 empates · 4 sin candidato |
+| MB-0201 | **empate V-061 / V-062** (mismo cliente, mismo saldo 11,600.00, el SPEI no trae folio): el sistema no elige y la tesorería debe decir cuál. La ficha pide «candidato V-062», que contradice su propia regla «empate → no propone»: se dejó la regla. |
+| Cartera desde Excel | CxC: V-005 importe distinto 42,585.15 · V-073 0.01 (tolerancia pendiente) · V-101 sin CFDI; CxP: X-007 y X-008 no registradas por el cliente. Iguales al papel `Conciliacion_*_31-01-2027.xlsx`. V-005 no sale «en tránsito» porque el cobro del 01/02 no está en el libro de enero. |
+| REP | C-141 y C-142 con 1,600.00 de IVA detenido; V-090 en disputa con 110.34; el papel de IVA no cambia ✓ |
+| Decisiones | 390 validaciones = 389 en «Por validar» + 1 captura manual (D-262) = 390 pólizas ✓ |
+| AG-05 antes de validar | **1 de 5** (C-049). Las otras 4 se validaron cuando su proveedor tenía 0, 0, 2 y 2 conceptos validados (mínimo 5): en el primer mes no hay historial. Toda atípica con historial suficiente sí se marcó (1 de 1). |
+| Cifras de enero | 389 pólizas · Debe = Haber = 9,718,517.65 · CxC 2,044,754.49 · CxP laboratorio 1,185,357.86 · inventario 1,182,794.74 · V-073 0.01 · BBVA 1,639,624.10 · Banorte 202,769.16 · caja 5,000.00 — idénticas a la línea base |
+| Minutos estables | auxiliar 362.35 → 275.66 (−86.7, −24 %) · contador 46.27 → 65.55 (+19.3: la muestra V-18) · fiscalista sin cambio · meta de la ficha ≈ −140: no alcanzada |
+
+**Por qué no se alcanzan los −140 min:** Conciliación −30, Cartera −26 (fuera) +4.3 (dentro), Por validar −21.4 (186 de 389 fichas
+plegadas, factor 0.65), Bancos −18. MA-02 (≈26 min) no se realiza mientras la pregunta 9 esté pendiente: la plantilla sale, pero la
+confirmación del cliente no puede aplicarse y la tesorería sigue mandando su layout.
+
+- **Pruebas cambiadas:** `test_reportes.PaqueteConReportes` (el paquete trae las cédulas: F14.1) y `test_agentes.SoloLectura` RQ-18
+  (`libro/senales.py` también lee con el rol de sólo lectura; se le aplica la misma revisión de escritores prohibidos). `demo_f13`
+  paso 3 y `demo_f11` paso 6 y 8 ajustados por F14.2, F14.1 y F13.8.
+- **Fuera y qué lo destraba:** aplicar la confirmación del cliente (D-04, pregunta 9); absorber o no diferencias de redondeo (D-07);
+  la ficha ágil y el muestreo en producción (D-05, D-06: la simulación y la demo usan supuestos rotulados «Decisión de demostración»).

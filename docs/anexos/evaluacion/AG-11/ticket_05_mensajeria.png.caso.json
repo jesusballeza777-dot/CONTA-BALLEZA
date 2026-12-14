@@ -1,0 +1,14 @@
+{
+ "tipo": "ticket",
+ "archivo": "ticket_05_mensajeria.png",
+ "esperado": {
+  "fecha": "2027-01-14",
+  "rfc_emisor": "MEN050505IJ5",
+  "emisor": "MENSAJERIA RAPIDA",
+  "concepto": "Envio de documentos",
+  "subtotal": "300.00",
+  "iva": "48.00",
+  "total": "348.00",
+  "uuid": null
+ }
+}

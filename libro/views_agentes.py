@@ -45,7 +45,7 @@ def inicio(request, rfc, periodo):
         p.reservada = not decide and not activos[p.agente]
         p.dictaminable = not agentes.AGENTES[p.agente].en_informe and p.agente != "AG-01"   # las del informe se deciden en su sección
     return render(request, "libro/agentes.html", _base(
-        request, ia=ia.estado(), filas=agentes.tablero(), registro=registro, filtro=filtro, comparacion=comparacion(),
+        request, ia=ia.estado(), filas=agentes.tablero(), presupuesto=agentes.presupuesto(), registro=registro, filtro=filtro, comparacion=comparacion(),
         consultas=list(IAConsulta.objects.order_by("-id")[:8]), periodo_nombre=nombre_periodo(periodo), hoy=reloj.hoy(),
         **_permisos(request), **MENU))
 

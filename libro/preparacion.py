@@ -773,6 +773,8 @@ def preparar(doc):
         nueva.estado = estado
     registrar("PROPUESTA_LISTA", {"propuesta": nueva.id, "documento": doc.referencia, "uuid": str(doc.uuid), "version": version,
                                   "huella": huella, "regla": regla, "pendiente": pendiente, "nivel": nueva.nivel})
+    from . import senales
+    senales.al_nacer(nueva)                          # F14.6 · AG-05 y AG-09 sobre esta sola propuesta (con IA)
     return nueva
 
 
@@ -847,4 +849,7 @@ def actualizar_del_tercero(tercero):
     sin póliza se vuelven a preparar."""
     validados = Propuesta.objects.filter(estado="validada", documento__tercero=tercero).values_list("documento_id", flat=True)
     docs = DocumentoFiscal.objects.filter(tercero=tercero).exclude(pk__in=validados).select_related("tercero")
-    return actualizar_propuestas([d for d in docs if preparable(d)])
+    out = actualizar_propuestas([d for d in docs if preparable(d)])
+    from . import senales
+    senales.al_cambiar_historial(tercero)            # F14.6 · con su historial nuevo, AG-05 vuelve a mirar lo que sigue vivo (con IA)
+    return out

@@ -1,0 +1,14 @@
+{% extends "despacho/base.html" %}{% load contable %}{% block titulo %}Conciliación bancaria{% endblock %}{% block m_rep %}on{% endblock %}{% block contenido %}
+<div class="kick">Reportes · {{ empresa.razon_social }} · {{ empresa.rfc }} · {{ ctx.periodo }}</div>
+<h1>Cédula de conciliación bancaria</h1>
+<p class="small">{{ periodo_nombre|capfirst }} · una cédula por cuenta con movimiento: saldo del banco − cheques en tránsito + depósitos en tránsito = libros.
+Es la misma cifra de la pantalla de Bancos; la cédula entra sola al paquete del cierre. <a href="{% url 'libro:reportes' empresa.rfc ctx.periodo %}">← Reportes</a></p>
+{% for f in filas %}<section class="cedula" id="cedula_{{ f.cb.cuenta_id }}">
+<h2>{{ f.cb.alias }} · {{ f.cb.cuenta_id }}</h2>
+<p class="small">{% for etiqueta, valor in f.extra %}{% if etiqueta == "Huella" %}huella <span class="mono">{{ valor|slice:":16" }}…</span>{% else %}{{ etiqueta }}: <b>{{ valor }}</b> · {% endif %}{% endfor %}
+· {{ f.detalle }} renglón(es) en el detalle.
+{% if puede_exportar %}<a class="btn" id="cedula_xlsx_{{ f.cb.cuenta_id }}" href="?cuenta={{ f.cb.id }}&amp;formato=xlsx">Excel</a> <a class="btn" id="cedula_pdf_{{ f.cb.cuenta_id }}" href="?cuenta={{ f.cb.id }}&amp;formato=pdf">PDF</a>{% endif %}</p>
+{% for a in f.avisos %}<div class="box warn">{{ a }}</div>{% endfor %}
+{% include "libro/_reporte_tabla.html" with r=f.resumen.r cuerpo=f.resumen.cuerpo pie=f.resumen.pie %}
+</section>{% empty %}<div class="box">Sin cuentas bancarias con movimiento en el periodo.</div>{% endfor %}
+{% endblock %}

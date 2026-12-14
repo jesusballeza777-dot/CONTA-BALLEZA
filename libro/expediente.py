@@ -36,10 +36,19 @@ ESTADOS = {"borrador": "Borrador", "aprobado": "Aprobado", "publicado": "Publica
 MEDIOS = {"correo": "Correo", "portal": "Portal", "impreso": "Impreso", "mensajeria": "Mensajería", "otro": "Otro"}
 PRINCIPALES = 5                                             # §10.5 · los cinco clientes y proveedores principales
 # B-28 · documentos del paquete que se descargan: clave → (título, formatos, reportes congelados que lleva)
+CONCILIACION = "conciliacion|"                  # F14.1 · las cédulas, una por cuenta con movimiento: sus claves salen del paquete
 ARCHIVOS = {"estados": ("Estados financieros y nota ejecutiva", ("pdf",), ()),
             "ventas_compras": ("Ventas y cobros · compras y pagos", ("pdf", "xlsx"), ("ventas_cobros", "compras_pagos")),
             "cartera": ("Cartera por antigüedad y concentración", ("pdf", "xlsx"),
-                        ("antiguedad_clientes", "antiguedad_proveedores", "concentracion_clientes", "concentracion_proveedores"))}
+                        ("antiguedad_clientes", "antiguedad_proveedores", "concentracion_clientes", "concentracion_proveedores")),
+            "conciliacion": ("Cédulas de conciliación bancaria", ("pdf", "xlsx"), CONCILIACION)}
+
+
+def _claves(contenido, claves):
+    """Las claves de reportes de un documento del paquete. Las cédulas dependen de las cuentas con movimiento del mes."""
+    if claves == CONCILIACION:
+        return sorted(k for k in (contenido.get("reportes") or {}) if k.startswith(CONCILIACION))
+    return list(claves)
 KPIS = (("ventas", "Ventas del mes"), ("resultado", "Resultado"), ("efectivo", "Efectivo al cierre"), ("por_cobrar", "Por cobrar"))
 
 
@@ -123,7 +132,14 @@ def _reportes(periodo):
             malo = next(c for c in r.contraste if not c["cuadra"])
             raise ErrorExpediente("EXP-CONTRASTE", f"El reporte «{r.titulo}» no cuadra con el mayor ({malo['texto']}: {malo['reporte']:,.2f} "
                                                    f"contra {malo['mayor']:,.2f}): un reporte se contrasta con el mayor antes de publicarse (A23).")
-    return {r.clave: r.congelar() for r in rs}
+    out = {r.clave: r.congelar() for r in rs}
+    # F14.1 · MA-08 · La cédula de cada cuenta con movimiento entra sola al paquete (resumen y detalle, con su huella).
+    for cb in reportes.cuentas_con_movimiento(periodo):
+        resumen, detalle, _extra = reportes.cedula_conciliacion(cb, periodo)
+        if not resumen.cuadra:
+            raise ErrorExpediente("EXP-CONTRASTE", f"La cédula de {cb.alias} no cuadra con el mayor de {cb.cuenta_id}: se revisa antes de publicarse (A23).")
+        out[resumen.clave], out[detalle.clave] = resumen.congelar(), detalle.congelar()
+    return out
 
 
 def _manifiesto(c, emision, contenido, nota):
@@ -138,8 +154,8 @@ def _manifiesto(c, emision, contenido, nota):
                                                                                                            contenido["concentracion"]])),
         dict(documento="Pendientes del cliente", version="", aprobo="", formato="Lista", hash=_h(contenido["pendientes_del_cliente"])),
     ] + [dict(documento=f"Reporte · {titulo}", version=f"v{c.version}", aprobo="", formato="PDF y Excel",
-              hash=_h([contenido["reportes"][k] for k in claves]))
-         for clave, (titulo, _formatos, claves) in ARCHIVOS.items() if claves]
+              hash=_h([contenido["reportes"][k] for k in _claves(contenido, claves)]))
+         for clave, (titulo, _formatos, claves) in ARCHIVOS.items() if claves and _claves(contenido, claves)]
 
 
 def _huella(contenido, manifiesto, audiencia, nota):
@@ -181,8 +197,8 @@ def verificar(p):
             ("La balanza es la del cierre liberado", por_doc.get("Balanza de comprobación") == c.hash_balanza),
             ("La nota ejecutiva es la que se aprobó", por_doc.get("Nota ejecutiva") == _h(p.nota_ejecutiva))] + (
         [("Los reportes del paquete son los que se aprobaron y cuadraban con el mayor",
-          all(por_doc.get(f"Reporte · {titulo}") == _h([p.contenido["reportes"][k] for k in claves])
-              for titulo, _f, claves in ARCHIVOS.values() if claves)
+          all(por_doc.get(f"Reporte · {titulo}") == _h([p.contenido["reportes"][k] for k in _claves(p.contenido, claves)])
+              for titulo, _f, claves in ARCHIVOS.values() if claves and _claves(p.contenido, claves))
           and all(c["cuadra"] for r in p.contenido["reportes"].values() for c in r["contraste"]))] if "reportes" in p.contenido else [])
 
 
@@ -232,12 +248,14 @@ def _origen_de_la_nota(periodo, nota, base):
 # ══════════════════════════════════════════════════════════════════════════════ F11 · Archivos del paquete (B-28) y portal del dueño
 def documentos(p):
     """Los documentos descargables del paquete: [dict(clave, titulo, formatos)]. Un paquete anterior a F11 sólo trae los estados."""
-    return [dict(clave=k, titulo=t, formatos=f) for k, (t, f, claves) in ARCHIVOS.items() if not claves or "reportes" in p.contenido]
+    return [dict(clave=k, titulo=t, formatos=f) for k, (t, f, claves) in ARCHIVOS.items()
+            if not claves or ("reportes" in p.contenido and _claves(p.contenido, claves))]
 
 
 def archivo(p, clave, formato):
     """(nombre, tipo, bytes) de un documento del paquete, armado de su copia congelada. Registra la descarga."""
-    if clave not in ARCHIVOS or formato not in ARCHIVOS[clave][1] or (ARCHIVOS[clave][2] and "reportes" not in p.contenido):
+    if clave not in ARCHIVOS or formato not in ARCHIVOS[clave][1] or (ARCHIVOS[clave][2] and ("reportes" not in p.contenido
+                                                                                            or not _claves(p.contenido, ARCHIVOS[clave][2]))):
         raise ErrorExpediente("EXP-ARCHIVO", "Ese documento no forma parte del paquete.")
     if p.estado == "borrador" and not puede(actual().rol, "aprobar_paquete"):
         raise ErrorExpediente("EXP-ARCHIVO", "El borrador del paquete sólo lo ve el contador.")
@@ -246,7 +264,7 @@ def archivo(p, clave, formato):
     if not claves:
         datos = exportar.pdf_estados(p, empresa)
     else:
-        rs = [reportes.Reporte.descongelar(p.contenido["reportes"][k]) for k in claves]
+        rs = [reportes.Reporte.descongelar(p.contenido["reportes"][k]) for k in _claves(p.contenido, claves)]
         emitido = timezone.localtime(p.aprobado_en or p.preparado_en).date()
         extra = (("Paquete", f"v{p.version} · {ESTADOS[p.estado].lower()} · huella {p.hash}"),)
         datos = (exportar.pdf if formato == "pdf" else exportar.excel)(rs, empresa, emitido, extra)

@@ -58,7 +58,11 @@ TABLAS = ["moneda", "sucursal", "periodo", "perfil_vigencia", "fuente_archivo", 
           # F10 · archivos para el SAT y sus acuses
           "envio_sat", "acuse_envio", "plantilla_reporte",
           # F12 · paralelo con CONTPAQi y nómina externa
-          "acta_apertura", "comparacion", "acta_transicion", "nomina_externa"]
+          "acta_apertura", "comparacion", "acta_transicion", "nomina_externa",
+          # F13 · buzón, lecturas, mapeos de archivos y borradores (faltaban: el respaldo del RFC no los llevaba)
+          "insumo", "remitente_autorizado", "lectura_documento", "mapeo_archivo", "borrador_mensaje",
+          # F14 · seguimiento de REP
+          "seguimiento_rep", "senal_propuesta", "muestra", "muestra_poliza"]
 
 
 class RespaldoInvalido(Exception):
