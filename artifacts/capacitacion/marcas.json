@@ -1,0 +1,40 @@
+{
+ "duracion": 845.37,
+ "capitulos": [
+  {
+   "capitulo": 1,
+   "titulo": "Qué te ahorra",
+   "inicio": 0.0
+  },
+  {
+   "capitulo": 2,
+   "titulo": "Inicio del día y D+1",
+   "inicio": 41.23
+  },
+  {
+   "capitulo": 3,
+   "titulo": "Del XML a la póliza",
+   "inicio": 132.0
+  },
+  {
+   "capitulo": 4,
+   "titulo": "Banco, conciliación y cartera",
+   "inicio": 288.9
+  },
+  {
+   "capitulo": 5,
+   "titulo": "Cómo corre el sistema y la IA",
+   "inicio": 466.17
+  },
+  {
+   "capitulo": 6,
+   "titulo": "Revisión, fiscal, cierre y entrega",
+   "inicio": 633.77
+  },
+  {
+   "capitulo": 7,
+   "titulo": "La primera jornada",
+   "inicio": 790.77
+  }
+ ]
+}

@@ -1,0 +1,638 @@
+{
+ "capitulos": {
+  "1": "Qué te ahorra",
+  "2": "Inicio del día y D+1",
+  "3": "Del XML a la póliza",
+  "4": "Banco, conciliación y cartera",
+  "5": "Cómo corre el sistema y la IA",
+  "6": "Revisión, fiscal, cierre y entrega",
+  "7": "La primera jornada"
+ },
+ "escenas": [
+  {
+   "id": "s01",
+   "cap": 1,
+   "usuario": null,
+   "rol": "",
+   "servidor": "T",
+   "empresa": "",
+   "rfc": "",
+   "periodo": "",
+   "hoy": "",
+   "beats": [
+    {
+     "id": "s01_1",
+     "sub": "Bienvenido a CONT CAPITAL, el sistema contable del despacho. En este video aprendes la rutina diaria del auxiliar, de principio a fin, con la interfaz real y con datos de prueba.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s01_2",
+     "sub": "¿Qué te ahorra? El sistema lee cada CFDI y prepara su póliza, importa el estado bancario, propone a qué factura se aplica cada movimiento y te avisa lo que falta. Tú ya no capturas: revisas, decides y validas, una póliza a la vez.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s01_3",
+     "sub": "Vamos a seguir un caso completo de Servicios Norte: la factura V-002 por $12,000.00, su cobro MB-01 por $11,600.00 y el saldo de $400.00 que queda abierto.",
+     "actor": "Sistema"
+    }
+   ]
+  },
+  {
+   "id": "s02",
+   "cap": 2,
+   "usuario": "aux_norte",
+   "rol": "Auxiliar",
+   "servidor": "N",
+   "empresa": "Servicios Norte, S.A. de C.V.",
+   "rfc": "SNO2001019X1",
+   "periodo": "Diciembre 2026",
+   "hoy": "08/12/2026",
+   "beats": [
+    {
+     "id": "s02_1",
+     "sub": "Cada mañana procesas el día hábil anterior: eso es la rutina D+1. Hoy es 8 de diciembre de 2026 y trabajas lo del día 7. Entra con tu usuario de auxiliar.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s02_2",
+     "sub": "El portafolio te muestra sólo las empresas que tienes asignadas. Cada empresa se abre en su propia dirección, con su RFC y su periodo: así no mezclas datos de dos clientes.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s02_3",
+     "sub": "«Mi día» reúne lo pendiente y lo vencido de cada empresa a tu cargo. Hoy no hay nada vencido. Abre Servicios Norte.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s02_4",
+     "sub": "Fíjate en la dirección y en el encabezado: la empresa, el RFC y el periodo, diciembre de 2026. La empresa sale de la dirección, nunca de algo guardado en tu navegador.",
+     "actor": "Sistema"
+    }
+   ]
+  },
+  {
+   "id": "s03",
+   "cap": 2,
+   "usuario": "aux_norte",
+   "rol": "Auxiliar",
+   "servidor": "N",
+   "empresa": "Servicios Norte, S.A. de C.V.",
+   "rfc": "SNO2001019X1",
+   "periodo": "Diciembre 2026",
+   "hoy": "08/12/2026",
+   "beats": [
+    {
+     "id": "s03_1",
+     "sub": "Primer paso del día: la cobertura. Abre Facturas. Antes de revisar pólizas, comprueba que tienes todo lo que el SAT dice que existe.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s03_2",
+     "sub": "Sube los metadatos del SAT de los CFDI emitidos del 1 al 7 de diciembre. Es el archivo de texto que se descarga del portal del SAT; el sistema no entra al SAT por ti.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s03_3",
+     "sub": "El sistema cruza los metadatos contra lo registrado, día por día. El 3 de diciembre dice «Parcial: falta 1». El SAT conoce una factura emitida que aquí todavía no está: la V-002.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s03_4",
+     "sub": "Fíjate en la diferencia: «sin movimientos» quiere decir que los metadatos confirman que ese día no hubo nada; un día sin datos sería un pendiente. Lo que falta, se ve.",
+     "actor": "Sistema"
+    }
+   ]
+  },
+  {
+   "id": "s04",
+   "cap": 3,
+   "usuario": "aux_norte",
+   "rol": "Auxiliar",
+   "servidor": "N",
+   "empresa": "Servicios Norte, S.A. de C.V.",
+   "rfc": "SNO2001019X1",
+   "periodo": "Diciembre 2026",
+   "hoy": "08/12/2026",
+   "beats": [
+    {
+     "id": "s04_1",
+     "sub": "Sube el XML de la V-002. El sistema lo guarda como original con su huella, revisa el RFC y el UUID y prepara la propuesta de póliza.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s04_2",
+     "sub": "Llegas a la bandeja «Por validar». La ficha muestra lo que dice el CFDI: subtotal $10,344.83, IVA $1,655.17 y total $12,000.00, con método PPD, es decir, a plazo.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s04_3",
+     "sub": "Abajo está el asiento propuesto: cargo a Clientes, Operadora SASB, por $12,000.00; abono a Ventas por $10,344.83 y al IVA trasladado no cobrado por $1,655.17. Como es a plazo, el IVA todavía no se cobra.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s04_4",
+     "sub": "Ahora una pausa importante. Esto es sólo una propuesta. Preparar no autoriza: mientras no la valides, la balanza no cambia.",
+     "actor": "Sistema",
+     "pausa": true
+    },
+    {
+     "id": "s04_5",
+     "sub": "Compruébalo en la balanza: Clientes sigue en $12,000.00, que es sólo la V-001. La V-002 no está ahí.",
+     "actor": "Auxiliar",
+     "pausa": true
+    },
+    {
+     "id": "s04_6",
+     "sub": "Antes de validar, revisa: el cliente, las cuentas y que el importe coincida con el XML. En una venta las cuentas salen de las cuentas de función que define el contador; por eso aquí el botón de editar está apagado. En una compra sí puedes corregir la cuenta.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s04_7",
+     "sub": "Si algo no cuadra, no valides: pide una aclaración. La propuesta se queda detenida hasta que alguien responda.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s04_8",
+     "sub": "Todo cuadra. Valida con el botón o con Alt+V. Lee el botón: «Validar esta póliza». No existe «validar todas»: cada póliza es una decisión tuya, con tu nombre y tu hora.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s04_9",
+     "sub": "El sistema publica la póliza D-03. Sólo esa. El motor contable es el único que escribe en el diario, y sólo después de tu decisión.",
+     "actor": "Sistema"
+    }
+   ]
+  },
+  {
+   "id": "s05",
+   "cap": 3,
+   "usuario": "aux_norte",
+   "rol": "Auxiliar",
+   "servidor": "N",
+   "empresa": "Servicios Norte, S.A. de C.V.",
+   "rfc": "SNO2001019X1",
+   "periodo": "Diciembre 2026",
+   "hoy": "08/12/2026",
+   "beats": [
+    {
+     "id": "s05_1",
+     "sub": "Ahora sí, el efecto publicado: en la balanza, Clientes pasa de $12,000.00 a $24,000.00, y la balanza sigue cuadrada.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s05_2",
+     "sub": "De la cifra bajas al soporte. Abre la cuenta: el auxiliar muestra la D-01 y la D-03 y comprueba que la suma de los documentos es igual al mayor.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s05_3",
+     "sub": "Abre la D-03: dice quién la validó, cuándo y con qué evidencia. La hora es el reloj real del servidor, no la fecha simulada de esta demostración.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s05_4",
+     "sub": "Y de la póliza llegas al XML original, tal como llegó, sin editar.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s05_5",
+     "sub": "¿Y si por error vuelves a subir el mismo XML? El sistema lo reconoce por su UUID: «duplicado, 0 efectos». Y el 3 de diciembre ya aparece completo.",
+     "actor": "Sistema"
+    }
+   ]
+  },
+  {
+   "id": "s06",
+   "cap": 4,
+   "usuario": "aux_norte",
+   "rol": "Auxiliar",
+   "servidor": "N",
+   "empresa": "Servicios Norte, S.A. de C.V.",
+   "rfc": "SNO2001019X1",
+   "periodo": "Diciembre 2026",
+   "hoy": "08/12/2026",
+   "beats": [
+    {
+     "id": "s06_1",
+     "sub": "Segundo bloque del día: el banco. Abre Bancos y entra a la cuenta BBVA terminación 4471.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s06_2",
+     "sub": "Sube el estado bancario del 1 al 7 de diciembre. Puede venir en CSV, en Excel o en PDF.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s06_3",
+     "sub": "El sistema cuadra el corte: saldo inicial $30,000.00, más abonos, menos cargos, da $42,584.00, igual que el banco. Cinco movimientos nuevos. Si subes el mismo archivo otra vez, no se duplica nada.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s06_4",
+     "sub": "Ahora el layout de identificación: el cliente nos dice qué paga o qué cobra cada movimiento. Súbelo.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s06_5",
+     "sub": "Dos movimientos confirmados y uno a aclaración: MB-05, un depósito en efectivo de $5,000.00, llegó con el folio vacío.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s06_6",
+     "sub": "La tabla muestra el estado de cada renglón: MB-01 y MB-02 por validar, MB-03 y MB-04 sin identificar, y MB-05 en aclaración.",
+     "actor": "Sistema"
+    }
+   ]
+  },
+  {
+   "id": "s07",
+   "cap": 4,
+   "usuario": "aux_norte",
+   "rol": "Auxiliar",
+   "servidor": "N",
+   "empresa": "Servicios Norte, S.A. de C.V.",
+   "rfc": "SNO2001019X1",
+   "periodo": "Diciembre 2026",
+   "hoy": "08/12/2026",
+   "beats": [
+    {
+     "id": "s07_1",
+     "sub": "Abre MB-01. Ves el renglón original del banco, la línea del layout con su evidencia, y el efecto: la V-002 baja de $12,000.00 a $400.00.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s07_2",
+     "sub": "El sistema también marca las facturas candidatas, pero las marcas sólo ayudan a buscar: ninguna elige por ti. Manda el layout del cliente.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s07_3",
+     "sub": "Ahora la excepción. MB-05 no tiene evidencia de a qué factura corresponde. El sistema no adivina: abre la aclaración ACL-0001, con fecha de vencimiento, y no genera propuesta.",
+     "actor": "Sistema",
+     "excepcion": true
+    },
+    {
+     "id": "s07_4",
+     "sub": "Tu trabajo aquí es pedir la información al cliente, no asignarla a la factura que se parezca. Si nadie responde, el contador decide si va a «por identificar».",
+     "actor": "Auxiliar",
+     "excepcion": true
+    }
+   ]
+  },
+  {
+   "id": "s08",
+   "cap": 4,
+   "usuario": "aux_norte",
+   "rol": "Auxiliar",
+   "servidor": "N",
+   "empresa": "Servicios Norte, S.A. de C.V.",
+   "rfc": "SNO2001019X1",
+   "periodo": "Diciembre 2026",
+   "hoy": "08/12/2026",
+   "beats": [
+    {
+     "id": "s08_1",
+     "sub": "De vuelta en «Por validar», la propuesta del cobro: cargo a Bancos por $11,600.00 contra Clientes, V-002. Y como el cobro realiza el IVA, $1,600.00 pasan de IVA no cobrado a IVA cobrado.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s08_2",
+     "sub": "Revisa y valida. Póliza I-01, sólo esa. El sistema abre la siguiente: el pago MB-02 a Servicios Regio. Esa es otra decisión y la tomas aparte.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s08_3",
+     "sub": "En Bancos, la conciliación compara el saldo del banco con el de libros. La diferencia que queda son los movimientos que todavía no tienen póliza: el pago por validar, los dos sin identificar y el depósito en aclaración.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s08_4",
+     "sub": "Por último, la cartera de clientes. Operadora SASB debe $12,400.00 en dos documentos abiertos: la V-001 y los $400.00 de la V-002.",
+     "actor": "Auxiliar"
+    },
+    {
+     "id": "s08_5",
+     "sub": "Y el sistema te avisa: la V-002 se cobró y es PPD, así que el cliente debe emitir el complemento de pago, el REP. Vence el 5 de enero.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s08_6",
+     "sub": "El estado de cuenta a una fecha muestra cada factura, su cobro y su saldo. Los $400.00 quedan abiertos y visibles hasta que se cobren o se aclaren.",
+     "actor": "Auxiliar"
+    }
+   ]
+  },
+  {
+   "id": "s09",
+   "cap": 5,
+   "usuario": null,
+   "rol": "",
+   "servidor": "T",
+   "empresa": "",
+   "rfc": "",
+   "periodo": "",
+   "hoy": "",
+   "beats": [
+    {
+     "id": "s09_1",
+     "sub": "Ahora mira por dentro. Cada automatización responde cuatro preguntas: qué la dispara, qué insumo necesita, qué produce y quién decide el siguiente paso.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s09_2",
+     "sub": "La preparación de pólizas: la dispara subir un XML, un estado bancario o un layout; produce una propuesta; decide el auxiliar, una por una.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s09_3",
+     "sub": "El motor contable: lo dispara tu validación; publica la póliza y es el único que escribe en el diario.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s09_4",
+     "sub": "El informe D+1: en producción lo dispara un programador a las 6 de la mañana, sólo si el despacho corre la cola de tareas con su trabajador. En esta instancia no hay programador: lo disparamos a mano. Lee el libro, produce hallazgos y decide el contador.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s09_5",
+     "sub": "Los agentes de IA: los dispara el contador. Necesitan dos llaves: el interruptor que mueve el socio y un proveedor configurado. Aquí el proveedor es simulado. Sólo observan; decide el contador.",
+     "actor": "Sistema"
+    }
+   ]
+  },
+  {
+   "id": "s10",
+   "cap": 5,
+   "usuario": "francisco",
+   "rol": "Socio",
+   "servidor": "C",
+   "empresa": "Despacho · todas las empresas",
+   "rfc": "interruptor global de IA",
+   "periodo": "Diciembre 2026",
+   "hoy": "15/01/2027",
+   "beats": [
+    {
+     "id": "s10_1",
+     "sub": "Para ver la supervisión cambiamos de empresa y de fecha: Mantenimiento Industrial Cumbres, con diciembre ya capturado, y hoy es 15 de enero de 2027.",
+     "actor": "Sistema",
+     "cambio": true
+    },
+    {
+     "id": "s10_2",
+     "sub": "Primero, el socio. En la pantalla de inteligencia artificial ve que la IA está apagada. Con la IA apagada, todo el sistema funciona igual.",
+     "actor": "Socio",
+     "ia": true
+    },
+    {
+     "id": "s10_3",
+     "sub": "La enciende con un motivo, que queda en el historial. El proveedor es simulado: en esta capacitación no hay un modelo real conectado.",
+     "actor": "Socio",
+     "ia": true
+    }
+   ]
+  },
+  {
+   "id": "s11",
+   "cap": 5,
+   "usuario": "contador",
+   "rol": "Contador",
+   "servidor": "C",
+   "empresa": "Mantenimiento Industrial Cumbres, S.A. de C.V.",
+   "rfc": "MIC180522AB3",
+   "periodo": "Diciembre 2026",
+   "hoy": "15/01/2027",
+   "periodo_ruta": "Enero 2027 (vista del día)",
+   "beats": [
+    {
+     "id": "s11_1",
+     "sub": "El contador abre su vista madre: cobertura por fuente, cuadres y hallazgos. El informe D+1 de hoy dice «sin generar».",
+     "actor": "Contador"
+    },
+    {
+     "id": "s11_2",
+     "sub": "Lo dispara a mano con este botón, que corre la misma tarea que el programador de las 6:00. Son reglas fijas, sin IA: con las mismas entradas da la misma huella.",
+     "actor": "Contador",
+     "manual": true
+    },
+    {
+     "id": "s11_3",
+     "sub": "Resultado: cuatro hallazgos sin cerrar, dos de severidad alta. Cada uno con su evidencia; una persona decide qué hacer con él.",
+     "actor": "Sistema",
+     "manual": true
+    }
+   ]
+  },
+  {
+   "id": "s12",
+   "cap": 5,
+   "usuario": "contador",
+   "rol": "Contador",
+   "servidor": "C",
+   "empresa": "Mantenimiento Industrial Cumbres, S.A. de C.V.",
+   "rfc": "MIC180522AB3",
+   "periodo": "Diciembre 2026",
+   "hoy": "15/01/2027",
+   "beats": [
+    {
+     "id": "s12_1",
+     "sub": "En Agentes, el contador corre el análisis de diciembre. Los agentes leen la empresa con un rol de sólo lectura: no contabilizan, no firman y no envían.",
+     "actor": "IA",
+     "ia": true
+    },
+    {
+     "id": "s12_2",
+     "sub": "Mira la comparación: el informe sin IA y con IA tienen la misma huella. La IA comenta aparte; nunca cambia el informe.",
+     "actor": "IA",
+     "ia": true
+    },
+    {
+     "id": "s12_3",
+     "sub": "Cada observación cita el registro en que se apoya, y sus cifras se recalculan en el servidor antes de mostrarse. Ésta dice que la D-05 lleva $4,000.00 a gastos sin un CFDI enlazado.",
+     "actor": "IA",
+     "ia": true,
+     "periodo": "Enero 2027 (hallazgos del día)"
+    },
+    {
+     "id": "s12_4",
+     "sub": "El contador decide: procede. Se abre un hallazgo asignado al auxiliar.",
+     "actor": "Contador",
+     "ia": true,
+     "periodo": "Enero 2027 (hallazgos del día)"
+    },
+    {
+     "id": "s12_5",
+     "sub": "Esta otra, la D-13, no procede: su evidencia es el estado de la tarjeta con el CFDI G-5521. El contador lo anota como motivo. La IA propone; la persona decide.",
+     "actor": "Contador",
+     "ia": true,
+     "periodo": "Enero 2027 (hallazgos del día)"
+    }
+   ]
+  },
+  {
+   "id": "s13",
+   "cap": 6,
+   "usuario": "fiscal",
+   "rol": "Fiscalista",
+   "servidor": "C",
+   "empresa": "Mantenimiento Industrial Cumbres, S.A. de C.V.",
+   "rfc": "MIC180522AB3",
+   "periodo": "Diciembre 2026",
+   "hoy": "15/01/2027",
+   "beats": [
+    {
+     "id": "s13_1",
+     "sub": "El fiscalista abre los papeles fiscales de diciembre. Nada se presenta desde la aplicación: cada papel se calcula del libro y lo revisa una persona.",
+     "actor": "Fiscalista"
+    },
+    {
+     "id": "s13_2",
+     "sub": "El IVA por flujo: $2,356.14 a cargo, con un renglón por documento y su puente a libros.",
+     "actor": "Fiscalista"
+    },
+    {
+     "id": "s13_3",
+     "sub": "Lo marca revisado: queda la versión 1, congelada con su huella. La declaración la presenta una persona, fuera de aquí; en el sistema sólo se registra su acuse.",
+     "actor": "Fiscalista"
+    }
+   ]
+  },
+  {
+   "id": "s14",
+   "cap": 6,
+   "usuario": "contador",
+   "rol": "Contador",
+   "servidor": "C",
+   "empresa": "Mantenimiento Industrial Cumbres, S.A. de C.V.",
+   "rfc": "MIC180522AB3",
+   "periodo": "Diciembre 2026",
+   "hoy": "15/01/2027",
+   "beats": [
+    {
+     "id": "s14_1",
+     "sub": "El contador abre la lista de cierre, que se calcula del libro: un bloqueo de integridad, doce seguimientos sin documentar, un pendiente fiscal y tres avisos.",
+     "actor": "Contador"
+    },
+    {
+     "id": "s14_2",
+     "sub": "El bloqueo es de activos fijos: falta declarar que la empresa no tiene. Lo declara el contador.",
+     "actor": "Contador"
+    },
+    {
+     "id": "s14_3",
+     "sub": "Para los seguimientos, el sistema propone un borrador con sus cifras. Ninguno queda documentado hasta que el contador lo apruebe.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s14_4",
+     "sub": "Los revisa uno por uno: abre el seguimiento, lee el borrador, lo ajusta si hace falta y lo guarda con su nombre.",
+     "actor": "Contador"
+    },
+    {
+     "id": "s14_5",
+     "sub": "Los demás se documentan igual, uno por uno. En el video los omitimos para ahorrar tiempo.",
+     "actor": "Contador",
+     "corte": true
+    },
+    {
+     "id": "s14_6",
+     "sub": "Sin bloqueos ni seguimientos sin documentar aparece «Liberar cierre», con lo que se va a congelar: la balanza y su huella. El contador escribe el periodo y libera.",
+     "actor": "Contador"
+    },
+    {
+     "id": "s14_7",
+     "sub": "Diciembre queda cerrado: cierre versión 1. Lo fiscal queda «preliminar» porque tiene un pendiente. Desde ahora diciembre rechaza pólizas; para cambiar algo habría que pedir una reapertura con firmas.",
+     "actor": "Sistema"
+    }
+   ]
+  },
+  {
+   "id": "s15",
+   "cap": 6,
+   "usuario": "contador",
+   "rol": "Contador",
+   "servidor": "C",
+   "empresa": "Mantenimiento Industrial Cumbres, S.A. de C.V.",
+   "rfc": "MIC180522AB3",
+   "periodo": "Diciembre 2026",
+   "hoy": "15/01/2027",
+   "beats": [
+    {
+     "id": "s15_1",
+     "sub": "Con el periodo cerrado, el contador emite los estados financieros. La emisión queda congelada con su huella.",
+     "actor": "Contador"
+    },
+    {
+     "id": "s15_2",
+     "sub": "Y prepara el paquete del dueño. La nota ejecutiva es un borrador del sistema con las cifras del cierre, sin IA: ventas por $29,500.00 y resultado de $11,650.00.",
+     "actor": "Contador"
+    },
+    {
+     "id": "s15_3",
+     "sub": "La aprueba, y el contenido del paquete se congela con su huella.",
+     "actor": "Contador"
+    },
+    {
+     "id": "s15_4",
+     "sub": "Registra la entrega por el portal. Publicado no es lo mismo que recibido: falta el acuse del dueño.",
+     "actor": "Contador"
+    }
+   ]
+  },
+  {
+   "id": "s16",
+   "cap": 6,
+   "usuario": "dueno_cumbres",
+   "rol": "Dueño",
+   "servidor": "C",
+   "empresa": "Mantenimiento Industrial Cumbres, S.A. de C.V.",
+   "rfc": "MIC180522AB3",
+   "periodo": "Diciembre 2026",
+   "hoy": "15/01/2027",
+   "beats": [
+    {
+     "id": "s16_1",
+     "sub": "El dueño entra a su portal y ve sólo lo publicado para su empresa: sus cifras, la nota y los documentos, cada uno con su huella.",
+     "actor": "Dueño"
+    },
+    {
+     "id": "s16_2",
+     "sub": "Acusa de recibido. Ahora sí, el ciclo del mes está completo.",
+     "actor": "Dueño"
+    }
+   ]
+  },
+  {
+   "id": "s17",
+   "cap": 7,
+   "usuario": null,
+   "rol": "",
+   "servidor": "T",
+   "empresa": "",
+   "rfc": "",
+   "periodo": "",
+   "hoy": "",
+   "beats": [
+    {
+     "id": "s17_1",
+     "sub": "Repasa tu primera jornada. Uno: la cobertura contra los metadatos del SAT. Dos: el XML, que revisas y validas póliza por póliza. Tres: el banco y el layout; lo que no tiene evidencia va a aclaración. Cuatro: la cartera y los REP pendientes.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s17_2",
+     "sub": "Una pregunta para ti: si la póliza está preparada y el banco aún no tiene referencia, ¿qué puedes validar y qué debes aclarar?",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s17_3",
+     "sub": "Respuesta: puedes validar la póliza de la factura si el XML, el cliente y las cuentas cuadran, porque eso no depende del banco. Lo que no puedes es aplicar el movimiento sin evidencia: ése se aclara con el cliente.",
+     "actor": "Sistema"
+    },
+    {
+     "id": "s17_4",
+     "sub": "El sistema prepara y calcula. El auxiliar revisa, valida y concilia. El contador supervisa y autoriza el cierre. Y el fiscalista revisa los papeles fiscales y deja constancia de lo que una persona presenta fuera.",
+     "actor": "Sistema"
+    }
+   ]
+  }
+ ]
+}

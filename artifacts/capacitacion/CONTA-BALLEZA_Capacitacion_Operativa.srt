@@ -1,0 +1,599 @@
+1
+00:00:00,550 --> 00:00:04,297
+Bienvenido a CONT CAPITAL, el sistema contable del despacho.
+
+2
+00:00:04,297 --> 00:00:11,953
+En este video aprendes la rutina diaria del auxiliar, de
+principio a fin, con la interfaz real y con datos de prueba.
+
+3
+00:00:12,106 --> 00:00:13,160
+¿Qué te ahorra?
+
+4
+00:00:13,160 --> 00:00:22,014
+El sistema lee cada CFDI y prepara su póliza, importa el estado
+bancario, propone a qué factura se aplica cada movimiento y te
+
+5
+00:00:22,014 --> 00:00:28,478
+avisa lo que falta. Tú ya no capturas: revisas,
+decides y validas, una póliza a la vez.
+
+6
+00:00:28,633 --> 00:00:32,589
+Vamos a seguir un caso completo de Servicios Norte:
+
+7
+00:00:32,589 --> 00:00:40,930
+la factura V-002 por $12,000.00, su cobro MB-01 por
+$11,600.00 y el saldo de $400.00 que queda abierto.
+
+8
+00:00:41,784 --> 00:00:51,145
+Cada mañana procesas el día hábil anterior: eso es la rutina D+1.
+Hoy es 8 de diciembre de 2026 y trabajas lo del día 7.
+
+9
+00:00:51,145 --> 00:00:54,068
+Entra con tu usuario de auxiliar.
+
+10
+00:00:54,218 --> 00:00:58,190
+El portafolio te muestra sólo las empresas que tienes asignadas.
+
+11
+00:00:58,190 --> 00:01:05,180
+Cada empresa se abre en su propia dirección, con
+su RFC y su periodo: así no mezclas datos de dos clientes.
+
+12
+00:01:05,333 --> 00:01:12,672
+«Mi día» reúne lo pendiente y lo vencido de cada empresa
+a tu cargo. Hoy no hay nada vencido. Abre Servicios Norte.
+
+13
+00:01:14,949 --> 00:01:21,557
+Fíjate en la dirección y en el encabezado:
+la empresa, el RFC y el periodo, diciembre de 2026.
+
+14
+00:01:21,557 --> 00:01:26,967
+La empresa sale de la dirección,
+nunca de algo guardado en tu navegador.
+
+15
+00:01:27,818 --> 00:01:36,492
+Primer paso del día: la cobertura. Abre Facturas. Antes de revisar
+pólizas, comprueba que tienes todo lo que el SAT dice que existe.
+
+16
+00:01:36,643 --> 00:01:44,662
+Sube los metadatos del SAT de los CFDI emitidos del 1 al 7 de diciembre.
+Es el archivo de texto que se descarga del portal del SAT;
+
+17
+00:01:44,662 --> 00:01:47,094
+el sistema no entra al SAT por ti.
+
+18
+00:01:47,245 --> 00:01:54,789
+El sistema cruza los metadatos contra lo registrado,
+día por día. El 3 de diciembre dice «Parcial: falta 1».
+
+19
+00:01:54,789 --> 00:01:59,960
+El SAT conoce una factura emitida
+que aquí todavía no está: la V-002.
+
+20
+00:02:00,117 --> 00:02:07,489
+Fíjate en la diferencia: «sin movimientos» quiere decir que
+los metadatos confirman que ese día no hubo nada;
+
+21
+00:02:07,489 --> 00:02:11,694
+un día sin datos sería un pendiente. Lo que falta, se ve.
+
+22
+00:02:12,551 --> 00:02:22,630
+Sube el XML de la V-002. El sistema lo guarda como original con su
+huella, revisa el RFC y el UUID y prepara la propuesta de póliza.
+
+23
+00:02:22,783 --> 00:02:30,670
+Llegas a la bandeja «Por validar».
+La ficha muestra lo que dice el CFDI:
+
+24
+00:02:30,670 --> 00:02:40,769
+subtotal $10,344.83, IVA $1,655.17 y total
+$12,000.00, con método PPD, es decir, a plazo.
+
+25
+00:02:40,932 --> 00:02:48,939
+Abajo está el asiento propuesto: cargo a
+Clientes, Operadora SASB, por $12,000.00;
+
+26
+00:02:48,939 --> 00:03:01,007
+abono a Ventas por $10,344.83 y al IVA trasladado no cobrado por
+$1,655.17. Como es a plazo, el IVA todavía no se cobra.
+
+27
+00:03:01,175 --> 00:03:10,058
+Ahora una pausa importante. Esto es sólo una propuesta. Preparar no
+autoriza: mientras no la valides, la balanza no cambia.
+
+28
+00:03:10,212 --> 00:03:18,004
+Compruébalo en la balanza: Clientes sigue en $12,000.00,
+que es sólo la V-001. La V-002 no está ahí.
+
+29
+00:03:18,156 --> 00:03:23,408
+Antes de validar, revisa: el cliente, las cuentas
+y que el importe coincida con el XML.
+
+30
+00:03:23,408 --> 00:03:31,013
+En una venta las cuentas salen de las cuentas de función que define el
+contador; por eso aquí el botón de editar está apagado.
+
+31
+00:03:31,013 --> 00:03:33,959
+En una compra sí puedes corregir la cuenta.
+
+32
+00:03:34,115 --> 00:03:41,559
+Si algo no cuadra, no valides: pide una aclaración. La
+propuesta se queda detenida hasta que alguien responda.
+
+33
+00:03:41,713 --> 00:03:49,094
+Todo cuadra. Valida con el botón o con Alt+V. Lee el botón:
+«Validar esta póliza». No existe «validar todas»:
+
+34
+00:03:49,094 --> 00:03:53,371
+cada póliza es una decisión tuya, con tu nombre y tu hora.
+
+35
+00:03:54,475 --> 00:04:03,509
+El sistema publica la póliza D-03. Sólo esa. El motor contable es el
+único que escribe en el diario, y sólo después de tu decisión.
+
+36
+00:04:04,351 --> 00:04:13,234
+Ahora sí, el efecto publicado: en la balanza, Clientes pasa de
+$12,000.00 a $24,000.00, y la balanza sigue cuadrada.
+
+37
+00:04:13,386 --> 00:04:16,378
+De la cifra bajas al soporte. Abre la cuenta:
+
+38
+00:04:16,378 --> 00:04:23,245
+el auxiliar muestra la D-01 y la D-03 y comprueba
+que la suma de los documentos es igual al mayor.
+
+39
+00:04:23,398 --> 00:04:27,624
+Abre la D-03: dice quién la validó, cuándo y con qué evidencia.
+
+40
+00:04:27,624 --> 00:04:33,408
+La hora es el reloj real del servidor,
+no la fecha simulada de esta demostración.
+
+41
+00:04:33,561 --> 00:04:38,091
+Y de la póliza llegas al XML original, tal como llegó, sin editar.
+
+42
+00:04:38,241 --> 00:04:45,488
+¿Y si por error vuelves a subir el mismo XML? El sistema lo
+reconoce por su UUID: «duplicado, 0 efectos».
+
+43
+00:04:45,488 --> 00:04:48,599
+Y el 3 de diciembre ya aparece completo.
+
+44
+00:04:49,451 --> 00:04:56,813
+Segundo bloque del día: el banco. Abre Bancos y
+entra a la cuenta BBVA terminación 4471.
+
+45
+00:04:56,963 --> 00:05:03,130
+Sube el estado bancario del 1 al 7 de diciembre.
+Puede venir en CSV, en Excel o en PDF.
+
+46
+00:05:03,404 --> 00:05:12,927
+El sistema cuadra el corte: saldo inicial $30,000.00, más
+abonos, menos cargos, da $42,584.00, igual que el banco.
+
+47
+00:05:12,927 --> 00:05:20,043
+Cinco movimientos nuevos. Si subes el mismo
+archivo otra vez, no se duplica nada.
+
+48
+00:05:20,198 --> 00:05:26,504
+Ahora el layout de identificación: el cliente nos dice
+qué paga o qué cobra cada movimiento. Súbelo.
+
+49
+00:05:27,034 --> 00:05:36,138
+Dos movimientos confirmados y uno a aclaración: MB-05,
+un depósito en efectivo de $5,000.00, llegó con el folio vacío.
+
+50
+00:05:36,292 --> 00:05:48,391
+La tabla muestra el estado de cada renglón: MB-01 y MB-02 por
+validar, MB-03 y MB-04 sin identificar, y MB-05 en aclaración.
+
+51
+00:05:49,251 --> 00:05:57,326
+Abre MB-01. Ves el renglón original del banco,
+la línea del layout con su evidencia, y el efecto:
+
+52
+00:05:57,326 --> 00:06:00,839
+la V-002 baja de $12,000.00 a $400.00.
+
+53
+00:06:00,994 --> 00:06:08,181
+El sistema también marca las facturas candidatas, pero las
+marcas sólo ayudan a buscar: ninguna elige por ti.
+
+54
+00:06:08,181 --> 00:06:10,377
+Manda el layout del cliente.
+
+55
+00:06:10,534 --> 00:06:17,440
+Ahora la excepción. MB-05 no tiene evidencia
+de a qué factura corresponde. El sistema no adivina:
+
+56
+00:06:17,440 --> 00:06:23,272
+abre la aclaración ACL-0001, con fecha de
+vencimiento, y no genera propuesta.
+
+57
+00:06:23,426 --> 00:06:29,299
+Tu trabajo aquí es pedir la información al cliente,
+no asignarla a la factura que se parezca.
+
+58
+00:06:29,299 --> 00:06:33,691
+Si nadie responde, el contador decide si va a «por identificar».
+
+59
+00:06:34,550 --> 00:06:42,503
+De vuelta en «Por validar», la propuesta del cobro: cargo a
+Bancos por $11,600.00 contra Clientes, V-002.
+
+60
+00:06:42,503 --> 00:06:48,913
+Y como el cobro realiza el IVA, $1,600.00
+pasan de IVA no cobrado a IVA cobrado.
+
+61
+00:06:49,071 --> 00:06:56,958
+Revisa y valida. Póliza I-01, sólo esa. El sistema
+abre la siguiente: el pago MB-02 a Servicios Regio.
+
+62
+00:06:56,958 --> 00:07:00,323
+Esa es otra decisión y la tomas aparte.
+
+63
+00:07:00,474 --> 00:07:04,725
+En Bancos, la conciliación compara
+el saldo del banco con el de libros.
+
+64
+00:07:04,725 --> 00:07:09,095
+La diferencia que queda son los
+movimientos que todavía no tienen póliza:
+
+65
+00:07:09,095 --> 00:07:13,816
+el pago por validar, los dos sin
+identificar y el depósito en aclaración.
+
+66
+00:07:13,971 --> 00:07:25,803
+Por último, la cartera de clientes. Operadora SASB debe $12,400.00
+en dos documentos abiertos: la V-001 y los $400.00 de la V-002.
+
+67
+00:07:25,959 --> 00:07:34,126
+Y el sistema te avisa: la V-002 se cobró y es PPD, así que el
+cliente debe emitir el complemento de pago, el REP.
+
+68
+00:07:34,126 --> 00:07:35,922
+Vence el 5 de enero.
+
+69
+00:07:36,072 --> 00:07:40,856
+El estado de cuenta a una fecha
+muestra cada factura, su cobro y su saldo.
+
+70
+00:07:40,856 --> 00:07:45,861
+Los $400.00 quedan abiertos y visibles
+hasta que se cobren o se aclaren.
+
+71
+00:07:46,718 --> 00:07:51,147
+Ahora mira por dentro. Cada
+automatización responde cuatro preguntas:
+
+72
+00:07:51,147 --> 00:07:56,762
+qué la dispara, qué insumo necesita,
+qué produce y quién decide el siguiente paso.
+
+73
+00:07:56,918 --> 00:08:04,222
+La preparación de pólizas: la dispara subir un XML, un
+estado bancario o un layout; produce una propuesta;
+
+74
+00:08:04,222 --> 00:08:06,777
+decide el auxiliar, una por una.
+
+75
+00:08:06,934 --> 00:08:14,691
+El motor contable: lo dispara tu validación; publica la
+póliza y es el único que escribe en el diario.
+
+76
+00:08:14,846 --> 00:08:15,786
+El informe D+1:
+
+77
+00:08:15,786 --> 00:08:23,555
+en producción lo dispara un programador a las 6 de la mañana,
+sólo si el despacho corre la cola de tareas con su trabajador.
+
+78
+00:08:23,555 --> 00:08:30,986
+En esta instancia no hay programador: lo disparamos
+a mano. Lee el libro, produce hallazgos y decide el contador.
+
+79
+00:08:31,145 --> 00:08:39,400
+Los agentes de IA: los dispara el contador. Necesitan dos llaves: el
+interruptor que mueve el socio y un proveedor configurado.
+
+80
+00:08:39,400 --> 00:08:43,976
+Aquí el proveedor es simulado. Sólo observan; decide el contador.
+
+81
+00:08:44,850 --> 00:08:48,946
+Para ver la supervisión cambiamos de empresa y de fecha:
+
+82
+00:08:48,946 --> 00:08:55,951
+Mantenimiento Industrial Cumbres, con diciembre ya
+capturado, y hoy es 15 de enero de 2027.
+
+83
+00:08:56,106 --> 00:09:01,923
+Primero, el socio. En la pantalla de inteligencia
+artificial ve que la IA está apagada.
+
+84
+00:09:01,923 --> 00:09:05,616
+Con la IA apagada, todo el sistema funciona igual.
+
+85
+00:09:05,770 --> 00:09:10,661
+La enciende con un motivo, que queda en el
+historial. El proveedor es simulado:
+
+86
+00:09:10,661 --> 00:09:14,293
+en esta capacitación no hay un modelo real conectado.
+
+87
+00:09:15,150 --> 00:09:23,244
+El contador abre su vista madre: cobertura por fuente,
+cuadres y hallazgos. El informe D+1 de hoy dice «sin generar».
+
+88
+00:09:23,398 --> 00:09:30,970
+Lo dispara a mano con este botón, que corre la misma
+tarea que el programador de las 6:00. Son reglas fijas, sin IA:
+
+89
+00:09:30,970 --> 00:09:34,127
+con las mismas entradas da la misma huella.
+
+90
+00:09:34,281 --> 00:09:42,793
+Resultado: cuatro hallazgos sin cerrar, dos de severidad alta. Cada
+uno con su evidencia; una persona decide qué hacer con él.
+
+91
+00:09:43,652 --> 00:09:50,749
+En Agentes, el contador corre el análisis de diciembre.
+Los agentes leen la empresa con un rol de sólo lectura:
+
+92
+00:09:50,749 --> 00:09:53,592
+no contabilizan, no firman y no envían.
+
+93
+00:09:53,745 --> 00:10:02,524
+Mira la comparación: el informe sin IA y con IA tienen la misma
+huella. La IA comenta aparte; nunca cambia el informe.
+
+94
+00:10:02,680 --> 00:10:09,564
+Cada observación cita el registro en que se apoya,
+y sus cifras se recalculan en el servidor antes de mostrarse.
+
+95
+00:10:09,564 --> 00:10:14,094
+Ésta dice que la D-05 lleva $4,000.00 a gastos sin un CFDI enlazado.
+
+96
+00:10:14,250 --> 00:10:19,488
+El contador decide: procede. Se abre un
+hallazgo asignado al auxiliar.
+
+97
+00:10:21,150 --> 00:10:30,610
+Esta otra, la D-13, no procede: su evidencia es el estado de la
+tarjeta con el CFDI G-5521. El contador lo anota como motivo.
+
+98
+00:10:30,610 --> 00:10:33,458
+La IA propone; la persona decide.
+
+99
+00:10:34,318 --> 00:10:39,996
+El fiscalista abre los papeles fiscales de
+diciembre. Nada se presenta desde la aplicación:
+
+100
+00:10:39,996 --> 00:10:43,840
+cada papel se calcula del libro y lo revisa una persona.
+
+101
+00:10:43,990 --> 00:10:53,024
+El IVA por flujo: $2,356.14 a cargo, con un
+renglón por documento y su puente a libros.
+
+102
+00:10:53,176 --> 00:11:00,607
+Lo marca revisado: queda la versión 1, congelada con su huella. La
+declaración la presenta una persona, fuera de aquí;
+
+103
+00:11:00,607 --> 00:11:03,476
+en el sistema sólo se registra su acuse.
+
+104
+00:11:04,317 --> 00:11:08,220
+El contador abre la lista de cierre, que se calcula del libro:
+
+105
+00:11:08,220 --> 00:11:14,489
+un bloqueo de integridad, doce seguimientos sin
+documentar, un pendiente fiscal y tres avisos.
+
+106
+00:11:14,643 --> 00:11:20,844
+El bloqueo es de activos fijos: falta declarar
+que la empresa no tiene. Lo declara el contador.
+
+107
+00:11:24,458 --> 00:11:32,053
+Para los seguimientos, el sistema propone un borrador con sus cifras.
+Ninguno queda documentado hasta que el contador lo apruebe.
+
+108
+00:11:32,291 --> 00:11:40,234
+Los revisa uno por uno: abre el seguimiento, lee el borrador,
+lo ajusta si hace falta y lo guarda con su nombre.
+
+109
+00:11:41,530 --> 00:11:47,116
+Los demás se documentan igual, uno por uno. En el
+video los omitimos para ahorrar tiempo.
+
+110
+00:11:56,153 --> 00:12:03,244
+Sin bloqueos ni seguimientos sin documentar aparece «Liberar
+cierre», con lo que se va a congelar: la balanza y su huella.
+
+111
+00:12:03,244 --> 00:12:05,919
+El contador escribe el periodo y libera.
+
+112
+00:12:07,448 --> 00:12:13,711
+Diciembre queda cerrado: cierre versión 1. Lo fiscal
+queda «preliminar» porque tiene un pendiente.
+
+113
+00:12:13,711 --> 00:12:20,453
+Desde ahora diciembre rechaza pólizas; para cambiar algo
+habría que pedir una reapertura con firmas.
+
+114
+00:12:21,317 --> 00:12:28,018
+Con el periodo cerrado, el contador emite los estados
+financieros. La emisión queda congelada con su huella.
+
+115
+00:12:28,430 --> 00:12:36,997
+Y prepara el paquete del dueño. La nota ejecutiva es un
+borrador del sistema con las cifras del cierre, sin IA:
+
+116
+00:12:36,997 --> 00:12:41,052
+ventas por $29,500.00 y resultado de $11,650.00.
+
+117
+00:12:41,828 --> 00:12:45,882
+La aprueba, y el contenido del paquete se congela con su huella.
+
+118
+00:12:47,822 --> 00:12:54,430
+Registra la entrega por el portal. Publicado no es lo
+mismo que recibido: falta el acuse del dueño.
+
+119
+00:12:56,917 --> 00:13:05,731
+El dueño entra a su portal y ve sólo lo publicado para su empresa: sus
+cifras, la nota y los documentos, cada uno con su huella.
+
+120
+00:13:05,885 --> 00:13:10,391
+Acusa de recibido. Ahora sí, el ciclo del mes está completo.
+
+121
+00:13:11,318 --> 00:13:20,296
+Repasa tu primera jornada. Uno: la cobertura contra los metadatos
+del SAT. Dos: el XML, que revisas y validas póliza por póliza.
+
+122
+00:13:20,296 --> 00:13:28,433
+Tres: el banco y el layout; lo que no tiene evidencia
+va a aclaración. Cuatro: la cartera y los REP pendientes.
+
+123
+00:13:28,596 --> 00:13:37,050
+Una pregunta para ti: si la póliza está preparada y el banco
+aún no tiene referencia, ¿qué puedes validar y qué debes aclarar?
+
+124
+00:13:37,205 --> 00:13:45,228
+Respuesta: puedes validar la póliza de la factura si el XML, el
+cliente y las cuentas cuadran, porque eso no depende del banco.
+
+125
+00:13:45,228 --> 00:13:51,011
+Lo que no puedes es aplicar el movimiento sin
+evidencia: ése se aclara con el cliente.
+
+126
+00:13:51,171 --> 00:13:58,363
+El sistema prepara y calcula. El auxiliar revisa, valida y
+concilia. El contador supervisa y autoriza el cierre.
+
+127
+00:13:58,363 --> 00:14:05,070
+Y el fiscalista revisa los papeles fiscales y deja
+constancia de lo que una persona presenta fuera.
